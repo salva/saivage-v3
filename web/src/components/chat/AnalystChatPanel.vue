@@ -51,10 +51,11 @@
         </div>
         <div v-if="timelineControls.timeline.value.rounds.length > 0" class="chat-rounds">
           <ConversationTimeline
-            :key="acceptedSegmentId ?? activeSessionId ?? 'pending'"
+            :key="activeSessionId ?? 'pending'"
+            :edge="history.edge.value" @older="history.load"
+            :lost-position="timelineControls.lostPosition.value"
             :timeline="timelineControls.timeline.value"
             :expanded-ids="timelineControls.expandedIds.value"
-            :image-context="imageContext"
             @inspecting="timelineControls.inspectingImage.value = $event"
             @toggle="timelineControls.toggleExpanded"
           />
@@ -110,7 +111,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import type { ComponentPublicInstance } from 'vue';
 import { storeToRefs } from 'pinia';
-import type { AgentConversationEntry } from '../../api/types';
+import { useConversationHistory } from '../../composables/useConversationHistory';
+import { pageKey } from '../../utils/agent-timeline';
 import { useAnalystChat } from '../../stores/analystChat';
 import { useCardStore } from '../../stores/cards';
 import { useWorkspaceRouteStore } from '../../stores/workspaceRoute';
@@ -126,9 +128,9 @@ const liveSync = useSyncStore();
 const {
   activeSessionId,
   internalEnabled,
-  acceptedSegmentId,
-  acceptedSegmentVersion,
   messages,
+  conversationPage,
+  optimisticEntries,
   draft,
   messagesLoading,
   messagesError,
@@ -138,9 +140,11 @@ const {
 } = storeToRefs(chat);
 
 const composerRef = ref<HTMLTextAreaElement | null>(null);
-const timelineEntries = computed<AgentConversationEntry[]>(() => messages.value);
-const timelineControls = useAgentTimeline(timelineEntries, acceptedSegmentId);
-const imageContext = computed(() => activeSessionId.value && acceptedSegmentId.value && acceptedSegmentVersion.value ? { session_id: activeSessionId.value, segment_id: acceptedSegmentId.value, segment_version: acceptedSegmentVersion.value } : undefined);
+const history = useConversationHistory(conversationPage,
+  () => messagesError.value?.kind === 'unauthorized' || liveSync.connectionState === 'unauthorized');
+const identity = computed(() => conversationPage.value && pageKey(conversationPage.value));
+const timelineEntries = computed(() => conversationPage.value?.entries ?? []);
+const timelineControls = useAgentTimeline(timelineEntries, identity, undefined, history, optimisticEntries);
 provide(revealConversationEntry, timelineControls.revealEntry);
 const childrenOnScreen = computed(() =>
   workspaceRoute.view === 'cockpit' && workspaceRoute.entityId

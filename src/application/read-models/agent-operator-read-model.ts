@@ -28,6 +28,7 @@ import {
   readConversationNavigation,
   foldHistoricalConversationRows,
   segmentContext,
+  segmentTimeline,
   coveredRequiredFactRows,
 } from './agent-conversation-read-model.js';
 import {
@@ -149,11 +150,17 @@ export class AgentOperatorReadModelService {
               since: query.since,
             },
       );
+      const { segmentContext: context, timeline } = conversation;
+      if (
+        query.since === undefined && timeline &&
+        timeline.retained_entry_count + timeline.notice_ids.length > conversation.entries.length
+      )
+        throw new Error('Conversation timeline exceeds the current segment.');
       return AgentConversationResponseSchema.parse({
         session_id: conversation.sessionId,
         segment_id: conversation.segmentId,
         segment_version: conversation.segmentVersion,
-        segment_context: conversation.segmentContext,
+        segment_context: context && { ...context, timeline },
         entries: conversation.entries,
         cursor: {
           segment_id: conversation.segmentId,
@@ -254,12 +261,13 @@ export class AgentOperatorReadModelService {
         throw error;
       throw new AgentCurrentStateUnavailableError('conversation', sessionId, { cause: error });
     }
+    const context = segmentContext(segment.genesis);
     return ConversationVersionContentResponseSchema.parse({
       session_id: sessionId,
       version,
       entry_id: segment.entry.entry_id,
       published_at: segment.entry.created_at,
-      segment_context: segmentContext(segment.genesis),
+      segment_context: context && { ...context, timeline: segmentTimeline(segment, []) },
       entries: foldHistoricalConversationRows(segment.rows),
     });
   }
@@ -316,9 +324,10 @@ export class AgentOperatorReadModelService {
   }
 
   readCurrentSegmentTail(sessionId: ConversationSessionId, lastN: number) {
-    return this.readCurrentSelection(sessionId, () =>
-      foldConversation(this.projectRoot, sessionId, { lastN }),
-    );
+    return this.readCurrentSelection(sessionId, () => {
+      const { timeline: _timeline, ...tail } = foldConversation(this.projectRoot, sessionId, { lastN });
+      return tail;
+    });
   }
 
   readCurrentNavigation(

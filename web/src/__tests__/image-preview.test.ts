@@ -3,7 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import ImagePreviewDialog from '../files/ImagePreviewDialog.vue';
 import ConversationTimeline from '../components/conversation/ConversationTimeline.vue';
 import { conversationImages } from '../utils/conversation-images';
-import { entriesToTimeline } from '../utils/agent-timeline';
+import { entriesToTimeline, projectWindow, type ConversationPage } from '../utils/agent-timeline';
 import type { AgentConversationEntry } from '../api/types';
 import { getConversationImage, getFileImage } from '../api/client';
 import { effectScope, nextTick, ref } from 'vue';
@@ -32,6 +32,31 @@ describe('caller-local selected image preview', () => {
     HTMLElement.prototype.scrollTo = vi.fn();
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); document.body.innerHTML = ''; });
+  it('scopes duplicate image results and controls to each contributing slice and reuses the historical presenter', async () => {
+    const source: ConversationPage = { ...context, context: null, notices: [], entries: [entry(result)] };
+    const current: ConversationPage = {
+      ...source, segment_version: 4, segment_id: '00000000-0000-4000-8000-000000000004',
+      context: {
+        kind: 'compacted', source_version: 3, covered_through_message_id: source.entries[0].id, summary_text: 'Context',
+        timeline: { source_segment_id: source.segment_id, retained_entry_count: 0, notice_ids: [] },
+        continuation: { kind: 'between_rounds' }, protected_prompts: [],
+        required_model_facts: { latestContentPolicyRefusal: null, latestRecordObservations: [], latestRecovery: null },
+      },
+    };
+    const prefix = [{ page: source, end: 1 }];
+    const cache = new WeakMap();
+    const timeline = projectWindow(prefix, current, cache);
+    const wrapper = mount(ConversationTimeline, { props: { timeline, expandedIds: new Set([timeline.rounds[0].rows[0].key!]) } });
+    const controls = wrapper.findAll('.tool-chip-toggle');
+    expect(new Set(controls.map(control => control.attributes('aria-controls'))).size).toBe(2);
+    expect(controls.map(control => control.attributes('aria-expanded'))).toEqual(['true', 'false']);
+    await wrapper.findAll('.image-actions button')[0].trigger('click'); await flushPromises();
+    expect(getConversationImage).toHaveBeenLastCalledWith({ ...context, message_id: entry(result).id, content_index: 1, image_id: image.id }, expect.any(AbortSignal));
+    await wrapper.setProps({ timeline: projectWindow(prefix, { ...current, entries: [...current.entries, call('read')] }, cache) });
+    expect(vi.mocked(conversationImages).mock.calls.map(args => args[1]?.segment_version)).toEqual([3, 4, 4, 4]);
+    expect(getConversationImage).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
   it('derives each ordinary tool row once, reuses it on expansion/inspection and pins selection across reprojection', async () => {
     const display = vi.mocked(buildToolDisplay);
     const images = vi.mocked(conversationImages);

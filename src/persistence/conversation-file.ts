@@ -182,6 +182,7 @@ export interface ConversationSegment {
   readonly index: ConversationVersionIndex;
   readonly entry: ConversationVersionEntry;
   readonly genesis: ConversationSegmentGenesis;
+  readonly firstEnvelopeRowCount: number;
   readonly rows: readonly AgentMessage[];
   readonly conversation: ValidatedConversation;
 }
@@ -515,6 +516,7 @@ function validateLoadedSegment(
       index,
       entry,
       genesis,
+      firstEnvelopeRowCount: parsed.envelopeStarts.values().next().value ?? rows.length,
       rows: Object.freeze(rows),
       conversation,
     });

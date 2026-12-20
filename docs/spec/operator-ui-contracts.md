@@ -962,8 +962,8 @@ pivot.ui-cards-diff-current-request = {"currentness":{"abortPreviousOwner":true,
 ## Conversation readers
 
 When a provider wait appears beside old messages, the two observations answer
-different questions. The [selected segment](#selection-and-cursors) determines
-which entries you can inspect. The [wait](#provider-wait-and-freshness) belongs
+different questions. The [reader selection](#selection-and-cursors) determines
+whether you can read back across compactions or inspect one segment. The [wait](#provider-wait-and-freshness) belongs
 to the selected session, not to that point in its history.
 
 Start with [participant navigation](#participant-navigation) to find the reader,
@@ -1025,10 +1025,27 @@ prose and output heads remain text. Safe-original strings are not reconstructed.
 Cockpit orientation reads **Conversation · current segment N** or **Conversation · exact
 segment N**. These can show the same number without behaving alike. With no
 `segment`, the reader tracks current content. With `segment=N`, it opens
-Segment history and reads the requested version even if N is current. Live
+**Segment history** and reads only the requested version even if N is current.
+There is no prepend or following in this mode. **Current segment** returns
+to the live reader. Live
 hints, auto-scroll and current refresh failures do not take over an accepted
 explicit selection. Loading, error and retained-stale states for current
 content belong to the current reader.
+
+Cockpit, Analyst Chat and System's Conversation pane initially show the
+current segment without fetching predecessors. At the older edge, **Load
+older messages** or upward scrolling near the top requests one direct source
+at a time until an ordinary segment is reached. Opening a short conversation
+doesn't start a chain of requests. The added history belongs only to that
+mounted current reader.
+
+**Loading earlier history…** does not delay a new current segment, its
+**Compaction** line, entry targeting or later appends. Distinguish **Earlier
+history unavailable.**, **Could not load earlier history.** and **Earlier
+history changed. Cannot join segments.** Keep accepted content and offer
+**Retry earlier history** rather than skipping the gap or retrying automatically.
+On denial clear supplemental history and show **Earlier history unauthorized.**
+without retry. Late responses cannot restore a departed selection.
 
 `/agents/:id?segment=N&entry=ID` selects ordinal N in the present catalog
 and optionally its exact row. Cold load, reload and Back retain the selection;
@@ -1043,9 +1060,10 @@ a changed route retargets even if the content hasn't changed.
   Router builds encoded query values.
 - Distinguish a missing exact segment from a failed read. Only after a successful
   read can an unknown opaque ID mean an absent entry in that segment. An
-  entry-only link reports absence only **in the current segment**. There is no
-  catalog crawl, adjacent-version guess, all-history search, stitched transcript
-  or second conversation owner.
+  entry-only link checks **only the current segment**, including inherited notices
+  inside **Compaction**. On replacement clear obsolete highlighting and recheck
+  the target immediately. A namesake in loaded history cannot satisfy a miss.
+  Loading history never replays navigation, focus or highlighting.
 
 **Can the reader append?** The number alone cannot answer that. Catalog and
 content retain immutable `entry_id`; numeric navigation is not a handle to an
@@ -1059,6 +1077,10 @@ ordinal and cursor survive, a new UUID requires a replacement baseline, not
 an append. Refetch for changed identity, including a lower ordinal. Sync
 coalesces in accepted connection order, not greatest numeric version, and
 keeps existing epoch protection.
+After a segment-changed 409, retry once without a cursor. Never use a cursor
+from notices alone. Refresh inherited notices from the whole-segment metadata
+even on a delta; retiring one does not remove its original historical occurrence.
+Older reads neither advance the live cursor nor acknowledge an Analyst send.
 
 #### Recorded activation entries
 
@@ -1103,19 +1125,17 @@ or private replay.
   **Repair instruction recorded** in its single diagnostic disclosure plus the
   workflow-origin explanation. Protected details retain provenance, coordinates
   and policy; unmarked ordinary context stays ordinary without inferred origin.
-- A segment/tail starting after its activation says the start is outside the
-  displayed segment/tail, not that instructions never existed. Compacted views
-  explain earlier activation instructions are in indexed source history and offer
-  **Inspect source segment N** using the exact known `source_version`; no automatic
-  chain crawl or guessed adjacent version. Historical and card/global readers share
-  the same renderer. Incremental arrival never relocates or duplicates instruction
-  rows; changed segment identity replaces the baseline as before. Existing current
-  configuration, technical/exchange, tool/image, search/jump and follow features remain.
+- If the first displayed source row lacks its activation start, qualify that
+  once for the displayed window, not once per compaction. It does not mean
+  instructions never existed. Read back for earlier markers or choose **Inspect
+  source segment N** using the known `source_version`. Carried instructions
+  and inherited continuations do not create new activations.
 
 #### Activation index
 
 The initially closed **Activation entries · N** counts public markers in
-physical source order in this segment. Each shows **Activation entry recorded**,
+physical source order in the current or explicitly selected segment only.
+Prepending earlier markers does not extend the index. Each shows **Activation entry recorded**,
 configured participant, recorded time, copyable recorded identities and
 **Open entry**. Links carry the observed numeric segment and full marker row
 ID. Even marker-only rounds have actual escaped transcript anchors, focused
@@ -1139,11 +1159,27 @@ of a later segment. Keep that context, retained instructions, current content
 and explicitly selected history distinct. A summary is historical context,
 not evidence of execution or acceptance.
 
-The selected segment's compacted starting state (its genesis) appears apart
-from source rows under initially closed **Compacted context · from segment N**.
-Inside are counts, source and selected segments, required-fact presence and
+In the current reader, each loaded compacted segment has one full-width,
+initially closed **Compaction** line. Place it after all carried entries, not
+at the end of the summarized prefix. If A was summarized and B and C carried
+forward before D arrived, opening shows B, C, **Compaction**, D. Loading the
+source adds A before B. Show each overlap once, using its newest loaded copy.
+Keep coincident lines in segment order, including empty continuations. Neither
+pending nor failed compaction produces a line.
+
+Click, Enter or Space toggles the focused summary in place. Opening shows the
+full **Accumulated summary** immediately. **Retained entries (N)** lists the
+carried rows in order with inline public content, not duplicate transcript
+anchors or tool actions. A refusal points to operator evidence instead of
+reproducing its body. Current notices have their own **Inherited context**
+targets, not new event positions. **Inspect source segment N** opens the
+exact source. Boundaries expand independently, even without later messages.
+
+Exact mode instead shows the selected genesis separately under initially
+closed **Compacted context · from segment N**, with the summary initially
+closed too. Both modes show instruction counts, required-fact presence and
 whether the segment starts between rounds or continues an open round.
-The following disclosures are independent, keyboard-operable and initially closed:
+The following disclosures are independent and keyboard-operable:
 
 - **Accumulated summary** shows full safe text without preview truncation or
   interpretation. It can be a fixed code-owned notice declaring an omission,
@@ -1161,15 +1197,18 @@ The following disclosures are independent, keyboard-operable and initially close
 
 Null context means no selected compacted genesis, not no system prompt.
 Ordinary segments return `segment_context:null`. Compacted current/history REST
-reads and `read_agent_session` share exactly `{kind,source_version,
+reads and `read_agent_session` share `{kind,source_version,
 covered_through_message_id,summary_text,protected_prompts,required_model_facts,
-continuation}`. Protected messages retain explicit outbound projection;
+continuation}`. Only compacted REST context also requires
+`timeline:{source_segment_id,retained_entry_count,notice_ids}`. These identify
+the direct predecessor UUID, carried public physical row count and ordered
+inherited notice IDs for the whole segment, not the delta. Exact history has
+no synthesized notices. Protected messages retain explicit outbound projection;
 their projected extraction coordinates use `segment_version` and `row_index`,
 required-model-fact members retain camelCase, and inherited-continuation
 activation retains snake_case. No recursive key conversion occurs. There are
 no compaction checksum, lineage, group-count, disposition or coverage objects.
-This changes no rendered history needs, segment identities, cursors, catalog
-navigation or separation of context from transcript evidence.
+Reading across compactions does not change model context or canonical history.
 
 Prepared provider-private context is not exposed. Private Responses producer
 identifiers and their field are excluded from public current/history/context
@@ -1199,25 +1238,31 @@ First check which reader is mounted. A result can arrive without adding a
 visible row, and a route can keep Cockpit on an earlier entry even when the
 reader is at the bottom.
 
-**Analyst Chat and System**
+**Current readers**
 
-- Analyst Chat and **System → Agent sessions → Conversation** open at the bottom
+- Untargeted Cockpit, Analyst Chat and **System → Agent sessions → Conversation** open at the bottom
   after the first accepted current segment renders. For later appends or changes
   to the last entry, follow only if the pane was at the bottom **before** rendering
   the update (`scrollHeight - clientHeight - scrollTop <= 1` CSS pixel for rounding).
-  Otherwise leave positioning to the browser. A hidden pane retains its last measured
+  Navigation and image inspection take precedence. A hidden pane retains its last measured
   state; defer an eligible scroll until the pane has measurable layout.
 - Scrolling away stops following. Scrolling back to the bottom or choosing
   **Jump to latest** clears the pane's count and resumes following. While not
-  following, count only increases in source-entry count within the same selection.
+  following, count only new physical entries within the same live segment.
   A result paired with an earlier call counts once even without a new visual row.
   Growth of the last message alone leaves Jump available without adding to the count.
-  Neither pane has a pause checkbox. The inspector has no Expand all or Collapse all.
-- Reloading the same accepted identity preserves disclosures. Neither disclosure
-  changes nor unchanged refreshes force a jump. In these two mounted panes a
-  replacement segment follows only from the old bottom; its baseline is not an
-  arrival. Changing session or accepted segment identity (even at the same ordinal)
-  or leaving resets disclosures and counts. No cross-visit viewing state is retained.
+  Prepends, notices, disclosure changes and optimistic contributions are not arrivals.
+  There is no pause checkbox. The inspector has no Expand all or Collapse all.
+- A replacement resets the count and follows only from the old bottom. Otherwise
+  preserve the first visible row or boundary at its measured pane offset across
+  a splice, subject to scroll limits. Keep focus and open details on surviving
+  items, mapping carried copies only through verified overlaps. Anchor a
+  **Compaction** toggle to its summary, not the bottom.
+- If the position cannot be mapped on replacement, report the lost position
+  at the start of the loaded conversation and keep **Jump to latest** available.
+  A late prepend uses the position just before it renders, not the one at
+  request time. New positioning or navigation supersedes deferred scrolling.
+  No cross-visit viewing state is retained.
 
 **Cockpit**
 
@@ -1333,7 +1378,8 @@ mates, later activation and lifecycle corrections remain separate facts.
 - A matched exchange renders once at the call position, suppressing only its standalone
   result: matching requires equal session/source-input/call identity recovered from
   canonical message IDs. Provider call-ID reuse alone neither pairs nor suppresses rows;
-  current and exact-history readers never borrow a mate from another selected segment.
+  match only within one contributing source slice, never across segments.
+  A **Compaction** line breaks visual grouping, not a valid same-slice pair.
   Visually empty rounds are omitted. `call A → call B → result A → result B`
   displays combined A then combined B; **Result recorded later** marks intervening entries.
   Details preserve both original source positions/times and intervening-entry count,
@@ -1358,7 +1404,9 @@ mates, later activation and lifecycle corrections remain separate facts.
   targets and inline links reveal the owning row and correct half before owner-local
   scroll/focus. No hidden duplicate result or unconstrained ancestor scrolling exists.
   Each image action retains its exact matched result's message/content/image identity
-  and selected session/segment provenance, including when provider call IDs repeat.
+  and the result's owning session, segment version and UUID, not the live tail's
+  by default. Scope inline reveals and expansion to that occurrence too, even
+  when provider call IDs or opaque entry IDs repeat in other segments.
 
 #### What the outcome proves
 

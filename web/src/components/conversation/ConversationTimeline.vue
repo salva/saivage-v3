@@ -1,5 +1,16 @@
 <template>
   <div class="conversation-timeline">
+    <p v-if="lostPosition" role="status">Reading position unavailable after the segment changed. Showing the start of the loaded conversation.</p>
+    <div v-if="edge" class="history-edge" role="status">
+      <span v-if="edge === 'loading'">Loading earlier history…</span>
+      <span v-else-if="edge === 'unauthorized'">Earlier history unauthorized.</span>
+      <template v-else>
+        <span v-if="edge === 'unavailable'">Earlier history unavailable.</span>
+        <span v-if="edge === 'failed'">Could not load earlier history.</span>
+        <span v-if="edge === 'changed'">Earlier history changed. Cannot join segments.</span>
+        <button type="button" @click="emit('older')">{{ edge === 'ready' ? 'Load older messages' : 'Retry earlier history' }}</button>
+      </template>
+    </div>
     <p v-if="firstSourceRow && !firstSourceRow.activation">The activation start is outside this displayed segment or tail; this does not mean no instructions existed.</p>
     <section
       v-for="(round, index) in presentedRounds"
@@ -8,12 +19,15 @@
       data-testid="round-card"
       :class="[`round-${round.kind}`, { 'continues-author': !isAuthorBoundary(index), 'opens-with-prose': round.opensWithProse }]"
     >
-      <CompactedCluster v-if="round.kind === 'compacted'" :entries="round.entries" />
+      <SelectedCompactedContext v-if="round.boundary" :context="round.boundary.context!" :version="round.boundary.segment_version"
+        :page="round.boundary" :data-anchor="round.id" :expanded="expandedIds.has(round.id)"
+        @disclose="emit('toggle', round.id, $event)" />
+      <CompactedCluster v-else-if="round.kind === 'compacted'" :entries="round.entries" :data-anchor="round.id" />
       <template v-else>
         <header v-if="isAuthorBoundary(index) && !round.opensWithProse" class="round-head">
           {{ round.kind }}
         </header>
-        <template v-for="(row, rowIndex) in round.rows" :key="row.entry.id">
+        <div v-for="(row, rowIndex) in round.rows" :key="row.key ?? row.entry.id" :data-anchor="row.key ?? row.entry.id">
           <ContextBlock
             v-if="row.entry.kind === 'text' || row.entry.kind === 'record_prompt' || row.entry.kind === 'content_policy_refusal'"
             :entry="row.entry"
@@ -53,15 +67,17 @@
             :request-provenance="row.entry.kind === 'tool_call' ? provenance(row.entry) : undefined"
             :result-provenance="row.entry.kind === 'tool_result' ? provenance(row.entry) : row.mate ? provenance(row.mate) : undefined"
             :intervening-entries="row.interveningEntries"
-            :expanded="expandedIds.has(row.entry.id)"
-            :details-id="`tool-${row.entry.id}`"
+            :result-after-compaction="row.resultAfterCompaction"
+            :expanded="expandedIds.has(row.key ?? row.entry.id)"
+            :owner="row.owner"
+            :details-id="`${controlPrefix}-${encodeURIComponent(JSON.stringify(row.key ?? row.entry.id))}`"
             :images="row.tool.images"
             @inspect="inspect(row.tool.images, $event)"
-            @toggle="emit('toggle', row.entry.id)"
+            @toggle="emit('toggle', row.key ?? row.entry.id)"
           />
           <div v-if="row.entry.kind === 'record_observation'" :data-entry-id="row.entry.id" tabindex="-1">Preparation observation recorded · {{ provenance(row.entry) }}</div>
           <RecordObservations v-if="observationEntry(row)?.record_observations" :observations="observationEntry(row)!.record_observations!" :timestamp="observationEntry(row)!.timestamp" :source-label="provenance(observationEntry(row)!)" />
-        </template>
+        </div>
       </template>
     </section>
   </div>
@@ -70,6 +86,8 @@
 
 <script setup lang="ts">
 import type { AgentTimeline } from '../../utils/agent-timeline';
+import type { ConversationHistory } from '../../composables/useConversationHistory';
+import SelectedCompactedContext from '../agents/SelectedCompactedContext.vue';
 import { activationEntry } from '../../utils/agent-timeline/activation';
 import { buildToolDisplay } from '../../utils/tool-friendly';
 import CompactedCluster from './CompactedCluster.vue';
@@ -80,7 +98,7 @@ import DiagnosticRow from './DiagnosticRow.vue';
 import ToolChip from './ToolChip.vue';
 import JsonText from '../content/JsonText.vue';
 import type { AgentConversationEntry } from '../../api/types';
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, useId } from 'vue';
 import type { TimelineRow } from '../../utils/agent-timeline';
 import { conversationImages, type ImageContext, type ImageSelection } from '../../utils/conversation-images';
 import ImagePreviewDialog from '../../files/ImagePreviewDialog.vue';
@@ -89,7 +107,16 @@ function provenance(entry: AgentConversationEntry): string {
 }
 function observationEntry(row: TimelineRow): AgentConversationEntry | null { return row.entry.kind === 'tool_call' ? row.mate : row.entry; }
 
-const props = defineProps<{ timeline: AgentTimeline; expandedIds: Set<string>; imageContext?: ImageContext }>();
+const props = defineProps<{ timeline: AgentTimeline; expandedIds: Set<string>; imageContext?: ImageContext; edge?: ConversationHistory['edge']['value']; lostPosition?: boolean }>();
+const controlPrefix = `tool-${useId()}`;
+const presenters = new WeakMap<TimelineRow, ReturnType<typeof present>>();
+function present(row: TimelineRow) {
+  const activation = activationEntry(row.entry);
+  if (row.entry.kind !== 'tool_call' && row.entry.kind !== 'tool_result') return { ...row, activation, tool: null };
+  const display = buildToolDisplay(row);
+  const result = row.entry.kind === 'tool_result' ? row.entry : row.mate;
+  return { ...row, activation, tool: { display, images: conversationImages(result, row.owner ?? props.imageContext, display.toolName) } };
+}
 const presentedRounds = computed(() => props.timeline.rounds.map(round => {
   const first = round.rows[0]?.entry;
   const opensWithProse = (round.kind === 'user' || round.kind === 'assistant')
@@ -98,16 +125,15 @@ const presentedRounds = computed(() => props.timeline.rounds.map(round => {
     ...round,
     opensWithProse,
     rows: round.kind === 'compacted' ? [] : round.rows.map(row => {
-      const activation = activationEntry(row.entry);
-      if (row.entry.kind !== 'tool_call' && row.entry.kind !== 'tool_result') return { ...row, activation, tool: null };
-      const display = buildToolDisplay(row);
-      const result = row.entry.kind === 'tool_result' ? row.entry : row.mate;
-      return { ...row, activation, tool: { display, images: conversationImages(result, props.imageContext, display.toolName) } };
+      if (!row.owner) return present(row);
+      const presentation = presenters.get(row) ?? present(row);
+      presenters.set(row, presentation);
+      return presentation;
     }),
   };
 }));
 const firstSourceRow = computed(() => presentedRounds.value.find(round => round.kind !== 'compacted')?.rows[0]);
-const emit = defineEmits<{ toggle: [id: string]; inspecting: [open: boolean] }>();
+const emit = defineEmits<{ toggle: [id: string, summary?: HTMLElement]; inspecting: [open: boolean]; older: [] }>();
 const inspection = ref<{ images: ImageSelection[]; index: number } | null>(null);
 const previewSelection = computed(() => inspection.value ? { kind: 'conversation' as const, image: inspection.value.images[inspection.value.index] } : null);
 function inspect(images: ImageSelection[], index: number): void {
@@ -129,6 +155,7 @@ function isAuthorBoundary(index: number): boolean {
   flex-direction: column;
 }
 .conversation-timeline > * + .round-card { margin-top: 12px; }
+.history-edge button { cursor:pointer; font:inherit; color:var(--accent-2); background:var(--surface-2); padding:6px; border:1px solid var(--border); }
 .round-card.opens-with-prose + .round-card.opens-with-prose { margin-top: 5px; }
 .activation-marker { padding: 8px; border: 1px solid var(--border); font-size: 15px; color: var(--text); }
 .activation-marker pre { white-space: pre-wrap; overflow-wrap: anywhere; }

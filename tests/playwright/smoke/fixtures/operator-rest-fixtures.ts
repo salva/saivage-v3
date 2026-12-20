@@ -231,7 +231,9 @@ function stampedText(sessionId: string, id: string, content: string) {
 
 export function retainedInstructionContext(sessionId: string) {
   const instruction = { id: 'retained-smoke-instruction', session_id: sessionId, role: 'user', kind: 'text', content: 'Preserve this exact operator constraint.', context_policy: { kind: 'content', compactable: false, compaction_key: 'smoke.constraint' }, round_id: 'r-user-00000000000000000000000000000001', message_index: 1, block_index: 0, timestamp: now };
-  return { kind: 'compacted', source_version: 1, covered_through_message_id: instruction.id, summary_text: 'Earlier work was compacted.', protected_prompts: [{ source: { segment_version: 1, row_index: 1 }, message: instruction }], required_model_facts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] }, continuation: { kind: 'between_rounds' } };
+  return { kind: 'compacted', source_version: 1, covered_through_message_id: instruction.id,
+    timeline: { source_segment_id: '11111111-1111-4111-8111-111111111111', retained_entry_count: 0, notice_ids: [] },
+    summary_text: 'Earlier work was compacted.', protected_prompts: [{ source: { segment_version: 1, row_index: 1 }, message: instruction }], required_model_facts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] }, continuation: { kind: 'between_rounds' } };
 }
 
 function pagedObservationToolPair(sessionId: string) {
@@ -370,15 +372,27 @@ export async function installOperatorRestRoutes(page: Page, options: OperatorRes
       const sessionId = decodeURIComponent(url.pathname.split('/')[3] ?? 'agent:analyst:global');
       return json(route, parseOperatorResponse('agents.conversationVersions.list', 200, {
         session_id: sessionId,
-        versions: [{ entry_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', version: 1, published_at: now, genesis_kind: 'ordinary', source_version: null }],
-        total: 1,
+        versions: [{ entry_id: '11111111-1111-4111-8111-111111111111', version: 1, published_at: now, genesis_kind: 'ordinary', source_version: null },
+          ...(sessionId === 'agent:planner:project' ? [{ entry_id: '22222222-2222-4222-8222-222222222222', version: 2, published_at: now, genesis_kind: 'compacted', source_version: 1 }] : [])],
+        total: sessionId === 'agent:planner:project' ? 2 : 1,
+      }));
+    }
+    if (request.method() === 'GET' && decodeURIComponent(url.pathname) === '/api/agents/agent:planner:project/conversation/versions/2') {
+      const sessionId = 'agent:planner:project';
+      return json(route, parseOperatorResponse('agents.conversationVersions.get', 200, {
+        session_id: sessionId, version: 2, entry_id: '22222222-2222-4222-8222-222222222222', published_at: now,
+        segment_context: retainedInstructionContext(sessionId),
+        entries: [stampedText(sessionId, `msg-${sessionId}-1`, 'Synthetic agent transcript.'), ...pagedObservationToolPair(sessionId)],
       }));
     }
     if (request.method() === 'GET' && /\/api\/agents\/[^/]+\/conversation\/versions\/1$/.test(url.pathname)) {
       const sessionId = decodeURIComponent(url.pathname.split('/')[3]!);
       return json(route, parseOperatorResponse('agents.conversationVersions.get', 200, {
-        session_id: sessionId, version: 1, entry_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', published_at: now,
-        segment_context: null, entries: [stampedText(sessionId, `msg-${sessionId}-1`, 'Synthetic agent transcript.')],
+        session_id: sessionId, version: 1, entry_id: '11111111-1111-4111-8111-111111111111', published_at: now,
+        segment_context: null, entries: sessionId === 'agent:planner:project'
+          ? [stampedText(sessionId, 'planner-before', 'Earlier work.'), retainedInstructionContext(sessionId).protected_prompts[0]!.message]
+          : sessionId === 'agent:analyst:global' ? chatEntries.get(sessionId) ?? [stampedText(sessionId, `chat-${sessionId}-1`, 'Synthetic agent transcript.')]
+          : [stampedText(sessionId, `msg-${sessionId}-1`, 'Synthetic agent transcript.')],
       }));
     }
     if (request.method() === 'GET' && url.pathname.startsWith('/api/agents/') && url.pathname.split('/').length === 4) {

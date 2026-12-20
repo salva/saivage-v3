@@ -7,7 +7,8 @@
       <InlineParts v-if="display.target.length" class="tool-chip-target" :class="{ compound: display.target.length > 1 }" :parts="display.target" />
       <InlineParts class="tool-chip-status" :data-tone="display.statusTone" :parts="display.status" />
     </div>
-    <span v-if="interveningEntries" class="later-result">Result recorded later</span>
+    <span v-if="resultAfterCompaction" class="later-result">Result recorded after compaction</span>
+    <span v-else-if="interveningEntries" class="later-result">Result recorded later</span>
     <div v-if="images?.length" class="image-actions">
       <button v-for="(image, index) in images" :key="image.locator.content_index" type="button" @click="$emit('inspect', index)">Inspect image · content {{ image.locator.content_index + 1 }} · {{ image.width }} × {{ image.height }}</button>
     </div>
@@ -34,14 +35,18 @@ import InlineParts from '../content/InlineParts.vue';
 import CodeBlock from '../content/CodeBlock.vue';
 import ToolSemanticSection from './ToolSemanticSection.vue';
 import type { ToolDisplayModel } from '../../utils/tool-friendly';
-import type { ImageSelection } from '../../utils/conversation-images';
-defineProps<{
+import type { ImageSelection, ImageContext } from '../../utils/conversation-images';
+import { inject, provide } from 'vue';
+import { revealConversationEntry } from '../../composables/useAgentTimeline';
+const props = defineProps<{
   entryId: string; resultEntryId?: string; display: ToolDisplayModel;
   callContent: string | null; resultContent: string | null;
-  expanded: boolean; detailsId: string;
-  requestProvenance?: string; resultProvenance?: string; interveningEntries?: number;
+  expanded: boolean; detailsId: string; owner?: ImageContext;
+  requestProvenance?: string; resultProvenance?: string; interveningEntries?: number; resultAfterCompaction?: boolean;
   images?: ImageSelection[];
 }>();
+const reveal = inject(revealConversationEntry, undefined);
+if (reveal) provide(revealConversationEntry, (id, scroll) => reveal(id, scroll, props.owner));
 defineEmits<{ (event: 'toggle'): void; (event: 'inspect', index: number): void }>();
 </script>
 <style scoped>

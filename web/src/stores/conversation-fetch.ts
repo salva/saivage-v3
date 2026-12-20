@@ -1,6 +1,7 @@
-import { ref, shallowRef, type Ref, type ShallowRef } from 'vue';
+import { computed, ref, shallowRef, type Ref, type ShallowRef } from 'vue';
+import type { ConversationPage } from '../utils/agent-timeline';
 import type { AgentConversationEntry, AgentConversationResponse } from '../api/types';
-import { isOperatorApiError } from '../api/client';
+import { getAgentConversation, isOperatorApiError } from '../api/client';
 
 type ConversationCursor = AgentConversationResponse['cursor'];
 export type ConversationFrame = {
@@ -9,25 +10,21 @@ export type ConversationFrame = {
   visible_message_id: string | null;
 };
 
-interface ConversationAcceptance<Metadata> {
+interface ConversationAcceptance {
   responseEntries: AgentConversationEntry[];
   acceptedEntries: AgentConversationEntry[];
-  response: AgentConversationResponse;
-  metadata: Metadata;
 }
 
-interface ConversationFetchOptions<Metadata, ErrorState> {
+interface ConversationFetchOptions<ErrorState> {
+  session(): AgentConversationResponse['session_id'] | null | undefined;
   isOwnerCurrent(): boolean;
-  request(
-    signal: AbortSignal,
-    cursor: ConversationCursor | null,
-  ): Promise<{ response: AgentConversationResponse; metadata: Metadata }>;
   projectError(error: unknown): ErrorState;
   onFailure(error: unknown): void;
-  onAccepted(acceptance: ConversationAcceptance<Metadata>): void;
+  onAccepted(acceptance: ConversationAcceptance): void;
 }
 
 interface ConversationFetch<ErrorState> {
+  page: ShallowRef<ConversationPage | null>;
   entries: Ref<AgentConversationEntry[]>;
   baselineAccepted: Ref<boolean>;
   cursor: Ref<ConversationCursor | null>;
@@ -45,10 +42,11 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
 
-export function createConversationFetch<Metadata, ErrorState>(
-  options: ConversationFetchOptions<Metadata, ErrorState>,
+export function createConversationFetch<ErrorState>(
+  options: ConversationFetchOptions<ErrorState>,
 ): ConversationFetch<ErrorState> {
-  const entries = ref<AgentConversationEntry[]>([]);
+  const page = shallowRef<ConversationPage | null>(null);
+  const entries = computed(() => page.value?.entries ?? []);
   const baselineAccepted = ref(false);
   const cursor = ref<ConversationCursor | null>(null);
   const coldLoading = ref(false);
@@ -57,7 +55,6 @@ export function createConversationFetch<Metadata, ErrorState>(
   const refreshError = shallowRef<ErrorState | null>(null);
   let controller: AbortController | null = null;
   let epoch = 0;
-  let acceptedSessionId: AgentConversationResponse['session_id'] | null = null;
 
   function current(requestEpoch: number): boolean {
     return requestEpoch === epoch && options.isOwnerCurrent();
@@ -73,36 +70,46 @@ export function createConversationFetch<Metadata, ErrorState>(
     refreshing.value = refresh;
     initialError.value = null;
     refreshError.value = null;
-    const requestCursor = cursor.value?.message_id ? cursor.value : null;
+    const requestCursor = cursor.value?.message_id && entries.value.length ? cursor.value : null;
     let acceptedCursor = requestCursor;
 
     try {
-      let result: { response: AgentConversationResponse; metadata: Metadata };
+      const session = options.session();
+      if (!session) throw new Error('Conversation request has no session identity.');
+      let response: AgentConversationResponse;
       try {
-        result = await options.request(requestController.signal, requestCursor);
+        response = await getAgentConversation(session, requestController.signal, requestCursor?.message_id ? {
+          segmentId: requestCursor.segment_id, segmentVersion: requestCursor.segment_version, messageId: requestCursor.message_id,
+        } : undefined);
       } catch (error) {
         if (!current(requestEpoch) || isAbortError(error)) return;
         if (!requestCursor || !isOperatorApiError(error, 'agents.conversation', 409)) throw error;
         acceptedCursor = null;
-        result = await options.request(requestController.signal, null);
+        response = await getAgentConversation(session, requestController.signal, undefined);
       }
-      const acceptedEntries =
-        acceptedCursor === null || acceptedSessionId !== result.response.session_id || acceptedCursor.segment_id !== result.response.segment_id || acceptedCursor.segment_version !== result.response.segment_version
-          ? [...result.response.entries]
-          : [...entries.value, ...result.response.entries];
       if (!current(requestEpoch)) return;
-      entries.value = acceptedEntries;
-      cursor.value = result.response.cursor;
-      acceptedSessionId = result.response.session_id;
+      const { session_id, segment_id, segment_version, segment_context: context, cursor: next } = response;
+      const prior = acceptedCursor?.segment_id === segment_id && acceptedCursor.segment_version === segment_version
+        ? page.value : null;
+      const ids = context?.timeline.notice_ids ?? [];
+      const notices = prior ? prior.notices.filter(entry => ids.includes(entry.id)) : response.entries.slice(0, ids.length);
+      const responseEntries = prior ? response.entries : response.entries.slice(ids.length);
+      const acceptedEntries = prior ? [...prior.entries, ...responseEntries] : responseEntries;
+      const all = [...notices, ...acceptedEntries];
+      if (session_id !== session || next.segment_id !== segment_id || next.segment_version !== segment_version ||
+          next.message_id !== (all.at(-1)?.id ?? null) || all.some(entry => entry.session_id !== session_id) ||
+          new Set(all.map(entry => entry.id)).size !== all.length || ids.some((id, i) => notices[i]?.id !== id) ||
+          (context && (context.source_version !== segment_version - 1 || context.timeline.retained_entry_count > acceptedEntries.length)) ||
+          (prior && (prior.context?.timeline.source_segment_id !== context?.timeline.source_segment_id ||
+            prior.context?.timeline.retained_entry_count !== context?.timeline.retained_entry_count ||
+            prior.context?.covered_through_message_id !== context?.covered_through_message_id)))
+        throw new Error('Inconsistent conversation page.');
+      page.value = { session_id, segment_id, segment_version, context, notices, entries: acceptedEntries };
+      cursor.value = next;
       baselineAccepted.value = true;
       initialError.value = null;
       refreshError.value = null;
-      options.onAccepted({
-        responseEntries: result.response.entries,
-        acceptedEntries,
-        response: result.response,
-        metadata: result.metadata,
-      });
+      options.onAccepted({ responseEntries, acceptedEntries });
     } catch (error) {
       if (!current(requestEpoch) || isAbortError(error)) return;
       const projected = options.projectError(error);
@@ -137,15 +144,15 @@ export function createConversationFetch<Metadata, ErrorState>(
 
   function reset(): void {
     cancel();
-    entries.value = [];
+    page.value = null;
     baselineAccepted.value = false;
     cursor.value = null;
-    acceptedSessionId = null;
     initialError.value = null;
     refreshError.value = null;
   }
 
   return {
+    page,
     entries,
     baselineAccepted,
     cursor,

@@ -197,6 +197,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
       source: { segment_version: 1, row_index: index },
       message: { ...context.protected_prompts[0]!.message, id: `protected-${index}`, content: `Instruction ${index} token=ordinary-instruction-canary final-instruction-Z` },
     }));
+    context.covered_through_message_id = 'old-only-row';
     const inheritedContext = { ...context,
       required_model_facts: { latestRecordObservations: [], latestRecovery: { sourceMessageId: '11111111-1111-4111-8111-111111111111:model-recovered', activationInputId: '11111111-1111-4111-8111-111111111111' }, latestContentPolicyRefusal: { markerId: '33333333-3333-4333-8333-333333333333', activationInputId: '22222222-2222-4222-8222-222222222222' } },
       continuation: { kind: 'inherited_open_round', activation: { marker_id: 'real-inherited-marker', input_id: '11111111-1111-4111-8111-111111111111' }, active_segment_kind: 'initial' },
@@ -230,7 +231,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
         ], total: 2,
       })) });
       if (url.pathname.endsWith('/versions/1')) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(parseOperatorResponse('agents.conversationVersions.get', 200, {
-        session_id: executor, version: 1, entry_id: '11111111-1111-4111-8111-111111111111', published_at: now, segment_context: null, entries: [text('old-only-row', 'Exact old source, no current summary')],
+        session_id: executor, version: 1, entry_id: context.timeline.source_segment_id, published_at: now, segment_context: null,
+        entries: [...context.protected_prompts.map(entry => entry.message), text('old-only-row', 'Exact old source, no current summary')],
       })) });
       reads++;
       const since = url.searchParams.get('since');
@@ -245,10 +247,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     });
     await page.goto(`/agents/${executor}`);
     const inspector = page.locator('.conversation-container');
-    await expect(inspector.getByTestId('conversation-segment-context')).toContainText('inherited open round');
+    const genesis = inspector.locator('.conv-rounds .selected-context[data-compaction-version="2"]');
+    await expect(genesis.locator(':scope > summary')).toHaveText('Compaction');
     if (viewport.width >= 1296) {
       const surface = inspector.locator('.conversation-reading-surface');
-      await surface.evaluate(el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); });
+      await surface.evaluate(el => { el.scrollTop = 100; el.dispatchEvent(new Event('scroll')); });
       await expect.poll(() => surface.evaluate(el => {
         const owner = el.getBoundingClientRect();
         const action = el.querySelector('.tool-chip-main')!.getBoundingClientRect();
@@ -262,12 +265,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     await expect(page.getByLabel('Analyst chat composer')).toBeEnabled();
     await expect(page.getByRole('region', { name: 'Analyst chat', exact: true }).getByLabel('Pause auto-scroll')).toHaveCount(0);
     if (viewport.width === 390) await page.getByRole('navigation', { name: 'Switch pane' }).getByRole('button', { name: 'Workspace', exact: true }).click();
-    const genesis = inspector.getByTestId('conversation-segment-context');
     await expect(genesis).not.toHaveAttribute('open', '');
     await genesis.locator(':scope > summary').click();
-    expect(await genesis.locator('details').evaluateAll(details => details.every(detail => !(detail as HTMLDetailsElement).open))).toBe(true);
+    await expect(genesis).toContainText('inherited open round');
+    await expect(genesis.locator('details[open]')).toHaveCount(1);
     const summary = genesis.getByTestId('compacted-summary');
-    await summary.locator('summary').focus(); await summary.locator('summary').press('Enter');
+    await expect(summary).toHaveAttribute('open', '');
     await expect(summary.locator('pre')).toHaveText(context.summary_text);
     await expect(genesis.getByTestId('compacted-facts')).not.toHaveAttribute('open', '');
     const instructions = genesis.getByTestId('retained-instruction-context');
@@ -279,7 +282,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     await genesis.getByTestId('compacted-source').locator('summary').click();
     await expect(genesis.getByTestId('compacted-source')).toContainText('real-inherited-marker');
     const scroller = inspector.locator('.conv-rounds');
-    await scroller.evaluate(el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); });
+    await scroller.evaluate(el => { el.scrollTop = 100; el.dispatchEvent(new Event('scroll')); });
     const anchors = await scroller.locator('[data-entry-id]').evaluateAll(elements => elements.slice(0, 5).map(el => (el as HTMLElement).dataset.entryId));
     expect(anchors).toEqual(['recorded-system-row', 'interleaved-prose', 'visible-diagnostic', 'ongoing-0', 'ongoing-1']);
     const recorded = scroller.locator('[data-entry-id="recorded-system-row"]');
@@ -340,7 +343,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
 
     mode = 3;
     await invalidate(replacementSegment, 'replacement');
-    await expect(summary).not.toHaveAttribute('open', '');
+    await expect(summary).toHaveCount(0);
+    await expect(genesis).not.toHaveAttribute('open', '');
+    await genesis.locator(':scope > summary').click();
     await expect(genesis).toContainText('between rounds');
     await inspector.locator('.version-history > summary').click();
     await inspector.getByRole('button', { name: /Segment 1/ }).click();
@@ -350,6 +355,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     await page.reload();
     await expect(scroller).toContainText('Exact old source, no current summary');
     await inspector.getByRole('button', { name: 'Current segment', exact: true }).click();
+    await genesis.locator(':scope > summary').click();
     await expect(genesis).toContainText('between rounds');
     await page.goto(`/agents/${executor}?entry=recorded-system-row`);
     await expect(recorded).toBeFocused();
@@ -968,6 +974,7 @@ for (const sessionId of [executor, 'agent:oversight:global']) {
     const global = sessionId.endsWith(':global');
     const first = activationRow(sessionId, global ? '11111111-1111-4111-8111-111111111111' : '0123456789abcdef');
     const second = activationRow(sessionId, global ? '22222222-2222-4222-8222-222222222222' : 'fedcba9876543210');
+    const compacted = { ...retainedInstructionContext(sessionId), covered_through_message_id: first.id, protected_prompts: [] };
     let currentReads = 0;
     let updated = false;
     await page.route('**/api/agents/*/conversation**', async (route) => {
@@ -976,19 +983,19 @@ for (const sessionId of [executor, 'agent:oversight:global']) {
       if (id !== sessionId) return route.fallback();
       const version = url.pathname.endsWith('/versions/1') ? 1 : url.pathname.endsWith('/versions/2') ? 2 : null;
       if (version) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(parseOperatorResponse('agents.conversationVersions.get', 200, {
-        session_id: id, version, entry_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', published_at: now,
-        segment_context: version === 1 ? null : retainedInstructionContext(id), entries: [version === 1 ? first : second],
+        session_id: id, version, entry_id: version === 1 ? compacted.timeline.source_segment_id : '22222222-2222-4222-8222-222222222222', published_at: now,
+        segment_context: version === 1 ? null : compacted, entries: [version === 1 ? first : second],
       })) });
       if (url.pathname.endsWith('/versions')) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(parseOperatorResponse('agents.conversationVersions.list', 200, {
         session_id: id, versions: [
-          { entry_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', version: 1, published_at: now, genesis_kind: 'ordinary', source_version: null },
-          { entry_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', version: 2, published_at: now, genesis_kind: 'compacted', source_version: 1 },
+          { entry_id: compacted.timeline.source_segment_id, version: 1, published_at: now, genesis_kind: 'ordinary', source_version: null },
+          { entry_id: '22222222-2222-4222-8222-222222222222', version: 2, published_at: now, genesis_kind: 'compacted', source_version: 1 },
         ], total: 2,
       })) });
       currentReads++;
       const row = updated ? second : first;
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(parseOperatorResponse('agents.conversation', 200, {
-        session_id: id, segment_id: updated ? '22222222-2222-4222-8222-222222222222' : '11111111-1111-4111-8111-111111111111', segment_version: updated ? 2 : 1, segment_context: updated ? retainedInstructionContext(id) : null, entries: [row], cursor: { segment_id: updated ? '22222222-2222-4222-8222-222222222222' : '11111111-1111-4111-8111-111111111111', segment_version: updated ? 2 : 1, message_id: row.id },
+        session_id: id, segment_id: updated ? '22222222-2222-4222-8222-222222222222' : '11111111-1111-4111-8111-111111111111', segment_version: updated ? 2 : 1, segment_context: updated ? compacted : null, entries: [row], cursor: { segment_id: updated ? '22222222-2222-4222-8222-222222222222' : '11111111-1111-4111-8111-111111111111', segment_version: updated ? 2 : 1, message_id: row.id },
       })) });
     });
     const target = () => page.locator('.conv-rounds .targeted-conversation-entry');
@@ -1060,13 +1067,15 @@ test('exact call and result rows retain focus through direct/reload/change/Back 
     if (url.pathname.endsWith('/versions/1')) {
       exactReads++;
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(parseOperatorResponse('agents.conversationVersions.get', 200, {
-        session_id: executor, version: 1, entry_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', published_at: now, segment_context: null, entries,
+        session_id: executor, version: 1, entry_id: '11111111-1111-4111-8111-111111111111', published_at: now, segment_context: null, entries,
       })) });
     }
     if (url.pathname.endsWith('/versions')) return route.fallback();
     currentReads++;
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(parseOperatorResponse('agents.conversation', 200, {
-      session_id: executor, segment_id: '22222222-2222-4222-8222-222222222222', segment_version: 2, segment_context: null, entries: [], cursor: { segment_id: '22222222-2222-4222-8222-222222222222', segment_version: 2, message_id: null },
+      session_id: executor, segment_id: '22222222-2222-4222-8222-222222222222', segment_version: 2,
+      segment_context: { ...retainedInstructionContext(executor), covered_through_message_id: entries.at(-1)!.id, protected_prompts: [] },
+      entries: [], cursor: { segment_id: '22222222-2222-4222-8222-222222222222', segment_version: 2, message_id: null },
     })) });
   });
   const link = (entry: string, segment = '1') => `/agents/${encodeURIComponent(executor)}?segment=${segment}&entry=${encodeURIComponent(entry)}`;

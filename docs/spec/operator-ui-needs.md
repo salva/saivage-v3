@@ -253,8 +253,8 @@ events or present the full public text as proof of what that request contained.
 
 Distinguish **Historical instructions unavailable — not recorded**, **No model
 invocation for this ingress**, and an activation start outside the displayed
-segment/tail. Earlier instructions remain in explicitly selected indexed source
-history, never automatic stitching. **Currently configured instructions** stays
+segment/tail. Read back through the same session for earlier recorded instructions
+or inspect an exact source segment. **Currently configured instructions** stays
 separate and current-only. Shared card/global readers retain tool/image inspection,
 anchors, activation jumps, provider details and follow behavior.
 
@@ -313,8 +313,8 @@ into a session-owned singular position. Check a retained exact session with unav
 card flow against the same identity and unavailability rules. A global session such as
 Analyst or Oversight shows global scope, not a fabricated card context.
 
-**F12 — Must — Inspect the recorded conversation.** Read a selected session's indexed
-segment on one conversation-owned scroll surface, with legible prose and secondary author,
+**F12 — Must — Inspect the recorded conversation.** Read back through one session's
+compactions on one conversation-owned scroll surface, with legible prose and secondary author,
 entry identity, source coordinates and time. Fit more complete short turns in view where
 space permits, without losing attribution or hiding any prose. Keep the full prose
 selectable and give it the full reading width when it cannot fit beside its author label.
@@ -333,10 +333,12 @@ half anchors; matching requires equal session/source-input/call identity.
 Recorded system text closes at its source position; diagnostic, refusal and activation
 statuses remain visible. A repair instruction is not achieved repair; an interrupted
 activation notice visibly says effects are uncertain, with full targeted inline detail.
-In Analyst Chat and System → Agent sessions → Conversation, follow new content only
+In current Cockpit conversations, Analyst Chat and System → Agent sessions → Conversation, follow new content only
 if the reader was at the bottom before it arrived. Scrolling up stops following;
 scrolling back to the bottom or choosing **Jump to latest** resumes it.
-Opening or closing details does not force a jump.
+For an entry target in current Cockpit mode, use **Jump to latest** to release the target.
+Opening or closing details does not force a jump. Preserve the visible position
+when earlier messages appear. If a segment change makes that impossible, say so.
 Retained content is request-assembly basis, not an exact request or private reasoning viewer.
 
 **F13 — Must — Understand tool effects.** Distinguish a tool call, successful result,
@@ -373,10 +375,14 @@ another input's snapshot. Check process exit
 versus tool settlement, draft versus acceptance, output-head coverage and confirmation
 without inventing completion, delivery or unavailable content.
 
-**F14 — Must — Compaction and historical context.** Distinguish current transcript,
-selected compacted context, and an explicitly selected older segment. A concise initially
-closed outer context disclosure contains independent full safe summary, ordered protected
-instructions, required facts and source/continuation sections. Activation index and provider
+**F14 — Must — Compaction and historical context.** Scroll up or choose **Load older
+messages** without leaving the live conversation. Show each carried message once.
+Place one initially closed **Compaction** line after the messages already recorded
+at each loaded compaction, before later arrivals. Opening it reveals the full safe
+summary inline and gives access to ordered protected instructions, carried entries,
+inherited notices, required facts, source and continuation. Reading back does not
+restore omitted context to the model. Keep exact single-segment inspection optional
+and separate from following the live conversation. Activation index and provider
 technical metadata are also optional closed disclosures, not competing scrollports.
 Separately inspect composed **Currently configured instructions**, covering the configured
 global participant or every matching current workflow node in declaration order, including
@@ -385,8 +391,8 @@ snapshots, dynamic context, tool definitions or exact requests. Open/reopen read
 Refresh explicitly, close/departure discards; unactivated disk edits are not loaded authority.
 Unauthorized, absent/unconfigured and required-current-state-unavailable views must leave
 retained history usable. Summary is historical context, not execution/acceptance evidence.
-Check a segment transition and unavailable history: no stitched transcript or loss of
-current selection is implied.
+Check a segment transition while earlier history is loading or unavailable: current
+messages and current entry links must work immediately. Never guess across a gap.
 
 **F15 — Should — Provider evidence.** From an exact session, inspect its latest available
 settled primary exchange's safe provider/model/account and settlement/request-parameter
@@ -955,8 +961,9 @@ API, persistence and publication-fatal contracts.
 - Independently ordered session evidence may be juxtaposed, but never represented as one
   canonical cross-session order. Any cross-session ordering claim must be anchored in
   durable publication facts (card versions, retained events, control actions) or explicitly
-  presented as grouped/approximate. Canonical segments are never merged; no invented
-  sequence replaces per-session source order. Exact context or content unavailable under
+  presented as grouped/approximate. A continuous display may join verified portions of
+  successive segments of one session without merging canonical segments or changing
+  per-session source order. Exact context or content unavailable under
   its contract, including F11's exact retained-session case, is presented honestly as
   unavailable, without fabricated context or replacement search.
 - Tombstones remain absent from active discovery. Exact known retained evidence exceptions
@@ -997,7 +1004,7 @@ The old phase tasks are complete, not ongoing instructions.
 | **Q1 — Canonical authority** (2026-09-20, promoted 2026-09-24) | This needs register and the contracts register replace the retired `operator-ui.md`. Requirements remain an acceptance rubric, not proof of implementation. |
 | **Q2 — Catch-up** (clarified 2026-09-20) | H and N2: Analyst-mediated answers use an operator-supplied time/version/entry horizon. No dedicated catch-up surface, visit/read tracking, saved return position, guaranteed digest, ledger or alert service. Mounted scroll/follow stability (F45) and ephemeral logical Back (F40/F49) remain permitted mechanics, never viewing-derived “what's new”. |
 | **Q3 — Situational supervision** | The card is the primary granularity; activity must be intelligible within its represented chain and workflow trajectory. F2/F11 carry particular situational importance without a priority change or permission to infer history/destinations. |
-| **Q4 — Presentation is a design decision** | Withdrawn as an owner question. Multiple-agent presentation is evaluated against F2/F11/F12–F14, no invented cross-session order/segment merging, backend liveness, honest unavailability, practical situational supervision and implementability/cost/risk. No particular interleaved or parallel design, or wholesale backend rewrite, is mandated. |
+| **Q4 — Presentation is a design decision** | Withdrawn as an owner question. Multiple-agent presentation is evaluated against F2/F11/F12–F14, no invented cross-session order or merging of canonical segments, backend liveness, honest unavailability, practical situational supervision and implementability/cost/risk. No particular interleaved or parallel design, or wholesale backend rewrite, is mandated. |
 | **Q5 — Desktop and accessibility** | Purpose and F46: 1920×1080 desktop acceptance, future phone-friendly design not structurally foreclosed. Core journeys require keyboard-only operation, names, visible focus and non-color meaning. No formal WCAG claim; accessibility outside those journeys is best-effort. |
 | **Q6 — Discovery** (2026-09-20; clarified 2026-09-28) | F41 remains Should through canonical Analyst discovery plus F49 navigation. No backend search projection, browser namespace crawl, persistent index or cockpit filter, including loaded-only filtering. Exact references/manual browsing remain. |
 | **Q7 — No authentication UI** (2026-09-20) | Shared constraints: no token entry/sign-out/provider-secret entry. Expected browser use is trusted host-local/LXC access with auth disabled behind deployment-owned isolation. Backend bearer support and honest unauthorized F44 remain; outbound confidentiality is not relaxed. Future user authentication needs separate design. |

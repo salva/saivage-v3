@@ -8,7 +8,6 @@ import type {
 import {
   OperatorApiError,
   getChatEntries,
-  getAgentConversation,
   isOperatorApiError,
   sendChatMessage,
 } from '../api/client';
@@ -96,8 +95,6 @@ export const useAnalystChat = defineStore('analyst-chat', () => {
       : null,
   );
   const pendingMessages = ref<PendingMessage[]>([]);
-  const acceptedSegmentId = ref<string | null>(null);
-  const acceptedSegmentVersion = ref<number | null>(null);
   type Handoff = {
     identityEpoch: number;
     sessionId: ConversationSessionId;
@@ -106,34 +103,22 @@ export const useAnalystChat = defineStore('analyst-chat', () => {
     pending: boolean;
   };
   const handoff = shallowRef<Handoff | null>(null);
-  const transcript = createConversationFetch<undefined, DetailErrorState>({
+  const transcript = createConversationFetch<DetailErrorState>({
+    session: () => activeSessionId.value,
     isOwnerCurrent: () => handoff.value?.owner !== null && handoff.value?.acknowledged === true,
-    async request(signal, requestCursor) {
-      const sessionId = activeSessionId.value;
-      if (!sessionId) throw new Error('Analyst transcript request has no session identity.');
-      const response = await getAgentConversation(
-        sessionId,
-        signal,
-        requestCursor?.message_id
-          ? { segmentId: requestCursor.segment_id, segmentVersion: requestCursor.segment_version, messageId: requestCursor.message_id }
-          : undefined,
-      );
-      return { response, metadata: undefined };
-    },
     projectError: (error) => buildErrorState(error, 'Failed to load analyst chat messages.'),
     onFailure() {},
-    onAccepted({ responseEntries, response }) {
-      acceptedSegmentId.value = response.segment_id;
-      acceptedSegmentVersion.value = response.segment_version;
+    onAccepted({ responseEntries }) {
       pendingMessages.value = pendingMessages.value.filter(
         (pending) => !authoritativeContainsPending(responseEntries, pending.entry),
       );
     },
   });
   const authoritativeMessages = transcript.entries;
+  const optimisticEntries = computed(() => pendingMessages.value.map(pending => pending.entry));
   const messages = computed(() => [
     ...authoritativeMessages.value,
-    ...pendingMessages.value.map((pending) => pending.entry),
+    ...optimisticEntries.value,
   ]);
   const draft = ref('');
   const messagesLoading = computed(
@@ -172,8 +157,6 @@ export const useAnalystChat = defineStore('analyst-chat', () => {
     const nextIdentityEpoch = ++identityEpoch;
     identityController?.abort();
     transcript.reset();
-    acceptedSegmentId.value = null;
-    acceptedSegmentVersion.value = null;
     pendingMessages.value = [];
     handoff.value = null;
     mutableIdentityState.value = { kind: 'pending' };
@@ -348,8 +331,8 @@ export const useAnalystChat = defineStore('analyst-chat', () => {
   }
 
   return {
-    acceptedSegmentId: readonly(acceptedSegmentId),
-    acceptedSegmentVersion: readonly(acceptedSegmentVersion),
+    conversationPage: transcript.page,
+    optimisticEntries,
     identityState,
     internalEnabled,
     activeSessionId,

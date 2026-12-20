@@ -3179,6 +3179,15 @@ neither establish a full baseline nor clear list feedback.
 
 ### Selected conversation
 
+`conversation-file.ts` exposes the first envelope's non-genesis row count
+from the existing validated read. For compacted segments,
+`agent-conversation-read-model.ts` excludes private rows from that count,
+looks up the direct source UUID in the selected index and identifies any
+inherited notices before cursor slicing. `agent-operator-read-model.ts`
+adds these whole-segment coordinates as `segment_context.timeline` only
+to current and exact-history REST responses. No predecessor body read,
+durable field or change to tool or model context is needed.
+
 `useSelectedConversation` owns
 an `agents` registration for selected detail independently of its transcript lease.
 An acknowledged baseline or relevant membership hint triggers `agents.detail`; the
@@ -3197,6 +3206,25 @@ stays the same; exchange has a separate token. Analyst panel owns
 acknowledged handoff/transcript lifetime, AppShell only configured identity arbitration.
 Inspector/panel swap waits teardown tick. Busy removes only optimistic send and
 restores captured draft only if empty; no server queue or socket acknowledgement.
+
+`stores/conversation-fetch.ts` separates inherited notices from physical
+entries and avoids incremental reads from notice-only cursors. Both `agents`
+and `analystChat` expose the accepted `conversationPage`. Optimistic Analyst
+messages render separately at the end. `useConversationHistory` owns only
+supplemental history for a mounted current pane. It requests one exact
+predecessor at the older edge, without changing selection or opening another
+subscription. Replacement, departure and authorization loss invalidate the
+request; ordinary appends to the same page do not.
+
+`conversation-window.ts` checks session, predecessor ordinal and UUID, then
+compares every public row after the covered-through ID with the successor's
+retained prefix, in order and by value. A live direct successor can keep the
+verified window immediately. If the former page may lack final appends, the
+pane shows the successor alone and requests the exact source once. Reattaching
+older slices requires the observed prefix unchanged and both adjoining
+overlaps verified. A late success prepends to the then-current tail; it never
+replaces it. A conflict stops the join. Skipped generations, rollback or a
+different source identity discard unsupported history without chasing gaps.
 
 ### Cockpit and System lifetimes
 
@@ -3279,17 +3307,28 @@ owns block layout, the size notice and copy from its `code` prop, not the DOM.
 
 Shared MarkdownText transforms references outside code, synchronously parses GFM
 then DOMPurify-sanitizes HTML string; sanitizer does not bound parse cost.
-Conversation association uses session/source/call, retains both physical anchors and
+`projectWindow` contributes each predecessor through the next cutoff inclusive,
+then the current physical page. A boundary sits at the segment's cumulative
+start plus its retained count, before visibility filtering. Equal positions
+keep version order. Carried rows map to their newest contributing copy, even
+across several compactions. Anchors, inline reveals and images use the owning
+session, ordinal, UUID and row ID. Historical slice presentations can be reused
+while their boundary positions stay unchanged.
+
+Within each slice, conversation association uses session/source/call, retains both physical anchors and
 source order while rendering matched pair once at call position. Nonadjacent results
 show later-result provenance. Unknown/missing data stays inspectable/unavailable,
 never inferred success/liveness; disclosures stay in one transcript scroll surface,
 no invented virtualizer or persisted reading-position model. Same selection retains
 ephemeral state; departure resets. Request/Result safe originals are not raw secrets.
 
-`useAgentTimeline` owns following in each mounted conversation pane. It measures
-the pane before Vue patches the transcript and, when following, scrolls only that
-pane after the patch. Data refresh supplies entries, not scroll commands. Cockpit
-navigation takes precedence for explicit segments and entry targets.
+`useAgentTimeline` counts growth of the live physical tail, not changes in
+displayed history. It measures the pane just before Vue patches the transcript.
+Followers stay at the bottom; otherwise a splice preserves the first visible
+row or boundary by its measured offset within that pane. A toggle anchors its
+summary. An unmappable replacement shows the older edge and reports the lost
+position rather than matching by ID alone. Image inspection and Cockpit
+navigation take precedence; newer positioning cancels deferred scroll work.
 
 Root/web manifests and locks own separate dependencies. Matched Vue core patches
 cover root SFC semantic analysis/docs SSR and web runtime/plugin compilation;
@@ -3334,18 +3373,18 @@ For `runtime.gcWork` and `runtime.gcWorkStatus`, see the
 <!-- saivage:operator-routes:start -->
 | Route | Purpose | Source |
 |---|---|---|
-| `GET /api/agents` | Active compiled-workflow session summaries. | `src/contracts/operator-api-agents.ts:544` |
-| `GET /api/agents/:id` | Exact known session detail: summary and nullable provider wait. | `src/contracts/operator-api-agents.ts:556` |
-| `GET /api/cards/:id/agent-sessions` | One active card's session summaries. | `src/contracts/operator-api-agents.ts:611` |
+| `GET /api/agents` | Active compiled-workflow session summaries. | `src/contracts/operator-api-agents.ts:571` |
+| `GET /api/agents/:id` | Exact known session detail: summary and nullable provider wait. | `src/contracts/operator-api-agents.ts:583` |
+| `GET /api/cards/:id/agent-sessions` | One active card's session summaries. | `src/contracts/operator-api-agents.ts:638` |
 | `GET /api/cards/:id/executions` | Bounded chronological non-LLM execution rows. | `src/contracts/operator-api-executions.ts:139` |
 | `GET /api/cards/:id/executions/:invocationId` | Exact invocation evidence, not liveness. | `src/contracts/operator-api-executions.ts:163` |
 | `GET /api/cards/:id/executions/:invocationId/files/:fileKey` | Selected bounded Files text and source; the attachment uses the same text. | `src/contracts/operator-api-executions.ts:268` |
 | `GET /api/cards/:id/executions/:invocationId/files/:fileKey/download` | Same confidential text as attachment. | `src/contracts/operator-api-executions.ts:286` |
-| `GET /api/agents/:id/conversation` | Current segment with exact segment cursor. | `src/contracts/operator-api-agents.ts:627` |
-| `GET /api/agents/:id/current-instructions` | All matching loaded static bindings. | `src/contracts/operator-api-agents.ts:526` |
-| `GET /api/agents/:id/conversation/versions` | Indexed segment catalog. | `src/contracts/operator-api-agents.ts:572` |
-| `GET /api/agents/:id/conversation/versions/:version` | Exact indexed segment. | `src/contracts/operator-api-agents.ts:589` |
-| `GET /api/agents/:id/llm-exchange` | Latest primary exchange. | `src/contracts/operator-api-agents.ts:646` |
+| `GET /api/agents/:id/conversation` | Current segment with exact segment cursor. | `src/contracts/operator-api-agents.ts:654` |
+| `GET /api/agents/:id/current-instructions` | All matching loaded static bindings. | `src/contracts/operator-api-agents.ts:553` |
+| `GET /api/agents/:id/conversation/versions` | Indexed segment catalog. | `src/contracts/operator-api-agents.ts:599` |
+| `GET /api/agents/:id/conversation/versions/:version` | Exact indexed segment. | `src/contracts/operator-api-agents.ts:616` |
+| `GET /api/agents/:id/llm-exchange` | Latest primary exchange. | `src/contracts/operator-api-agents.ts:673` |
 | `POST /api/auth/ws-ticket` | WebSocket ticket. | `src/contracts/operator-api-auth.ts:20` |
 | `GET /api/chat` | Configured global Analyst identity/availability. | `src/contracts/operator-api-chats.ts:105` |
 | `POST /api/chat` | Internal Analyst submission. | `src/contracts/operator-api-chats.ts:117` |
@@ -3358,7 +3397,7 @@ For `runtime.gcWork` and `runtime.gcWorkStatus`, see the
 | `GET /api/files` | Privacy-admitted listing. | `src/contracts/operator-api-files-debug.ts:348` |
 | `GET /api/files/content` | Admitted projected text. | `src/contracts/operator-api-files-debug.ts:364` |
 | `GET /api/files/image` | Fresh ordinary static raster bytes. | `src/contracts/operator-api-files-debug.ts:329` |
-| `GET /api/agents/:id/conversation/images` | Exact descriptor-selected recorded occurrence. | `src/contracts/operator-api-agents.ts:498` |
+| `GET /api/agents/:id/conversation/images` | Exact descriptor-selected recorded occurrence. | `src/contracts/operator-api-agents.ts:525` |
 | `GET /api/mcp/tools` | Server/tool hierarchy. | `src/contracts/operator-api-mcp.ts:94` |
 | `POST /api/mcp/servers/:name/start` | Start/install/complete discovery. | `src/contracts/operator-api-mcp.ts:77` |
 | `POST /api/mcp/servers/:name/stop` | Stop/join retained owner. | `src/contracts/operator-api-mcp.ts:83` |

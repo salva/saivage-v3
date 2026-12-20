@@ -7,6 +7,7 @@ import { entry } from '../tool-presenters/fixtures';
 export function compactedContext(): NonNullable<AgentConversationResponse['segment_context']> {
   return {
     kind: 'compacted', source_version: 1, covered_through_message_id: 'covered-source-row',
+    timeline: { source_segment_id: '11111111-1111-4111-8111-111111111111', retained_entry_count: 0, notice_ids: [] },
     summary_text: `${'Full safe historical summary. '.repeat(100)}final-summary-Z`,
     protected_prompts: Array.from({ length: 7 }, (_, index) => ({
       source: { segment_version: 1, row_index: index },

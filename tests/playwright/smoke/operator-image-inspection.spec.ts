@@ -36,7 +36,7 @@ test.describe.configure({ timeout: 180_000, retries: 0 });
 const token = 'synthetic-image-browser-token';
 let sessions: readonly ConversationSessionId[];
 const timestamp = '2026-10-08T00:00:00.000Z';
-const evidence = join(process.cwd(), 'docs/working/2026-10-15-todo-AR03-image-facts/evidence/browser');
+let evidence: string;
 let root: string, app: App, origin: string, cards: CardService;
 let workflows: ReturnType<ReturnType<typeof createResolvedConfigAuthority>['loadEffective']>['workflows'];
 let providerCalls = 0;
@@ -110,6 +110,7 @@ async function advance(session: ConversationSessionId) {
   expect(outcome.kind).toBe('compacted');
 }
 test.beforeAll(async () => {
+  evidence = test.info().outputPath('browser');
   mkdirSync(evidence, { recursive: true });
   const port = await listen(sink);
   root = mkdtempSync(join(tmpdir(), 'image-browser-'));
@@ -292,11 +293,25 @@ test('real local pixels/auth/history/Files/keyboard/return evidence', async ({ p
       await expect(page.getByRole('button', { name: 'Previous image' })).toBeDisabled(); await page.getByRole('button', { name: 'Next image' }).click();
       expect((await pixels(page.getByRole('dialog'), fixtures[2].descriptor)).left).toEqual([0, 0, 255, 255]); await expect(page.getByRole('button', { name: 'Next image' })).toBeDisabled(); await page.getByRole('button', { name: 'Previous image' }).click(); await pixels(page.getByRole('dialog'), fixtures[1].descriptor);
       await page.evaluate(() => localStorage.removeItem('saivage_api_token')); await page.getByRole('button', { name: 'Refresh image' }).click(); await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Unauthorized'); await expect(page.getByRole('dialog').locator('img')).toHaveCount(0); await page.keyboard.press('Escape'); await page.evaluate(value => localStorage.setItem('saivage_api_token', value), token);
+      if (suffix === 'current') {
+        const historical = selected.get(`${session}:history`)![0];
+        const context = reader.locator(`.selected-context[data-compaction-version="${fixtures[0].version}"]`);
+        await context.locator(':scope > summary').click();
+        await expect(context.getByRole('link', { name: `Inspect source segment ${historical.version}` })).toBeVisible();
+        const edge = reader.locator('.history-edge button');
+        if (await edge.count()) await edge.evaluate((button: HTMLButtonElement) => button.click());
+        const oldAction = reader.locator(`[data-tool-entry-id="${historical.requestId}"] .image-actions button`);
+        await oldAction.click();
+        await pixels(page.getByRole('dialog'), historical.descriptor);
+        assertImageUrl(imageUrls.at(-1)!, session, historical, 0);
+        await page.keyboard.press('Escape');
+        await expect(oldAction).toBeFocused();
+      }
       await nativeAction.click(); await pixels(page.getByRole('dialog'), fixtures[1].descriptor);
       const departure = suffix === 'current'
-        ? reader.getByRole('button', { name: `Inspect source segment ${selected.get(`${session}:history`)![0].version}`, exact: true })
+        ? reader.getByRole('link', { name: `Inspect source segment ${selected.get(`${session}:history`)![0].version}`, exact: true })
         : reader.getByRole('button', { name: 'Current segment', exact: true });
-      await departure.evaluate((element: HTMLButtonElement) => element.click());
+      await departure.evaluate((element: HTMLElement) => element.click());
       await expect(page.getByRole('dialog')).toHaveCount(0);
       report.push({ caller: 'AgentConversationView', session, suffix, segmentDepartureClosedInspector: true });
     }

@@ -378,8 +378,8 @@ test('production API historical prepared/workflow evidence stays source-local, s
     expect(await timeline.textContent()).not.toContain('Delivered instructions');
   }
   await page.goto(`${origin}/agents/${planner}`);
-  await expect(reader).toContainText('Earlier activation instructions are in indexed source history');
-  const context = reader.getByTestId('conversation-segment-context');
+  const context = reader.locator('.conv-rounds .selected-context[data-compaction-version="3"]');
+  await expect(context.locator(':scope > summary')).toHaveText('Compaction');
   await context.locator(':scope > summary').click();
   const protectedContext = context.getByTestId('retained-instruction-context');
   await protectedContext.locator(':scope > summary').click();
@@ -391,13 +391,43 @@ test('production API historical prepared/workflow evidence stays source-local, s
   const protectedText = await retainedWorkflow.locator('.instruction-disclosure pre').textContent();
   await retainedWorkflow.getByRole('button', { name: 'copy', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(protectedText);
-  await reader.getByRole('button', { name: 'Inspect source segment 2', exact: true }).click();
+  await context.getByRole('link', { name: 'Inspect source segment 2', exact: true }).click();
   await expect(reader).toContainText('Conversation · exact segment 2');
+  await expect(reader).toContainText('Earlier activation instructions are in indexed source history');
   await reader.getByRole('button', { name: 'Inspect source segment 1', exact: true }).click();
   await expect(reader.locator(`[data-entry-id="${instructionFixtures.get(planner)!.markers[0]}"]`)).toContainText('Prepared instructions');
   await expect(reader.getByTestId('conversation-segment-context')).toHaveCount(0);
   expect(providerRequests).toEqual([]);
   await page.close();
+});
+
+test('reads through both published planner compactions to the original activation', async ({ page }) => {
+  const requested: string[] = [];
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    const path = decodeURIComponent(new URL(request.url()).pathname);
+    if (path.startsWith(`/api/agents/${planner}/conversation/versions/`)) requested.push(path.split('/').at(-1)!);
+  });
+  await seedTokenBeforeNavigation(page, token);
+  await page.goto(`${origin}/agents/${planner}`);
+  const pane = page.locator('.conv-rounds');
+  const older = pane.locator('.history-edge button');
+  const boundaries = pane.locator('.selected-context[data-compaction-version]');
+  await expect(boundaries).toHaveCount(1);
+  expect(requested).toEqual([]);
+  await older.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(boundaries).toHaveCount(2);
+  expect(requested).toEqual(['2']);
+  await older.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(pane.locator('.history-edge')).toHaveCount(0);
+  expect(requested).toEqual(['2', '1']);
+  expect(await boundaries.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-compaction-version')))).toEqual(['2', '3']);
+  for (const id of [instructionFixtures.get(planner)!.markers[0], 'protected-1', 'protected-2', 'text-3', 'text-4']) {
+    await expect(pane.locator(`[data-entry-id="${id}"]:not(.inherited-notice)`)).toHaveCount(1);
+  }
+  expect(errors).toEqual([]);
+  expect(providerRequests).toEqual([]);
 });
 
 test('compacted supplier record prompt keeps safe retained disclosure and full clipboard bytes', async ({ page }) => {
@@ -413,7 +443,7 @@ test('compacted supplier record prompt keeps safe retained disclosure and full c
   const history = parseOperatorResponse('agents.conversationVersions.get', 200, await (await page.request.get(`${origin}/api/agents/${encodeURIComponent(planner)}/conversation/versions/${retained.source.segment_version}`, { headers: { authorization: `Bearer ${token}` } })).json());
   expect(history.entries.find(entry => entry.id === protectedRecordId)).toEqual(retained.message);
   await page.goto(`${origin}/agents/${planner}`);
-  const context = page.getByTestId('conversation-segment-context');
+  const context = page.locator('.conv-rounds .selected-context[data-compaction-version="3"]');
   await context.locator(':scope > summary').click();
   const protectedContext = context.getByTestId('retained-instruction-context');
   await protectedContext.locator(':scope > summary').click();
@@ -807,14 +837,15 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
       await expect(reader).toContainText(`Conversation · ${version ? 'exact' : 'current'} segment ${version ?? catalog.currentVersion}`);
       expect(reads(planner)).toBe(version === null ? 0 : version === 3 ? 4 : 2);
       const selection = version === null ? 'current' : `exact-${version}`;
-      await reader.locator('.conversation-reading-surface').evaluate(e => { e.scrollTop = 0; });
+      await reader.locator('.conversation-reading-surface').evaluate((e, exact) => { e.scrollTop = exact ? 0 : 100; }, version !== null);
       await expect(reader.locator('.current-instructions')).not.toHaveAttribute('open');
-      if (version !== 1) await expect(reader.locator('[data-testid="conversation-segment-context"]')).not.toHaveAttribute('open');
+      const context = reader.locator(version ? '.conv-rounds > .selected-context' : '.conv-rounds .selected-context[data-compaction-version="3"]');
+      if (version !== 1) await expect(context).not.toHaveAttribute('open');
       await capture(page, reader, `${viewport.width}-planner-${selection}-context-instructions-default`);
       if (version !== 1) {
-        const context = reader.locator('[data-testid="conversation-segment-context"]');
-        await expect(context).toContainText('Compacted context');
-        await context.evaluate(e => { const d = e.closest('details'); if (d) d.open = true; e.querySelectorAll('details').forEach(d => { d.open = true; }); });
+        await expect(context.locator(':scope > summary')).toHaveText(version ? `Compacted context · from segment ${version - 1}` : 'Compaction');
+        await context.locator(':scope > summary').click();
+        await context.evaluate(e => e.querySelectorAll('details').forEach(d => { d.open = true; }));
         await expect(context).toContainText('final-summary-Z');
         await expect(context).toContainText(version === 2 ? 'first-protected-Z' : 'final-protected-Z');
         await capture(page, reader, `${viewport.width}-planner-${selection}-context-expanded`, true);
@@ -824,7 +855,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
       await expect(reader.getByRole('button', { name: /Segment 1/ })).toBeVisible();
       if (version === null || version === 2) {
         await instructions(page, reader, planner, version !== null);
-        await reader.locator('.conversation-reading-surface').evaluate(e => { e.scrollTop = 0; });
+        await reader.locator('.conversation-reading-surface').evaluate((e, exact) => { e.scrollTop = exact ? 0 : 100; }, version !== null);
         await capture(page, reader, `${viewport.width}-planner-${selection}-context-instructions-expanded`, true);
       }
       if (version === 2) {

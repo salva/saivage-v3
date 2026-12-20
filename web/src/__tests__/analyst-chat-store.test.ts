@@ -268,7 +268,9 @@ describe('analyst chat store', () => {
     await store.fetchMessages();
     expect(store.messages.map(({ id }) => id)).toEqual(['old-match', 'unrelated', 'new-match']);
 
-    apiMocks.getAgentConversation.mockResolvedValueOnce(chat([]));
+    const emptyDelta = chat([]);
+    emptyDelta.cursor.message_id = newMatch.id;
+    apiMocks.getAgentConversation.mockResolvedValueOnce(emptyDelta);
     await handle.onFrame(null);
     expect(apiMocks.getAgentConversation).toHaveBeenCalledTimes(4);
   });

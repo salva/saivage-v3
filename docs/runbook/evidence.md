@@ -84,9 +84,10 @@ FAILED card has placeholder requirements, not recovered acceptance; see
 
 ## Exact activation and instruction evidence
 
-To check a claim about a particular turn, open the card participant in Conversations or configured global participant in
-System. **Activation entries · N** lists retained markers in the selected accepted
-segment. The count is markers, not distinct card activations, provider calls or
+To check a claim about a particular turn, open the participant's conversation
+in Cockpit. **Activation entries · N** lists retained markers in the current
+or explicitly selected segment only, even after loading older messages.
+The count is markers, not distinct card activations, provider calls or
 completed work. Card Evidence's segment catalog selects the exact numeric segment.
 **Open entry** focuses its actual marker, including marker-only rounds. Share the
 router-built `/agents/:id?segment=N&entry=ID` link; reload/Back retain exact selection.
@@ -103,7 +104,8 @@ Entry IDs are opaque nonempty scalar strings, including composite IDs: preserve
 and router-encode exactly, never extract UUID/trim/double-decode. Empty/nonscalar
 entry gives no target. Invalid segment, unavailable segment, read failure and
 missing entry within accepted segment are distinct; none searches other segments
-or substitutes current. Arrivals do not displace historical selection. The special
+or substitutes current. An entry-only link checks current entries, not older
+messages visible in the same pane. Arrivals do not displace exact selection. The special
 identity-resolved Analyst inspector does not promise the ordinary activation index.
 
 ### Prepared, current and historical instructions
@@ -122,8 +124,15 @@ text is not retrospectively reclassified.
 **Historical instructions unavailable — not recorded** means missing evidence;
 never substitute today's template, private diagnostics, a hash or similar text.
 **No model invocation for this ingress** identifies confirmation-only ingress.
-An entry outside the tail is different: **Inspect source segment N** opens its
-known source, then choose successive sources explicitly if needed. No chain crawl.
+If the activation start is outside the displayed messages, choose how to look back:
+
+- **Trace the exact segment.** **Open entry** selects one segment. If it's
+  compacted, choose **Inspect source segment N** directly below **Compacted
+  context · from segment N**. Exact mode doesn't load earlier messages inline.
+- **Read continuously.** If you're in exact mode, first choose **Segment
+  history → Current segment** to leave that selection. Scroll up near the top
+  or choose **Load older messages**. To inspect one source separately, open
+  **Compaction** and choose **Inspect source segment N**.
 
 To answer “what would the loaded configuration supply now?”, open
 **Currently configured instructions**. It renders composed static instructions
@@ -169,10 +178,14 @@ inspection and actual tool/prompt content remain available.
 reconstructed request. Template changes/restart do not re-fire unchanged conditional
 selections; indispensable procedure belongs in its prepared node host.
 
-For a compacted segment, open independent closed **Accumulated summary**, **Retained
-instructions**, **Required model facts**, **Source and continuation** sections.
-They are derived retained context, not fresh events or actual request. Segment
-history is separate, not stitched. Null ordinary context has no invented genesis.
+Open **Compaction** where the new segment began. Compare the visible **Accumulated
+summary** with **Retained instructions**, **Retained entries**, **Required model
+facts** and **Source and continuation**. Carried messages precede the line;
+their context copies and inherited notices aren't new events or an actual request.
+In an exact segment, open **Compacted context · from segment N** for the summary,
+instructions, facts and continuation. Ordinary segments have no such context.
+If earlier history is unavailable or changed, don't infer absence from the gap.
+Use **Retry earlier history** when offered or inspect the exact source separately.
 Declared local omission can lose days of decisions/detail while keeping protected
 instructions/newest facts/continuation; indexed history is available only through
 explicit authorized reads, not automatic recall. See [compaction diagnosis](./diagnosis.md#compaction-and-context-capacity).

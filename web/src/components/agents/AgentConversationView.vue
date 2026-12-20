@@ -29,8 +29,8 @@
         :message="socketWaitingMessage"
       />
       <template v-else>
-        <SelectedCompactedContext v-if="readerContext" :key="readerIdentity" :context="readerContext" :version="readerVersion" />
-        <p v-if="readerContext">Earlier activation instructions are in indexed source history, not an active instruction block. <button class="conv-tb-btn" @click="selectVersion(readerContext.source_version)">Inspect source segment {{ readerContext.source_version }}</button></p>
+        <SelectedCompactedContext v-if="exactVersion && readerContext" :key="readerIdentity!" :context="readerContext" :version="readerVersion" />
+        <p v-if="exactVersion && readerContext">Earlier activation instructions are in indexed source history, not an active instruction block. <button class="conv-tb-btn" @click="selectVersion(readerContext.source_version)">Inspect source segment {{ readerContext.source_version }}</button></p>
        <details :key="`history:${readerIdentity}`" class="version-history" :open="segmentVersion !== null && segmentVersion !== undefined" @toggle="onVersionHistoryToggle">
         <summary>Segment history</summary>
         <ViewState v-if="conversationVersionsLoading" state="loading" title="Loading segment history" />
@@ -65,7 +65,9 @@
       />
       <StatusBanner v-if="!segmentVersion && conversationRefreshing" tone="stale" message="Refreshing conversation…" />
       <StatusBanner v-if="entryId && entryTargetState === 'missing' && !projection.error" tone="warning" :message="`The requested conversation entry was not found in ${segmentVersion ? 'the selected exact' : 'the current'} segment.`" />
-         <ConversationTimeline v-if="!projection.error" :key="readerIdentity"
+         <ConversationTimeline v-if="!projection.error" :key="exactVersion ? readerIdentity! : sessionId"
+          :edge="history.edge.value" @older="history.load"
+          :lost-position="timelineControls.lostPosition.value"
           :timeline="timelineControls.timeline.value"
           :expanded-ids="timelineControls.expandedIds.value"
           :image-context="imageContext"
@@ -82,6 +84,8 @@ import { useRoute, useRouter } from 'vue-router';
 import type { ComponentPublicInstance } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useSelectedConversation } from '../../composables/useSelectedConversation';
+import { useConversationHistory } from '../../composables/useConversationHistory';
+import { pageKey } from '../../utils/agent-timeline';
 import { useAgentStore } from '../../stores/agents';
 import { useSyncStore } from '../../stores/sync';
 import { revealConversationEntry, useAgentTimeline } from '../../composables/useAgentTimeline';
@@ -104,6 +108,7 @@ const liveSync = useSyncStore();
 const {
   currentSession,
   entries,
+  conversationPage,
   conversationBaselineAccepted,
   conversationLoading: loading,
   conversationError: errorMsg,
@@ -111,9 +116,6 @@ const {
   conversationRefreshing,
   conversationUnauthorized,
   conversationWarning,
-  conversationSegmentContext,
-  conversationSegmentVersion,
-  conversationSegmentId,
   conversationVersions,
   conversationVersionsLoading,
   conversationVersionsError,
@@ -125,11 +127,13 @@ const exactVersion = computed(() => props.segmentVersion ?? null);
 const selectedConversation = useSelectedConversation(props.sessionId, exactVersion);
 const rawPanelOpen = ref(false);
 const readerEntries = computed(() => exactVersion.value ? selectedConversationVersion.value?.entries ?? [] : entries.value);
-const readerVersion = computed(() => exactVersion.value ? selectedConversationVersion.value?.version ?? null : conversationSegmentVersion.value);
-const readerContext = computed(() => exactVersion.value ? selectedConversationVersion.value?.segment_context ?? null : conversationSegmentContext.value);
-const readerIdentity = computed(() => `${props.sessionId}:${exactVersion.value === null ? 'current' : 'exact'}:${exactVersion.value ? selectedConversationVersion.value?.entry_id : conversationSegmentId.value}`);
+const readerVersion = computed(() => exactVersion.value ? selectedConversationVersion.value?.version ?? null : conversationPage.value?.segment_version ?? null);
+const readerContext = computed(() => selectedConversationVersion.value?.segment_context);
+const readerIdentity = computed(() => exactVersion.value
+  ? JSON.stringify(['exact', props.sessionId, exactVersion.value, selectedConversationVersion.value?.entry_id])
+  : conversationPage.value && pageKey(conversationPage.value));
 const imageContext = computed(() => {
-  const segmentId = exactVersion.value ? selectedConversationVersion.value?.entry_id : conversationSegmentId.value;
+  const segmentId = exactVersion.value && selectedConversationVersion.value?.entry_id;
   return segmentId && readerVersion.value ? { session_id: props.sessionId, segment_id: segmentId, segment_version: readerVersion.value } : undefined;
 });
 const readerLoading = computed(() => exactVersion.value ? selectedConversationVersionLoading.value : loading.value);
@@ -140,12 +144,16 @@ const projection = computed(() => {
   catch (error) { return { markers: [], error: error instanceof Error ? error.message : String(error) }; }
 });
 const displayEntries = computed(() => projection.value.error ? [] : readerEntries.value);
+const history = useConversationHistory(computed(() =>
+  exactVersion.value || props.invalidSegment || projection.value.error ? null : conversationPage.value),
+  () => conversationUnauthorized.value || liveSync.connectionState === 'unauthorized');
 const targetReleased = ref(false);
+const timelineControls = useAgentTimeline(displayEntries, readerIdentity, () =>
+  !!props.invalidSegment || exactVersion.value !== null || (!!props.entryId && !targetReleased.value), history);
 watch([readerIdentity, exactVersion, () => props.entryId, () => props.invalidSegment], () => {
   targetReleased.value = false;
+  timelineControls.invalidate();
 }, { flush: 'sync' });
-const timelineControls = useAgentTimeline(displayEntries, readerIdentity, () =>
-  !!props.invalidSegment || exactVersion.value !== null || (props.entryId !== null && !targetReleased.value));
 const showJump = computed(() => !props.invalidSegment && exactVersion.value === null &&
   (!timelineControls.pinnedToLatest.value || timelineControls.unseenCount.value > 0));
 provide(revealConversationEntry, timelineControls.revealEntry);
@@ -170,24 +178,28 @@ function setTimelineScrollArea(el: Element | ComponentPublicInstance | null): vo
 }
 function jumpToLatest(): void {
   targetReleased.value = true;
+  entryTargetState.value = 'idle';
+  timelineControls.scrollAreaRef.value?.querySelector('.targeted-conversation-entry')?.classList.remove('targeted-conversation-entry');
   void timelineControls.jumpToLatest();
 }
-watch(readerIdentity, () => {
-  if (exactVersion.value === null && props.entryId === null) timelineControls.resetScrollState();
+const target = computed(() => {
+  if (!props.entryId || projection.value.error) return null;
+  return readerEntries.value.find(entry => entry.id === props.entryId) ??
+    history.current.value?.notices.find(entry => entry.id === props.entryId);
 });
-watch([readerEntries, readerAccepted, readerLoading, readerError, () => props.sessionId, () => props.segmentVersion, () => props.entryId, () => props.invalidSegment], async (_values, _previous, onCleanup) => {
+watch([target, readerIdentity, readerAccepted, readerLoading, readerError, () => props.sessionId, () => props.segmentVersion, () => props.entryId, () => props.invalidSegment], async (_values, previous, onCleanup) => {
   let cancelled = false;
   onCleanup(() => { cancelled = true; });
-   const container = timelineControls.scrollAreaRef.value;
-   const previousTarget = container?.querySelector<HTMLElement>('.targeted-conversation-entry')?.dataset.entryId;
-   container?.querySelectorAll('.targeted-conversation-entry').forEach(row => row.classList.remove('targeted-conversation-entry'));
-  if (!props.entryId || !readerAccepted.value || readerLoading.value || readerError.value || props.invalidSegment || projection.value.error) { entryTargetState.value = 'idle'; return; }
+  const container = timelineControls.scrollAreaRef.value;
+  const previousTarget = container?.querySelector<HTMLElement>('.targeted-conversation-entry')?.dataset.entryId;
+  container?.querySelectorAll('.targeted-conversation-entry').forEach(row => row.classList.remove('targeted-conversation-entry'));
+  if (!props.entryId || !readerAccepted.value || readerLoading.value || readerError.value || props.invalidSegment || projection.value.error || targetReleased.value) { entryTargetState.value = 'idle'; return; }
   const entryId = props.entryId;
   entryTargetState.value = 'idle';
   await nextTick();
-  if (cancelled) return;
-   const found = await timelineControls.revealEntry(entryId, !targetReleased.value && previousTarget !== entryId);
-   if (!cancelled) entryTargetState.value = found ? 'found' : 'missing';
+  if (cancelled || targetReleased.value) return;
+  const found = await timelineControls.revealEntry(entryId, previousTarget !== entryId || previous[1] !== readerIdentity.value);
+  if (!cancelled && !targetReleased.value) entryTargetState.value = found ? 'found' : 'missing';
 }, { flush: 'post', immediate: true });
 </script>
 <style scoped>

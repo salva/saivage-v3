@@ -1,9 +1,8 @@
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
-import type { AgentConversationResponse, AgentConversationVersionListResponse, AgentConversationVersionResponse, AgentDetailResponse, AgentSession } from '../api/types';
+import type { AgentConversationVersionListResponse, AgentConversationVersionResponse, AgentDetailResponse, AgentSession } from '../api/types';
 import {
   OperatorApiError,
-  getAgentConversation,
   getAgentLlmExchange,
   getAgentSession,
   getCardAgentSessions,
@@ -46,9 +45,6 @@ export const useAgentStore = defineStore('agents', () => {
   const sessionSummaryUnauthorized = ref(false);
   const conversationWarning = ref<string | null>(null);
   const conversationUnauthorized = ref(false);
-  const conversationSegmentContext = ref<AgentConversationResponse['segment_context']>(null);
-  const conversationSegmentVersion = ref<number | null>(null);
-  const conversationSegmentId = ref<string | null>(null);
   const conversationVersions = ref<AgentConversationVersionListResponse['versions']>([]);
   const conversationVersionsLoading = ref(false);
   const conversationVersionsError = ref<string | null>(null);
@@ -61,30 +57,14 @@ export const useAgentStore = defineStore('agents', () => {
   const conversationIds = new WeakMap<object, ConversationSessionId>();
   let detailInterval: string | null = null;
   let detailFlight: { controller: AbortController; promise: Promise<void>; trailing: boolean } | null = null;
-  const conversation = createConversationFetch<null, string>({
+  const conversation = createConversationFetch<string>({
+    session: () => activeConversationToken && conversationIds.get(activeConversationToken),
     isOwnerCurrent: () => activeConversationToken !== null,
-    async request(signal, requestCursor) {
-      const token = activeConversationToken;
-      if (!token) throw new Error('Conversation request has no current selection owner.');
-      const id = conversationIds.get(token);
-      if (!id) throw new Error('Conversation selection owner has no session identity.');
-      const response = await getAgentConversation(
-          id,
-          signal,
-          requestCursor?.message_id
-            ? { segmentId: requestCursor.segment_id, segmentVersion: requestCursor.segment_version, messageId: requestCursor.message_id }
-            : undefined,
-        );
-      return { response, metadata: null };
-    },
     projectError: (error) => error instanceof Error ? error.message : String(error),
     onFailure(error) {
       conversationUnauthorized.value = error instanceof OperatorApiError && error.isUnauthorized;
     },
-    onAccepted({ acceptedEntries, response }) {
-      conversationSegmentVersion.value = response.segment_version;
-      conversationSegmentId.value = response.segment_id;
-      conversationSegmentContext.value = response.segment_context;
+    onAccepted({ acceptedEntries }) {
       conversationWarning.value = acceptedEntries.some((entry) => entry.kind === 'model_issue')
         ? 'Conversation includes model/tool recovery events; inspect for incomplete or repaired output.'
         : null;
@@ -248,8 +228,6 @@ export const useAgentStore = defineStore('agents', () => {
     if (activeConversationToken) invalidateSelectedDetail(activeConversationToken);
     ++versionRequest;
     versionController?.abort();
-    conversationSegmentVersion.value = null;
-    conversationSegmentId.value = null;
     conversation.reset();
     const token = Object.freeze({}) as ConversationSelectionToken;
     conversationIds.set(token, id);
@@ -261,7 +239,6 @@ export const useAgentStore = defineStore('agents', () => {
     sessionSummaryUnauthorized.value = false;
     conversationWarning.value = null;
     conversationUnauthorized.value = false;
-    conversationSegmentContext.value = null;
     conversationVersions.value = [];
     conversationVersionsLoading.value = false;
     conversationVersionsError.value = null;
@@ -362,6 +339,8 @@ export const useAgentStore = defineStore('agents', () => {
     try {
       const response = await getAgentConversationVersion(id, version, controller.signal);
       if (token !== activeConversationToken || request !== versionRequest) return;
+      if (response.session_id !== id || response.version !== version || response.entries.some(entry => entry.session_id !== id))
+        throw new Error('Inconsistent exact conversation page.');
       selectedConversationVersion.value = response;
       selectedConversationVersionError.value = null;
     } catch (error) {
@@ -376,8 +355,6 @@ export const useAgentStore = defineStore('agents', () => {
     if (token !== activeConversationToken) return;
     ++versionRequest;
     versionController?.abort();
-    conversationSegmentVersion.value = null;
-    conversationSegmentId.value = null;
     conversation.reset();
     invalidateSelectedDetail(token);
     activeConversationToken = null;
@@ -390,7 +367,6 @@ export const useAgentStore = defineStore('agents', () => {
     conversationUnauthorized.value = false;
     conversationError.value = null;
     conversationRefreshError.value = null;
-    conversationSegmentContext.value = null;
     conversationVersions.value = [];
     conversationVersionsLoading.value = false;
     conversationVersionsError.value = null;
@@ -480,6 +456,7 @@ export const useAgentStore = defineStore('agents', () => {
     sessionSummaryRefreshError,
     sessionSummaryUnauthorized,
     entries,
+    conversationPage: conversation.page,
     conversationWarning,
     conversationBaselineAccepted,
     conversationLoading,
@@ -487,9 +464,6 @@ export const useAgentStore = defineStore('agents', () => {
     conversationError,
     conversationRefreshError,
     conversationUnauthorized,
-    conversationSegmentContext,
-    conversationSegmentVersion,
-    conversationSegmentId,
     conversationVersions,
     conversationVersionsLoading,
     conversationVersionsError,

@@ -326,11 +326,15 @@ summary request ended. Have the service owner check the fixed summarizer's
 capacity and [source-session evidence](#locate-a-summary-attempt). A
 configured wrapper that fits at startup might not fit real history.
 
-**A decision seems lost.** Open **Conversations → Compacted context**.
-Compare **Accumulated summary**, **Retained instructions**, **Required model
+**A decision seems lost.** Scroll up in the current conversation or choose
+**Load older messages**. Open **Compaction** after the messages carried forward.
+Compare **Accumulated summary**, **Retained instructions**, **Retained entries**, **Required model
 facts** and **Source and continuation**. A declared omission can remove
 days of reasoning from active context. A later summary may even omit the
-warning. Use **Segment history** to find the original decision, check it
+warning. If earlier history can't load or the segments don't match, the gap
+doesn't establish what was recorded. Use **Retry earlier history** when offered.
+For an exact read, choose **Inspect source segment N** or use **Segment history**
+in Cockpit. Reading back doesn't restore model context. Check the original decision
 against accepted records and [re-establish consequential context](../guides/operating.md#supply-context-and-steer-while-running)
 before relying on it. Prepared context isn't proof of delivery or recall.
 

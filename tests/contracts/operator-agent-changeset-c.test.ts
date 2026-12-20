@@ -134,8 +134,8 @@ describe('changeset C contracts', () => {
     expect(query.safeParse({ segment_version: '3', since: 'retained' }).success).toBe(false);
     expect(query.safeParse({ segment_id: segmentId, since: 'retained' }).success).toBe(false);
     expect(AgentConversationResponseSchema.safeParse({
-      session_id: summary.id, segment_id: segmentId, segment_version: 3, segment_context: null, entries: [],
-      cursor: { segment_id: '22222222-2222-4222-8222-222222222222', segment_version: 3, message_id: 'retained' },
+      session_id: summary.id, segment_id: segmentId, segment_version: 1, segment_context: null, entries: [],
+      cursor: { segment_id: '22222222-2222-4222-8222-222222222222', segment_version: 1, message_id: 'retained' },
     }).success).toBe(false);
   });
 });

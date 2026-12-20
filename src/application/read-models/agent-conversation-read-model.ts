@@ -15,7 +15,7 @@ import type { AgentConversationEntry } from '../../contracts/index.js';
 import { projectToolInvocation } from '../../tools/tool-api.js';
 import { projectConversationDiagnostic } from './agent-conversation-diagnostics.js';
 
-export interface FoldedConversation {
+interface FoldedConversation {
   readonly sessionId: ConversationSessionId;
   readonly entries: readonly AgentConversationEntry[];
   readonly cursor: string | null;
@@ -23,6 +23,20 @@ export interface FoldedConversation {
   readonly segmentVersion: number;
   readonly segmentId: string;
   readonly segmentContext: ConversationSegmentContext;
+  readonly timeline: ReturnType<typeof segmentTimeline>;
+}
+
+export function segmentTimeline(segment: ConversationSegment, noticeIds: string[]) {
+  if (segment.genesis.kind === 'ordinary_segment_genesis') return null;
+  let retained = 0;
+  for (let i = 0; i < segment.firstEnvelopeRowCount; i++) {
+    if (segment.rows[i]!.kind !== 'provider_private') retained++;
+  }
+  return {
+    source_segment_id: segment.index.versions[segment.genesis.source.version - 1]!.entry_id,
+    retained_entry_count: retained,
+    notice_ids: noticeIds,
+  };
 }
 
 export class ConversationSegmentChangedError extends Error {
@@ -64,11 +78,13 @@ export function foldConversation(
     );
 
   const rows = visibleRows(segment);
+  const noticeIds: string[] = [];
   const selected: AgentConversationEntry[] = [];
   let cursorFound = options.since === undefined;
   let cursor: string | null = options.since ?? null;
   let totalEntries = 0;
-  for (const { row } of rows) {
+  for (const { row, origin } of rows) {
+    if (origin === 'carried_synthesized_notice') noticeIds.push(row.id);
     if (options.since !== undefined && !cursorFound) {
       if (row.id === options.since) cursorFound = true;
       continue;
@@ -89,6 +105,7 @@ export function foldConversation(
     segmentVersion: segment.entry.version,
     segmentId: segment.entry.entry_id,
     segmentContext: segmentContext(segment.genesis),
+    timeline: segmentTimeline(segment, noticeIds),
   });
 }
 

@@ -127,13 +127,20 @@ async function setup(page: Page, rows = initialRows) {
   let arrived = false;
   await page.route('**/api/agents/*/conversation**', async route => {
     const url = new URL(route.request().url());
+    if (decodeURIComponent(url.pathname) === `/api/agents/${session}/conversation/versions/1`) {
+      const context = retainedInstructionContext(session);
+      return route.fulfill({ json: parseOperatorResponse('agents.conversationVersions.get', 200, {
+        session_id: session, version: 1, entry_id: context.timeline.source_segment_id, published_at: timestamp,
+        segment_context: null, entries: [prose('earlier', 'Earlier work.'), context.protected_prompts[0]!.message],
+      }) });
+    }
     if (decodeURIComponent(url.pathname) !== `/api/agents/${session}/conversation`) return route.fallback();
     const all = [...rows, ...(arrived ? arrivalRows : [])];
     const since = url.searchParams.get('since');
     const index = since === null ? -1 : all.findIndex(row => row.id === since);
-    const body = parseOperatorResponse('agents.conversation', 200, { session_id: session, segment_id: segment, segment_version: 2,
+    const body = parseOperatorResponse('agents.conversation', 200, { session_id: session, segment_id: '22222222-2222-4222-8222-222222222222', segment_version: 2,
       segment_context: retainedInstructionContext(session), entries: index < 0 ? all : all.slice(index + 1),
-      cursor: { segment_id: segment, segment_version: 2, message_id: all.at(-1)!.id } });
+      cursor: { segment_id: '22222222-2222-4222-8222-222222222222', segment_version: 2, message_id: all.at(-1)!.id } });
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
   });
   await page.route('**/api/agents/*/llm-exchange', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(exchange) }));
@@ -494,10 +501,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 900, height: 700 
     await selectAcrossTokens(page, selected.locator('span').first(), selected.locator('span').last(), JSON.stringify(inline));
     evidence.mouseSelection = JSON.stringify(inline);
 
-    const compactedContext = cockpit.getByTestId('conversation-segment-context');
+    const compactedContext = reader.locator('.selected-context[data-compaction-version="2"]');
     await expect(compactedContext).not.toHaveAttribute('open', '');
     await compactedContext.locator(':scope > summary').click();
-    const source = cockpit.getByTestId('compacted-source');
+    const source = compactedContext.getByTestId('compacted-source');
     await expect(source).not.toHaveAttribute('open', '');
     const summary = source.locator('summary');
     await summary.focus();
@@ -523,7 +530,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 900, height: 700 
     fixture.arrive();
     const response = page.waitForResponse(r => decodeURIComponent(new URL(r.url()).pathname) === `/api/agents/${session}/conversation`);
     await page.evaluate(id => window.__saivageWsFixture!.emit({ t: 'invalidate', resource: 'conversation', id,
-      segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 2,
+      segment_id: '22222222-2222-4222-8222-222222222222', segment_version: 2,
       visible_message_id: '11111111-1111-4111-8111-111111111111:tool-result:arrival' }), session);
     await response;
     await expect(chip('arrival')).toHaveCount(1);

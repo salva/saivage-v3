@@ -176,14 +176,23 @@ progress. **Waiting for provider** is about that session, even while you
 read an old segment. [Check what the wait means](../runbook/diagnosis.md#provider-unavailable-or-overloaded)
 before acting on a scheduled or last-known time.
 
-Use **Segment history** to select one retained segment, not a stitched
-transcript. **Activation entries** jumps to markers in it. A direct link
+Scroll up near the top or choose **Load older messages** to read back one
+segment at a time. Open **Compaction** to see how the next segment started.
+Messages carried forward appear once, before that line. If earlier history
+can't load or doesn't match, keep reading current messages and use **Retry
+earlier history** when available.
+
+For one exact segment, choose **Inspect source segment N** or use Cockpit's
+**Segment history**. Choose **Current segment** there to follow live updates
+again. **Activation entries** covers only the current or explicitly selected
+segment, not everything you've scrolled through. A direct link
 can still show an admitted transcript when card context is unavailable;
 global sessions have their own purpose rather than a card.
 
-In Analyst Chat and **System → Agent sessions → Conversation**, scroll up
+In current Cockpit conversations, Analyst Chat and **System → Agent sessions → Conversation**, scroll up
 to hold your place. Return to the bottom or choose **Jump to latest** to
-clear the new-entry count and follow updates. Don't Pause a Run to read.
+clear the new-entry count and follow updates. If you opened a current entry
+link, use **Jump to latest** to release the target. Don't Pause a Run to read.
 
 <div style="aspect-ratio: 1440 / 900">
 
@@ -211,8 +220,8 @@ Wondering what role instructions applied? Open **Prepared instructions →
 Role instructions** at the recorded entry, not **Recorded system context**.
 Compare with **Currently configured instructions** for today's loaded
 declarations. Refresh the latter while open; closing discards it.
-**Compacted context** separates summary, instructions, model facts and
-continuation. Neither preparation nor summary proves recall. **Technical
+Reading earlier messages does not put them back into the model's context.
+Neither preparation nor summary proves recall. **Technical
 details** still describes the latest primary exchange, not the selected
 historical turn. [Trace an exact activation](../runbook/evidence.md#exact-activation-and-instruction-evidence).
 

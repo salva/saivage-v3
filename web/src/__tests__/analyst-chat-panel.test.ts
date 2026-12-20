@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { nextTick, type Ref } from 'vue';
 import AnalystChatPanel from '../components/chat/AnalystChatPanel.vue';
 import { useCardStore } from '../stores/cards';
@@ -14,6 +15,7 @@ const api = vi.hoisted(() => ({
   getChatEntries: vi.fn(),
   getAgentSession: vi.fn(),
   getAgentConversation: vi.fn(),
+  getAgentConversationVersion: vi.fn(),
   getCardChildren: vi.fn(),
   sendChatMessage: vi.fn(),
 }));
@@ -185,6 +187,9 @@ describe('AnalystChatPanel', () => {
     expect(firstClose).toHaveBeenCalledTimes(1);
     expect(secondClose).not.toHaveBeenCalled();
 
+    const segment_id = '11111111-1111-4111-8111-111111111111';
+    api.getAgentConversation.mockResolvedValueOnce({ session_id: analystSessionId, segment_id, segment_version: 1,
+      segment_context: null, entries: [], cursor: { segment_id, segment_version: 1, message_id: entries[2].id } });
     const secondPanel = mountPanel(pinia);
     await flushPromises();
     expect(api.getChatEntries).toHaveBeenCalledTimes(1);
@@ -198,6 +203,47 @@ describe('AnalystChatPanel', () => {
     secondPanel.unmount();
     expect(firstClose).toHaveBeenCalledTimes(1);
     expect(secondClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a context-only chat readable and a matching history prepend independent of the optimistic send and draft', async () => {
+    const segment_id = '22222222-2222-4222-8222-222222222222';
+    const entry_id = '11111111-1111-4111-8111-111111111111';
+    api.getAgentConversation.mockResolvedValueOnce({
+      session_id: analystSessionId, segment_id, segment_version: 2, entries: [],
+      cursor: { segment_id, segment_version: 2, message_id: null },
+      segment_context: {
+        kind: 'compacted', source_version: 1, covered_through_message_id: 'prior', summary_text: 'Context',
+        timeline: { source_segment_id: entry_id, retained_entry_count: 0, notice_ids: [] },
+        continuation: { kind: 'between_rounds' }, protected_prompts: [],
+        required_model_facts: { latestContentPolicyRefusal: null, latestRecordObservations: [], latestRecovery: null },
+      },
+    });
+    api.getAgentConversationVersion.mockResolvedValueOnce({ session_id: analystSessionId, version: 1, entry_id,
+      segment_context: null, entries: [{ ...entries[0], role: 'user', id: 'prior', content: 'repeat' }] });
+    let reject!: (error: Error) => void;
+    api.sendChatMessage.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+    const pinia = createPinia();
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { name: 'agent-detail', path: '/agents/:id', component: { template: '<div />' } },
+    ] });
+    await router.push(`/agents/${analystSessionId}`);
+    await useAnalystChat(pinia).resolveIdentity();
+    const wrapper = mount(AnalystChatPanel, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+    expect(wrapper.get('.selected-context > summary').text()).toBe('Compaction');
+    expect(wrapper.text()).not.toContain('No messages yet');
+    const chat = useAnalystChat(pinia);
+    chat.setDraft('repeat');
+    const send = chat.sendMessage();
+    chat.setDraft('still editing');
+    await wrapper.get('.history-edge button').trigger('click'); await flushPromises();
+    expect(wrapper.find('[data-entry-id="prior"]').exists()).toBe(true);
+    expect(chat.messages.map(message => message.id)).toEqual([expect.stringContaining('optimistic')]);
+    expect(chat.draft).toBe('still editing');
+    expect(api.getAgentConversation).toHaveBeenCalledOnce();
+    reject(new Error('send failed'));
+    await expect(send).rejects.toThrow('send failed');
+    wrapper.unmount();
   });
 
   it('never initiates Cards loading from the panel', async () => {

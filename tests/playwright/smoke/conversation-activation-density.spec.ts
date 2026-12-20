@@ -429,6 +429,7 @@ test('prepared entries retain exact focus, native disclosures and scroll only wi
     cardOccurrence(historicalInput, '2026-05-19T11:00:00.000Z', 0));
   const segmentContext = {
     kind: 'compacted', source_version: 1, covered_through_message_id: historical.cursor.message_id,
+    timeline: { source_segment_id: historical.segment_id, retained_entry_count: 0, notice_ids: [] },
     summary_text: 'Earlier turns were compacted.', protected_prompts: [],
     required_model_facts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] },
     continuation: { kind: 'between_rounds' },

@@ -98,13 +98,15 @@ function textEntry(id: string, messageIndex: number): AgentConversationEntry {
 function response(
   entries: AgentConversationEntry[],
   messageId: string | null = entries.at(-1)?.id ?? null,
+  segment_id = '11111111-1111-4111-8111-111111111111',
+  segment_version = 1,
 ): AgentConversationResponse {
   return {
     session_id: 'agent:planner:project',
-    segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1,
+    segment_id, segment_version,
     segment_context: null,
     entries,
-    cursor: { segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, message_id: messageId },
+    cursor: { segment_id, segment_version, message_id: messageId },
   };
 }
 
@@ -121,9 +123,32 @@ function toolRows(id: string, round: number, tool = 'read'): AgentConversationEn
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => (resolve = done));
-  return { promise, resolve };
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
 }
+
+const sourceId = '11111111-1111-4111-8111-111111111111';
+const successorId = '22222222-2222-4222-8222-222222222222';
+const letters = (ids: string) => [...ids].map(id => textEntry(id, id.charCodeAt(0) - 65));
+function compacted(ids: string, notice = false): AgentConversationResponse {
+  const entries = letters(ids);
+  if (notice) entries.unshift({ ...textEntry('A', 0), timestamp: '1970-01-01T00:00:00.000Z', role: 'system' });
+  return {
+    ...response(entries, undefined, successorId, 2),
+    segment_context: {
+      kind: 'compacted', source_version: 1, covered_through_message_id: 'A', summary_text: 'Context',
+      timeline: { source_segment_id: sourceId, retained_entry_count: 2, notice_ids: notice ? ['A'] : [] },
+      protected_prompts: [], required_model_facts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] },
+      continuation: { kind: 'between_rounds' },
+    },
+  };
+}
+const former = { session_id: 'agent:planner:project', version: 1, entry_id: sourceId, entries: letters('ABC'), segment_context: null };
+const frame = (visible_message_id: string) => ({
+  t: 'invalidate' as const, resource: 'conversation' as const, id: 'agent:planner:project' as const,
+  segment_id: successorId, segment_version: 2, visible_message_id,
+});
 
 let evidenceLookups = 0;
 let centerScrolls = 0;
@@ -253,26 +278,151 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     expect(closeExchange).toHaveBeenCalledTimes(2);
     expect(clearSelection).toHaveBeenCalledTimes(2);
   });
+  it('renders the missed-append replacement and subsequent delta before joining, never replays a target on prepend', async () => {
+    const pending = deferred<typeof former>();
+    api.getAgentConversationVersion.mockReturnValueOnce(pending.promise);
+    api.getAgentConversation.mockResolvedValueOnce(response(letters('AB'))).mockResolvedValueOnce(compacted('BCD')).mockResolvedValueOnce(compacted('E'));
+    const { wrapper, callback, store } = await mountConversation('A');
+    await callback(null); await flushPromises();
+    await callback(frame('D')); await flushPromises();
+    expect(api.getAgentConversationVersion).toHaveBeenCalledWith(former.session_id, 1, expect.any(AbortSignal));
+    const sequence = () => wrapper.findAll('.conversation-timeline [data-entry-id], [data-compaction-version]')
+      .map(node => node.attributes('data-entry-id') ?? node.attributes('data-compaction-version')).join('');
+    expect(sequence()).toBe('BC2D');
+    expect(wrapper.text()).toContain('Loading earlier history');
+    expect(wrapper.text()).toContain('not found in the current');
+    expect(wrapper.find('.targeted-conversation-entry').exists()).toBe(false);
+    await callback(frame('E')); await flushPromises();
+    expect(api.getAgentConversation).toHaveBeenLastCalledWith(former.session_id, expect.any(AbortSignal),
+      { segmentId: successorId, segmentVersion: 2, messageId: 'D' });
+    expect(sequence()).toBe('BC2DE');
+    await wrapper.setProps({ entryId: 'D' }); await flushPromises();
+    const target = wrapper.get('.targeted-conversation-entry').element;
+    expect(target.getAttribute('data-entry-id')).toBe('D');
+    centerScrolls = 0;
+    pending.resolve(former); await flushPromises();
+    expect(sequence()).toBe('ABC2DE');
+    expect(store.entries.map(e => e.id).join('')).toBe('BCDE');
+    expect(wrapper.get('.targeted-conversation-entry').element).toBe(target);
+    expect(centerScrolls).toBe(0);
+    await wrapper.setProps({ entryId: 'A' }); await flushPromises();
+    expect(wrapper.text()).toContain('not found in the current');
+    wrapper.unmount();
+  });
+
+  it.each(['late success', 'late failure', 'failure while selected'])('fences missed-append history: %s', async mode => {
+    const pending = deferred<typeof former>();
+    api.getAgentConversationVersion.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(former);
+    api.getAgentConversation.mockResolvedValueOnce(response(letters('AB'))).mockResolvedValueOnce(compacted('BCD'));
+    const { wrapper, callback } = await mountConversation('');
+    await callback(null); await callback(frame('D')); await flushPromises();
+    const signal = api.getAgentConversationVersion.mock.calls[0][2];
+    if (mode.startsWith('late')) {
+      await wrapper.setProps({ segmentVersion: 1 }); await flushPromises();
+      expect(signal.aborted).toBe(true);
+    }
+    if (mode === 'late success') pending.resolve(former);
+    else pending.reject(new Error('private-error-body'));
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('private-error-body');
+    if (mode.startsWith('late')) {
+      expect(wrapper.find('.history-edge').exists()).toBe(false);
+      expect(wrapper.find('[data-entry-id="D"]').exists()).toBe(false);
+      expect(wrapper.find('[data-entry-id="A"]').exists()).toBe(true);
+    } else {
+      expect(wrapper.find('[data-entry-id="D"]').exists()).toBe(true);
+      expect(wrapper.text()).toContain('Could not load earlier history');
+      expect(api.getAgentConversationVersion).toHaveBeenCalledOnce();
+      await wrapper.get('.history-edge button').trigger('click'); await flushPromises();
+      expect(wrapper.find('[data-entry-id="A"]').exists()).toBe(true);
+    }
+    wrapper.unmount();
+  });
+
+  it('translates an unpinned carried anchor at a complete cached seam without a former-page request', async () => {
+    api.getAgentConversation.mockResolvedValueOnce(response(letters('ABC'))).mockResolvedValueOnce(compacted('BCD'));
+    const { wrapper, callback } = await mountConversation('');
+    await callback(null); await flushPromises();
+    const viewport = wrapper.get('.conv-rounds').element as HTMLElement;
+    viewport.scrollTop = 350;
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.hasAttribute('data-anchor') && this.querySelector('[data-entry-id="B"]')) {
+        const top = 357 + (wrapper.find('.selected-context').exists() ? 91 : 0) - viewport.scrollTop;
+        return { top, bottom: top + 60 } as DOMRect;
+      }
+      return original.call(this);
+    };
+    await callback(frame('D')); await flushPromises();
+    expect(viewport.scrollTop).toBe(441);
+    expect(wrapper.get('.conv-jump-latest').text()).toBe('Jump to latest');
+    expect(wrapper.findAll('[data-entry-id]').map(row => row.attributes('data-entry-id')).join('')).toBe('ABCD');
+    expect(api.getAgentConversationVersion).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('targets the inherited notice, not its historical original, and retires only that notice on delta', async () => {
+    api.getAgentConversation.mockResolvedValueOnce(compacted('BCD', true)).mockResolvedValueOnce(compacted('E'));
+    api.getAgentConversationVersion.mockResolvedValueOnce(former);
+    const { wrapper, callback } = await mountConversation('A');
+    await callback(null); await flushPromises();
+    expect(wrapper.get('.targeted-conversation-entry').classes()).toContain('inherited-notice');
+    expect(wrapper.get('.inherited-notice').text()).not.toContain('1970-01-01');
+    await wrapper.get('.history-edge button').trigger('click'); await flushPromises();
+    expect(wrapper.findAll('[data-entry-id="A"]')).toHaveLength(2);
+    await callback(frame('E')); await flushPromises();
+    expect(wrapper.find('.inherited-notice').exists()).toBe(false);
+    expect(wrapper.findAll('[data-entry-id="A"]')).toHaveLength(1);
+    expect(wrapper.text()).toContain('not found in the current');
+    wrapper.unmount();
+  });
+
+  it('pages only on upward demand and needs explicit retry after an unavailable source', async () => {
+    api.getAgentConversation.mockResolvedValueOnce(compacted('BCD'));
+    api.getAgentConversationVersion.mockRejectedValueOnce(
+      new OperatorApiError('agents.conversationVersions.get', 404, { error: 'Agent session not found' }),
+    ).mockResolvedValueOnce(former);
+    const { wrapper, callback } = await mountConversation('');
+    await callback(null); await flushPromises();
+    const surface = wrapper.get('.conv-rounds');
+    expect(api.getAgentConversationVersion).not.toHaveBeenCalled();
+    surface.element.scrollTop = 42;
+    await surface.trigger('scroll'); await flushPromises();
+    expect(wrapper.text()).toContain('Earlier history unavailable');
+    await surface.trigger('wheel', { deltaY: -10 }); await flushPromises();
+    expect(api.getAgentConversationVersion).toHaveBeenCalledOnce();
+    await wrapper.get('.history-edge button').trigger('click'); await flushPromises();
+    expect(wrapper.find('[data-entry-id="A"]').exists()).toBe(true);
+    expect(wrapper.find('.history-edge').exists()).toBe(false);
+    expect(api.listAgentConversationVersions).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
   it('preserves selected disclosures on same-identity refresh and resets on same-ordinal identity replacement', async () => {
     const context: NonNullable<AgentConversationResponse['segment_context']> = {
       kind: 'compacted', source_version: 1, covered_through_message_id: 'covered', summary_text: 'Actual selected summary final-Z',
+      timeline: { source_segment_id: '33333333-3333-4333-8333-333333333333', retained_entry_count: 0, notice_ids: [] },
       protected_prompts: [], required_model_facts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] }, continuation: { kind: 'between_rounds' },
     };
     let identity = '11111111-1111-4111-8111-111111111111';
-    api.getAgentConversation.mockImplementation(async () => ({ ...response([]), segment_id: identity, segment_context: context }));
+    api.getAgentConversation.mockImplementation(async () => ({ ...response([]), segment_id: identity, segment_version: 2, segment_context: context,
+      cursor: { segment_id: identity, segment_version: 2, message_id: null } }));
     const { wrapper, callback } = await mountConversation('');
     await callback(null); await flushPromises();
-    const summary = wrapper.get('[data-testid="compacted-summary"]').element as HTMLDetailsElement;
-    summary.open = true;
+    const summary = wrapper.get('.selected-context').element as HTMLDetailsElement;
+    expect(summary.open).toBe(false);
+    expect(wrapper.find('[data-testid="compacted-summary"]').exists()).toBe(false);
+    await wrapper.get('.selected-context > summary').trigger('click');
+    expect(wrapper.get('[data-testid="compacted-summary"] pre').text()).toBe(context.summary_text);
     expect(wrapper.findAll('button').some(button => ['Expand all', 'Collapse all'].includes(button.text()))).toBe(false);
     expect(wrapper.text()).not.toContain('Pause auto-scroll');
     await callback(null); await flushPromises();
-    expect(wrapper.get('[data-testid="compacted-summary"]').element).toBe(summary);
+    expect(wrapper.get('.selected-context').element).toBe(summary);
     expect(summary.open).toBe(true);
     identity = '22222222-2222-4222-8222-222222222222';
     await callback(null); await flushPromises();
-    expect((wrapper.get('[data-testid="compacted-summary"]').element as HTMLDetailsElement).open).toBe(false);
-    expect(wrapper.get('[data-testid="compacted-summary"]').element).not.toBe(summary);
+    expect((wrapper.get('.selected-context').element as HTMLDetailsElement).open).toBe(false);
+    expect(wrapper.get('.selected-context').element).not.toBe(summary);
     wrapper.unmount();
   });
 
@@ -452,8 +602,8 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     api.getAgentConversation
       .mockResolvedValueOnce(response([textEntry('other', 1)]))
       .mockResolvedValueOnce(response([textEntry('target', 2)], 'target'))
-      .mockResolvedValueOnce(response([textEntry('target', 3), textEntry('same-length', 4)], 'target-3'))
-      .mockResolvedValueOnce(response([textEntry('target', 5), textEntry('repeated', 6)], 'target-4'));
+      .mockResolvedValueOnce(response([textEntry('target', 3), textEntry('same-length', 4)], undefined, '22222222-2222-4222-8222-222222222222', 2))
+      .mockResolvedValueOnce(response([textEntry('target', 5), textEntry('repeated', 6)], undefined, '33333333-3333-4333-8333-333333333333', 3));
     const { wrapper, callback } = await mountConversation('target');
     await callback(null);
     await flushPromises();
@@ -654,7 +804,7 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     expect(centerScrolls).toBe(0);
     expect(wrapper.text()).not.toContain('requested conversation entry was not found');
 
-    authoritative.resolve(response([textEntry('target', 3), textEntry('authoritative', 4)]));
+    authoritative.resolve(response([textEntry('target', 3), textEntry('authoritative', 4)], undefined, '22222222-2222-4222-8222-222222222222', 2));
     await recovery;
     await flushPromises();
 
@@ -815,6 +965,7 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     const marker = activation('agent:planner:project', '0123456789abcdef');
     const context = {
       kind: 'compacted', source_version: 1, covered_through_message_id: 'old-row', summary_text: 'Prior context',
+      timeline: { source_segment_id: '11111111-1111-4111-8111-111111111111', retained_entry_count: 0, notice_ids: [] },
       protected_prompts: [], required_model_facts: { latestRecovery: null, latestContentPolicyRefusal: null }, continuation: { kind: 'inherited_open_round', activation: { marker_id: marker.id, input_id: '11111111-1111-4111-8111-111111111111' }, active_segment_kind: 'initial' },
     };
     api.getAgentConversationVersion.mockResolvedValue({ session_id: 'agent:planner:project', version: 2, entries: [], segment_context: context });

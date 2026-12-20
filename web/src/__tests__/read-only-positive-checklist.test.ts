@@ -200,7 +200,11 @@ describe('read-only positive checklist', () => {
     expect(analystChatPanelSource).not.toContain('Pause auto-scroll');
     expect(debugAgentDetailSource).not.toContain('Pause auto-scroll');
     expect(agentTimelineSource).not.toContain('modelLabel');
-    expect(debugAgentDetailSource).toContain('useAgentTimeline(entries, conversationSegmentId)');
+    for (const reader of [debugAgentDetailSource, analystChatPanelSource, agentConversationSource]) {
+      expect(reader).toContain('useConversationHistory(');
+      expect(reader).toContain('@older="history.load"');
+      expect(reader).toContain('useAgentTimeline(');
+    }
     expect(analystChatPanelSource).not.toMatch(/state-panel|message-bubble|message-badges|pending-tool|chat-composer|composer-input|primary-btn/);
 
     // Card flow header, facets, and tree navigation remain read-only positive paths.

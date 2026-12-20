@@ -17,7 +17,7 @@ function visible(entry: AgentConversationEntry): boolean {
     || entry.kind === 'record_prompt' || entry.kind === 'record_observation'
     || activationEntry(entry) !== null;
 }
-export function entriesToTimeline(entries: readonly AgentConversationEntry[]): AgentTimeline {
+export function entriesToTimeline(entries: readonly AgentConversationEntry[], breaks?: ReadonlySet<number>): AgentTimeline {
   // Visual exchanges belong to the request; source entries and coordinates stay untouched.
   const calls = new Map<string, AgentConversationEntry>();
   const results = new Map<string, AgentConversationEntry>();
@@ -29,13 +29,16 @@ export function entriesToTimeline(entries: readonly AgentConversationEntry[]): A
   }
   const rounds: TimelineRound[] = [];
   let previousRoundId: string | null = null;
-  for (const entry of entries) {
+  let boundary = false;
+  for (const [index, entry] of entries.entries()) {
+    if (breaks?.has(index)) boundary = true;
     const kind = parseRoundId(entry.round_id).kind;
-    const newRun = previousRoundId !== entry.round_id;
+    const newRun = boundary || previousRoundId !== entry.round_id;
     previousRoundId = entry.round_id;
     if (kind !== 'compacted' && !visible(entry)) continue;
     const id = exchangeKey(entry);
     if (entry.kind === 'tool_result' && id && calls.has(id)) continue;
+    boundary = false;
     let round = rounds.at(-1);
     if (!round || newRun || round.entries[0].round_id !== entry.round_id) {
       round = { id: `${entry.round_id}:${entry.id}`, kind, position: rounds.length + 1, entries: [], rows: [] };
@@ -43,7 +46,11 @@ export function entriesToTimeline(entries: readonly AgentConversationEntry[]): A
     }
     round.entries.push(entry);
     const mate = id ? (entry.kind === 'tool_call' ? results : calls).get(id) ?? null : null;
-    round.rows.push({ entry, mate, interveningEntries: mate ? Math.max(0, positions.get(mate.id)! - positions.get(entry.id)! - 1) : 0 });
+    const resultIndex = mate ? positions.get(mate.id)! : index;
+    round.rows.push({
+      entry, mate, interveningEntries: Math.max(0, resultIndex - index - 1),
+      resultAfterCompaction: !!mate && !!breaks && [...breaks].some(at => index < at && at <= resultIndex),
+    });
   }
   return { rounds };
 }

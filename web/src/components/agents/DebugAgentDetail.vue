@@ -23,7 +23,6 @@
       <ViewState v-if="conversationLoading" state="loading" title="Loading agent conversation..." />
       <ViewState v-else-if="conversationUnauthorized && conversationError" state="unauthorized" title="Conversation unavailable" message="This browser is not authorized for the operator API, so the conversation cannot be loaded." />
       <ViewState v-else-if="conversationError" state="error" title="Failed to load" :message="conversationError" />
-      <RetainedInstructionContext v-else :context="conversationSegmentContext" />
       <div
         v-if="!conversationLoading && !conversationError"
         ref="scrollAreaRef"
@@ -31,10 +30,10 @@
         @scroll="timelineControls.handleTimelineScroll"
       >
         <ConversationTimeline
-          :key="`${sessionId}:${conversationSegmentId}`"
+          :edge="history.edge.value" @older="history.load"
+          :lost-position="timelineControls.lostPosition.value"
           :timeline="timelineControls.timeline.value"
           :expanded-ids="timelineControls.expandedIds.value"
-          :image-context="imageContext"
           @inspecting="timelineControls.inspectingImage.value = $event"
           @toggle="timelineControls.toggleExpanded"
         />
@@ -92,9 +91,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, provide, ref } from 'vue';
 import { storeToRefs } from 'pinia';
-import { useAgentTimeline } from '../../composables/useAgentTimeline';
+import { revealConversationEntry, useAgentTimeline } from '../../composables/useAgentTimeline';
+import { useConversationHistory } from '../../composables/useConversationHistory';
+import { pageKey } from '../../utils/agent-timeline';
 import { useSelectedConversation } from '../../composables/useSelectedConversation';
 import { useAgentStore } from '../../stores/agents';
 import { useSyncStore } from '../../stores/sync';
@@ -104,7 +105,6 @@ import ConversationTimeline from '../conversation/ConversationTimeline.vue';
 import StatusBanner from '../ui/StatusBanner.vue';
 import ViewState from '../ui/ViewState.vue';
 import SelectedSessionStatus from './SelectedSessionStatus.vue';
-import RetainedInstructionContext from './RetainedInstructionContext.vue';
 
 import type { ConversationSessionId } from '../../api/contracts';
 const props = defineProps<{
@@ -121,9 +121,7 @@ const {
   conversationRefreshError,
   conversationUnauthorized,
   conversationWarning,
-  conversationSegmentContext,
-  conversationSegmentId,
-  conversationSegmentVersion,
+  conversationPage,
   currentLlmExchange,
   llmExchangeLoaded,
   llmExchangeLoading,
@@ -131,9 +129,12 @@ const {
   llmExchangeError,
   llmExchangeRefreshError,
 } = storeToRefs(agentStore);
-const timelineControls = useAgentTimeline(entries, conversationSegmentId);
+const history = useConversationHistory(computed(() => props.kind === 'conversation' ? conversationPage.value : null),
+  () => conversationUnauthorized.value || liveSyncStore.connectionState === 'unauthorized');
+const identity = computed(() => history.current.value && pageKey(history.current.value));
+const timelineControls = useAgentTimeline(entries, identity, undefined, history);
+provide(revealConversationEntry, timelineControls.revealEntry);
 const { scrollAreaRef } = timelineControls;
-const imageContext = computed(() => conversationSegmentId.value && conversationSegmentVersion.value ? { session_id: props.sessionId, segment_id: conversationSegmentId.value, segment_version: conversationSegmentVersion.value } : undefined);
 const endpointPath = computed(
   () =>
     `/api/agents/${encodeURIComponent(props.sessionId)}/${props.kind === 'conversation' ? 'conversation' : 'llm-exchange'}`,

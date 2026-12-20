@@ -178,7 +178,7 @@ const continuationSchema = z.union([
     })
     .strict(),
 ]);
-const ConversationSegmentContextSchema = z
+const CompactedContextSchema = z
   .object({
     kind: z.literal('compacted'),
     source_version: positiveSafeIntegerSchema,
@@ -202,8 +202,22 @@ const ConversationSegmentContextSchema = z
       .extend({ latestRecordObservations: z.array(publicLatestRecordObservationSchema) }),
     continuation: continuationSchema,
   })
-  .strict()
-  .nullable();
+  .strict();
+const ConversationSegmentContextSchema = CompactedContextSchema.nullable();
+const OperatorSegmentContextSchema = CompactedContextSchema.extend({
+  timeline: z.strictObject({
+    source_segment_id: z.uuid(),
+    retained_entry_count: z.number().int().safe().nonnegative(),
+    notice_ids: z.array(z.string().min(1)).max(2).refine((ids) => new Set(ids).size === ids.length),
+  }),
+}).nullable();
+
+function matchesSourceVersion(
+  version: number,
+  context: ConversationSegmentContext,
+): boolean {
+  return context === null ? version === 1 : context.source_version === version - 1;
+}
 export const AgentListResponseSchema = z
   .object({
     sessions: z.array(AgentSessionSummarySchema),
@@ -277,7 +291,7 @@ export const AgentConversationResponseSchema = z
     session_id: ConversationSessionIdSchema,
     segment_id: z.guid(),
     segment_version: positiveSafeIntegerSchema,
-    segment_context: ConversationSegmentContextSchema,
+    segment_context: OperatorSegmentContextSchema,
     entries: z.array(AgentConversationEntrySchema),
     cursor: z
       .object({
@@ -289,6 +303,12 @@ export const AgentConversationResponseSchema = z
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (!matchesSourceVersion(value.segment_version, value.segment_context))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['segment_context'],
+        message: 'Conversation segment context must match the current version.',
+      });
     if (
       value.cursor.segment_id !== value.segment_id ||
       value.cursor.segment_version !== value.segment_version
@@ -448,7 +468,7 @@ export const ConversationVersionContentResponseSchema = z
     version: positiveSafeIntegerSchema,
     entry_id: z.guid(),
     published_at: utcTimestampSchema,
-    segment_context: ConversationSegmentContextSchema,
+    segment_context: OperatorSegmentContextSchema,
     entries: z.array(AgentConversationEntrySchema),
   })
   .strict()
@@ -461,11 +481,18 @@ export const ConversationVersionContentResponseSchema = z
           message: 'Conversation entry session must match the enclosing session.',
         });
     });
-    if ((value.version === 1) !== (value.segment_context === null))
+    if (!matchesSourceVersion(value.version, value.segment_context))
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['segment_context'],
         message: 'Conversation segment context must match the selected version.',
+      });
+    const timeline = value.segment_context?.timeline;
+    if (timeline && (timeline.notice_ids.length || timeline.retained_entry_count > value.entries.length))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['segment_context', 'timeline'],
+        message: 'Historical coordinates must describe only the selected physical entries.',
       });
   });
 const ConversationHistoricalUnavailableSchema = z

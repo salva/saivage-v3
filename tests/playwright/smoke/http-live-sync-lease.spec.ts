@@ -1,4 +1,3 @@
-import { networkInterfaces } from 'node:os';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { installOperatorRestRoutes, smokeCardId } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
@@ -6,7 +5,6 @@ import { parseOperatorResponse, type OperatorApiSuccess } from '../../../src/con
 
 const token = 'synthetic-http-live-sync-token';
 const sessionId = 'agent:planner:project';
-const port = Number(process.env.SAIVAGE_PLAYWRIGHT_WEB_PORT ?? 4177);
 const progressCardA = 'card-a';
 const progressCardB = 'card-b';
 const progressSessionA = `agent:executor:${progressCardA}`;
@@ -37,18 +35,18 @@ function acknowledge(page: Page, subscribed: Subscription) {
   return page.evaluate((frame) => window.__saivageWsFixture?.emit({ ...frame, t: 'subscribed' }), subscribed);
 }
 
-function nonInternalIpv4Address(): string {
-  for (const addresses of Object.values(networkInterfaces())) {
-    for (const address of addresses ?? []) {
-      if (address.family === 'IPv4' && !address.internal) return address.address;
-    }
-  }
-  throw new Error('HTTP live-sync browser prerequisite failed: no non-internal IPv4 interface is available to local Chromium');
-}
-
-test('conversation leases work on a real non-loopback plain-HTTP origin', async ({ page }) => {
-  const address = nonInternalIpv4Address();
-  const origin = `http://${address}:${port}`;
+test('conversation leases work on an insecure plain-HTTP origin', async ({ page, baseURL }) => {
+  const address = 'operator.invalid';
+  const origin = `http://${address}`;
+  // Chromium applies real insecure-origin rules; only fetch static bytes from loopback.
+  await page.route(`${origin}/**`, async route => {
+    const url = new URL(route.request().url());
+    if (/^\/(api|ws|health)(\/|$)/.test(url.pathname)) return route.abort();
+    const local = new URL(baseURL!);
+    local.pathname = url.pathname;
+    local.search = url.search;
+    await route.fulfill({ response: await page.request.get(local.href) });
+  });
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   page.on('console', (message) => {
@@ -90,10 +88,10 @@ test('conversation leases work on a real non-loopback plain-HTTP origin', async 
     lease,
   }), { id: sessionId, lease: subscribe.lease });
   await expect.poll(() => rest.counts.get(conversationKey) ?? 0).toBe(readsBeforeAcknowledgement + 1);
-  const compactedContext = page.getByTestId('conversation-segment-context');
+  const compactedContext = page.locator('.conv-rounds .selected-context[data-compaction-version="2"]');
   await expect(compactedContext).not.toHaveAttribute('open', '');
   await compactedContext.locator(':scope > summary').click();
-  const retained = page.getByTestId('retained-instruction-context');
+  const retained = compactedContext.getByTestId('retained-instruction-context');
   await expect(retained.locator(':scope > summary')).toHaveText('Retained instructions (1)');
   await expect(retained).not.toHaveAttribute('open', '');
   const instruction = retained.locator('li > details');

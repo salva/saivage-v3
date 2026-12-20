@@ -78,7 +78,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function conversation(entries: AgentConversationEntry[] = [entry], cursor = 'm1') {
+function conversation(entries: AgentConversationEntry[] = [entry], cursor = entries.at(-1)?.id ?? null) {
   return { session_id: S1, segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, segment_context: null, entries, cursor: { segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, message_id: cursor } };
 }
 
@@ -115,7 +115,7 @@ describe('useAgentStore singular agent resource ownership', () => {
     const owner = store.beginConversationSelection(S1);
     vi.mocked(getAgentConversation).mockResolvedValue(conversation([]));
     await store.fetchConversation(owner);
-    expect(store.conversationSegmentVersion).toBe(1);
+    expect(store.conversationPage?.segment_version).toBe(1);
     vi.mocked(getAgentConversationVersion).mockResolvedValue({ session_id: S1, version: 1, entry_id: '11111111-1111-4111-8111-111111111111', published_at: entry.timestamp, segment_context: null, entries: [entry] });
     await store.selectConversationVersion(owner, 1);
     expect(getAgentConversationVersion).toHaveBeenCalledWith(S1, 1, expect.any(AbortSignal));
@@ -123,7 +123,7 @@ describe('useAgentStore singular agent resource ownership', () => {
     expect(store.entries).toEqual([]);
     await store.selectConversationVersion(owner, null);
     expect(store.selectedConversationVersion).toBeNull();
-    expect(store.conversationSegmentVersion).toBe(1);
+    expect(store.conversationPage?.segment_version).toBe(1);
   });
 
   it('keeps inventory, conversation, and exchange request state independent', async () => {
@@ -466,6 +466,38 @@ describe('useAgentStore singular agent resource ownership', () => {
     expect(store.entries.map(({ id }) => id)).toEqual(['m1', 'm2']);
   });
 
+  it('never sends a synthesized-only cursor and rejects inconsistent pages without committing them', async () => {
+    const store = useAgentStore();
+    const token = store.beginConversationSelection(S1);
+    const notice = { ...entry, role: 'user' as const };
+    const initial = {
+      ...conversation([notice]), segment_version: 2,
+      cursor: { ...conversation().cursor, segment_version: 2 },
+      segment_context: {
+        kind: 'compacted' as const, source_version: 1, covered_through_message_id: 'm1', summary_text: 'Context',
+        timeline: { source_segment_id: '22222222-2222-4222-8222-222222222222', retained_entry_count: 0, notice_ids: ['m1'] },
+        continuation: { kind: 'between_rounds' as const }, protected_prompts: [],
+        required_model_facts: { latestContentPolicyRefusal: null, latestRecordObservations: [], latestRecovery: null },
+      },
+    };
+    vi.mocked(getAgentConversation).mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce({ ...initial, session_id: S2 })
+      .mockResolvedValueOnce({ ...initial, segment_context: { ...initial.segment_context,
+        timeline: { ...initial.segment_context.timeline, retained_entry_count: 1 } } })
+      .mockResolvedValueOnce({ ...initial, entries: [{ ...notice, id: 'other' }] });
+    await store.fetchConversation(token);
+    expect(store.entries).toEqual([]);
+    const accepted = store.conversationPage;
+    expect(accepted?.notices).toEqual([notice]);
+    for (let i = 0; i < 3; i++) {
+      await expect(store.fetchConversation(token)).rejects.toThrow('Inconsistent conversation page');
+      expect(getAgentConversation).toHaveBeenLastCalledWith(S1, expect.any(AbortSignal), undefined);
+      expect(store.conversationPage).toBe(accepted);
+    }
+    store.clearConversationSelection(token);
+    expect(store.conversationPage).toBeNull();
+  });
+
   it('replaces N through rollback and a new N identity even when all retain the same cursor', async () => {
     const oldId = '11111111-1111-4111-8111-111111111111';
     const predecessorId = '22222222-2222-4222-8222-222222222222';
@@ -518,7 +550,7 @@ describe('useAgentStore singular agent resource ownership', () => {
       .mockReturnValueOnce(oldRequest.promise)
       .mockResolvedValueOnce({
         session_id: S2,
-        entries: [{ ...entry, session_id: S2 }],
+        entries: [{ ...entry, session_id: S2, id: 'm2' }],
         cursor: { segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, message_id: 'm2' }, segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1, segment_context: null,
       });
     vi.mocked(getAgentSession)

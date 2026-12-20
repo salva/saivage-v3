@@ -9,7 +9,6 @@ import {
   ConversationVersionContentResponseSchema,
   ConversationVersionListResponseSchema,
   agentOperatorApiContracts,
-  type ConversationSegmentContext,
 } from '../../src/contracts/operator-api-agents.js';
 import { createEventLog } from '../../src/observability/index.js';
 import { AuthPolicy } from '../../src/server/auth-policy.js';
@@ -20,7 +19,7 @@ import {
   COMPACTED_FIXTURE_REFUSAL_METADATA, COMPACTED_FIXTURE_REFUSAL_PRIVATE,
   publishThreeGenerationCompactedConversation, requireCompacted,
 } from '../helpers/compacted-conversation-fixture.js';
-import { cardConversationVersionIndexFile, conversationPreviousIndexFile } from '../../src/persistence/layout.js';
+import { cardConversationVersionFile, cardConversationVersionIndexFile, conversationPreviousIndexFile } from '../../src/persistence/layout.js';
 import { publishHeadFile } from '../../src/persistence/publish-head.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
 import { executingLlmSnapshots } from '../helpers/executing-llm-snapshot.js';
@@ -179,6 +178,15 @@ describe('mounted operator compacted Agent conversations', () => {
       first: firstProtected,
       replacement: replacementProtected,
     }, RESPONSES_A);
+    const indexPath = cardConversationVersionIndexFile(projectRoot, 'project', 'planner');
+    const indexBytes = readFileSync(indexPath, 'utf8');
+    const index = JSON.parse(indexBytes);
+    const files = [1, 2, 3].map(version => {
+      const path = cardConversationVersionFile(projectRoot, 'project', 'planner', index.versions[version - 1].filename);
+      const bytes = readFileSync(path, 'utf8');
+      const firstRows: { kind: string; id: string }[] = JSON.parse(bytes.split('\n')[0]!).rows.slice(1);
+      return { path, bytes, firstRows };
+    });
     const fastify = Fastify({ logger: false });
     const handlers = buildAgentOperatorContractHandlers({
       projectRoot,
@@ -222,7 +230,7 @@ describe('mounted operator compacted Agent conversations', () => {
       expect(current.segment_version).toBe(3);
       assertCompactedContext(current.segment_context, true);
 
-      const historical = [];
+      const historical: ReturnType<typeof ConversationVersionContentResponseSchema.parse>[] = [];
       for (const version of [1, 2, 3]) {
         const response = await fastify.inject({
           method: 'GET',
@@ -243,6 +251,51 @@ describe('mounted operator compacted Agent conversations', () => {
       expect(historical[0]!.segment_context).toBeNull();
       assertCompactedContext(historical[1]!.segment_context, false);
       assertCompactedContext(historical[2]!.segment_context, true);
+      for (const i of [1, 2]) {
+        const { firstRows } = files[i]!;
+        const retained = firstRows.filter(row => row.kind !== 'provider_private');
+        const page = historical[i]!;
+        expect(page.segment_context!.timeline).toEqual({
+          source_segment_id: historical[i - 1]!.entry_id,
+          retained_entry_count: retained.length,
+          notice_ids: [],
+        });
+        expect(page.entries.slice(0, retained.length).map(row => row.id)).toEqual(retained.map(row => row.id));
+        expect(page.entries.length).toBeGreaterThan(retained.length);
+      }
+      const noticeIds = ['model_recovered', 'content_policy_refusal'].map(kind =>
+        historical[0]!.entries.find(row => row.kind === kind)!.id);
+      const { timeline } = current.segment_context;
+      expect(timeline).toEqual({ ...historical[2]!.segment_context.timeline, notice_ids: noticeIds });
+      expect(current.entries.slice(0, 2).map(row => row.id)).toEqual(noticeIds);
+      expect(current.entries.slice(2)).toEqual(historical[2]!.entries);
+      const delta = await fastify.inject({ method: 'GET', url: `/api/agents/${encodedSessionId}/conversation`, query: {
+        segment_id: current.segment_id, segment_version: '3', since: current.entries.at(-1)!.id,
+      } });
+      expect(delta.statusCode).toBe(200);
+      expect(AgentConversationResponseSchema.parse(delta.json())).toEqual({ ...current, entries: [] });
+      for (const [schema, page] of [
+        [AgentConversationResponseSchema, current],
+        [ConversationVersionContentResponseSchema, historical[2]!],
+      ] as const) {
+        const context = page.segment_context!;
+        const valid = context.timeline;
+        for (const invalid of [
+          undefined, null, { ...valid, extra: true }, { ...valid, source_segment_id: 'bad' },
+          { ...valid, source_segment_id: undefined }, { ...valid, notice_ids: undefined },
+          ...[undefined, -1, 0.5, Number.MAX_SAFE_INTEGER + 1].map(retained_entry_count => ({ ...valid, retained_entry_count })),
+          ...[[''], ['a', 'a'], ['a', 'b', 'c']].map(notice_ids => ({ ...valid, notice_ids })),
+        ]) {
+          expect(schema.safeParse({ ...page, segment_context: { ...context, timeline: invalid } }).success).toBe(false);
+        }
+        for (const invalid of [null, { ...context, source_version: 1 }])
+          expect(schema.safeParse({ ...page, segment_context: invalid }).success).toBe(false);
+      }
+      const exact = historical[2]!;
+      for (const invalid of [timeline, { ...timeline, notice_ids: [], retained_entry_count: exact.entries.length + 1 }])
+        expect(ConversationVersionContentResponseSchema.safeParse({
+          ...exact, segment_context: { ...exact.segment_context, timeline: invalid },
+        }).success).toBe(false);
       expect(historical[1]!.segment_context?.protected_prompts).toHaveLength(1);
       expect(historical[2]!.segment_context?.protected_prompts).toHaveLength(1);
       expect(historical[1]!.segment_context?.protected_prompts[0]!.message.id).toBe('protected-1');
@@ -264,20 +317,37 @@ describe('mounted operator compacted Agent conversations', () => {
 
       // Model an explicit selector rollback without introducing a repair path here.
       // The v2 source already contains the rows retained by both incarnations of v3.
-      const indexPath = cardConversationVersionIndexFile(projectRoot, 'project', 'planner');
-      const index = JSON.parse(readFileSync(indexPath, 'utf8'));
+      expect(readFileSync(indexPath, 'utf8')).toBe(indexBytes);
+      for (const file of files) expect(readFileSync(file.path, 'utf8')).toBe(file.bytes);
       const predecessor = index.versions[1];
       publishHeadFile(indexPath, conversationPreviousIndexFile(indexPath), Buffer.from(JSON.stringify({
         ...index, versions: index.versions.slice(0, 2), current_version: 2, current_filename: predecessor.filename,
       }) + '\n'), 'replacement');
       const rollback = await fastify.inject({ method: 'GET', url: `/api/agents/${encodedSessionId}/conversation` });
       expect(rollback.json().segment_version).toBe(2);
-      await requireCompacted(projectRoot, 'local_exact_admission', 'fixture compacted summary');
+      expect(rollback.json().segment_id).toBe(predecessor.entry_id);
+      expect(rollback.json().segment_context.timeline).toEqual({ ...historical[1]!.segment_context.timeline, notice_ids: noticeIds });
+      await requireCompacted(projectRoot, 'authoritative_context_recovery', 'fixture compacted summary', 0.05);
       const recompacted = AgentConversationResponseSchema.parse((await fastify.inject({
         method: 'GET', url: `/api/agents/${encodedSessionId}/conversation`,
       })).json());
       expect(recompacted.segment_version).toBe(current.segment_version);
       expect(recompacted.segment_id).not.toBe(current.segment_id);
+      const successor = readHistoricalConversationSegment(projectRoot, sessionId, 3);
+      expect(successor.firstEnvelopeRowCount).toBe(successor.rows.length);
+      const initial = successor.rows;
+      expect(initial.some(row => row.kind === 'provider_private')).toBe(true);
+      const publicInitial = initial.filter(row => row.kind !== 'provider_private');
+      expect(publicInitial.length).toBeGreaterThan(0);
+      expect(recompacted.segment_context?.timeline).toEqual({
+        source_segment_id: predecessor.entry_id, retained_entry_count: publicInitial.length, notice_ids: noticeIds,
+      });
+      expect(recompacted.entries.map(row => row.id)).toEqual([...noticeIds, ...publicInitial.map(row => row.id)]);
+      expect(JSON.stringify(recompacted)).not.toContain('ciphertext-');
+      const endDelta = await fastify.inject({ method: 'GET', url: `/api/agents/${encodedSessionId}/conversation`, query: {
+        segment_id: recompacted.segment_id, segment_version: '3', since: publicInitial.at(-1)!.id,
+      } });
+      expect(AgentConversationResponseSchema.parse(endDelta.json())).toEqual({ ...recompacted, entries: [] });
       // Select a cursor demonstrably retained in both generations, not a missing-row false positive.
       const retainedCursor = current.entries.find(row => recompacted.entries.some(next => next.id === row.id))!.id;
       for (const since of [retainedCursor, 'cursor-not-present']) {
@@ -301,11 +371,33 @@ describe('mounted operator compacted Agent conversations', () => {
       })).json());
       expect(newCatalog.versions[2]!.entry_id).toBe(recompacted.segment_id);
       expect(newCatalog.versions.some(entry => entry.entry_id === current.segment_id)).toBe(false);
+
+      const text = readHistoricalConversationSegment(projectRoot, sessionId, 1).rows.find(row => row.id === 'text-1')!;
+      appendConversationBatch({ projectRoot }, [{ ...text, id: 'before-empty' }]);
+      const beforeEmpty = ConversationVersionContentResponseSchema.parse((await fastify.inject({
+        method: 'GET', url: `/api/agents/${encodedSessionId}/conversation/versions/3`,
+      })).json());
+      expect(beforeEmpty.entry_id).toBe(recompacted.segment_id);
+      expect(beforeEmpty.segment_context?.timeline).toEqual({ ...recompacted.segment_context!.timeline, notice_ids: [] });
+      expect(beforeEmpty.entries.map(row => row.id)).toEqual([...publicInitial.map(row => row.id), 'before-empty']);
+      await requireCompacted(projectRoot, 'local_exact_admission', 'empty retained suffix', 0);
+      const base = `/api/agents/${encodedSessionId}/conversation`;
+      const empty = ConversationVersionContentResponseSchema.parse((await fastify.inject({ method: 'GET', url: `${base}/versions/4` })).json());
+      expect(empty.entries).toEqual([]);
+      expect(empty.segment_context?.timeline).toEqual({
+        source_segment_id: recompacted.segment_id, retained_entry_count: 0, notice_ids: [],
+      });
+      appendConversationBatch({ projectRoot }, [{ ...text, id: 'after-empty', content: 'new append' }]);
+      const appended = AgentConversationResponseSchema.parse((await fastify.inject({ method: 'GET', url: base })).json());
+      expect(appended.entries.map(row => row.id)).toEqual([...noticeIds, 'after-empty']);
+      expect(appended.segment_context?.timeline).toEqual({ ...empty.segment_context!.timeline, notice_ids: noticeIds });
     } finally {
       await fastify.close();
     }
   });
 });
+
+type ConversationSegmentContext = ReturnType<typeof AgentConversationResponseSchema.parse>['segment_context'];
 
 function assertCompactedContext(
   context: ConversationSegmentContext,
@@ -321,6 +413,7 @@ function assertCompactedContext(
     'required_model_facts',
     'source_version',
     'summary_text',
+    'timeline',
   ]);
   for (const entry of context.protected_prompts) {
     expect(entry.message.content).toMatch(/^token=(?:first|replacement)-protected-secret$/);
