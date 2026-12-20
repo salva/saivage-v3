@@ -152,7 +152,8 @@ export class AgentOperatorReadModelService {
       );
       const { segmentContext: context, timeline } = conversation;
       if (
-        query.since === undefined && timeline &&
+        query.since === undefined &&
+        timeline &&
         timeline.retained_entry_count + timeline.notice_ids.length > conversation.entries.length
       )
         throw new Error('Conversation timeline exceeds the current segment.');
@@ -325,7 +326,9 @@ export class AgentOperatorReadModelService {
 
   readCurrentSegmentTail(sessionId: ConversationSessionId, lastN: number) {
     return this.readCurrentSelection(sessionId, () => {
-      const { timeline: _timeline, ...tail } = foldConversation(this.projectRoot, sessionId, { lastN });
+      const { timeline: _timeline, ...tail } = foldConversation(this.projectRoot, sessionId, {
+        lastN,
+      });
       return tail;
     });
   }

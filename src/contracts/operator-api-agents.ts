@@ -203,19 +203,18 @@ const CompactedContextSchema = z
     continuation: continuationSchema,
   })
   .strict();
-const ConversationSegmentContextSchema = CompactedContextSchema.nullable();
 const OperatorSegmentContextSchema = CompactedContextSchema.extend({
   timeline: z.strictObject({
     source_segment_id: z.uuid(),
     retained_entry_count: z.number().int().safe().nonnegative(),
-    notice_ids: z.array(z.string().min(1)).max(2).refine((ids) => new Set(ids).size === ids.length),
+    notice_ids: z
+      .array(z.string().min(1))
+      .max(2)
+      .refine((ids) => new Set(ids).size === ids.length),
   }),
 }).nullable();
 
-function matchesSourceVersion(
-  version: number,
-  context: ConversationSegmentContext,
-): boolean {
+function matchesSourceVersion(version: number, context: ConversationSegmentContext): boolean {
   return context === null ? version === 1 : context.source_version === version - 1;
 }
 export const AgentListResponseSchema = z
@@ -488,7 +487,10 @@ export const ConversationVersionContentResponseSchema = z
         message: 'Conversation segment context must match the selected version.',
       });
     const timeline = value.segment_context?.timeline;
-    if (timeline && (timeline.notice_ids.length || timeline.retained_entry_count > value.entries.length))
+    if (
+      timeline &&
+      (timeline.notice_ids.length || timeline.retained_entry_count > value.entries.length)
+    )
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['segment_context', 'timeline'],
@@ -519,7 +521,7 @@ const AgentConversationBadRequestSchema = z.union([
 
 export type AgentSessionSummary = z.infer<typeof AgentSessionSummarySchema>;
 export type AgentConversationEntry = z.infer<typeof AgentConversationEntrySchema>;
-export type ConversationSegmentContext = z.infer<typeof ConversationSegmentContextSchema>;
+export type ConversationSegmentContext = z.infer<typeof CompactedContextSchema> | null;
 export const agentOperatorApiContracts = {
   'agents.conversationImage': {
     operationId: 'agents.conversationImage',

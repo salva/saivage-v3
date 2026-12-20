@@ -40,10 +40,12 @@ export function useAgentTimeline(
   }
 
   // The shell can resize the scrollport after a tail write, even before
-  // that write's queued scroll event. Follow only an unchanged bottom.
+  // that write's queued scroll event. Compensate only for lost viewport:
+  // an existing gap at the old size belongs to the content, not the shell.
   function followResize(el: HTMLElement) {
-    if (el.clientHeight !== lastViewport && pinnedToLatest.value && lastHeight - lastViewport - lastTop <= 1 &&
-        el.scrollTop === lastTop && !navigationOwnsPosition() && !inspectingImage.value) {
+    if (el.clientHeight < lastViewport && pinnedToLatest.value && lastHeight - lastViewport - lastTop <= 1 &&
+        el.scrollTop === lastTop && el.scrollHeight - lastViewport - el.scrollTop <= 1 &&
+        !navigationOwnsPosition() && !inspectingImage.value) {
       el.scrollTop = el.scrollHeight;
     }
   }
@@ -75,7 +77,10 @@ export function useAgentTimeline(
     }, options);
     const viewport = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
       if (!el.clientHeight || el.clientHeight === lastViewport || el !== scrollAreaRef.value) return;
-      followResize(el);
+      if (!pending) {
+        followResize(el);
+        if (pinnedToLatest.value && !atBottom(el)) pinnedToLatest.value = false;
+      }
       remember(el);
     });
     viewport?.observe(el);

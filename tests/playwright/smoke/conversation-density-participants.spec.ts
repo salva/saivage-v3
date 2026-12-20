@@ -237,38 +237,64 @@ test('Participants reads prepared evidence inline on its own narrow scrollport',
     return offsets;
   });
   const surroundingBefore = await surroundingScroll();
+  const position = () => summaries.first().evaluate(async label => {
+    await document.fonts.ready;
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const owner = label.closest<HTMLElement>('.agent-debug-conversation')!;
+    const pane = owner.getBoundingClientRect();
+    const system = owner.closest('.system-content')!.getBoundingClientRect();
+    const left = Math.max(0, pane.left + owner.clientLeft, system.left);
+    const right = Math.min(innerWidth, pane.left + owner.clientLeft + owner.clientWidth, system.right);
+    const top = Math.max(0, pane.top + owner.clientTop, system.top);
+    const bottom = Math.min(innerHeight, pane.top + owner.clientTop + owner.clientHeight, system.bottom);
+    const summary = label.getBoundingClientRect();
+    const x = (summary.left + summary.right) / 2;
+    const y = (summary.top + summary.bottom) / 2;
+    return {
+      scrollTop: owner.scrollTop, clientHeight: owner.clientHeight, scrollHeight: owner.scrollHeight,
+      gap: owner.scrollHeight - owner.clientHeight - owner.scrollTop,
+      clip: { left, right, top, bottom }, focused: document.activeElement === label,
+      summaryOffset: summary.top - top, x, y, hit: label.contains(document.elementFromPoint(x, y)),
+      summaryVisible: summary.top >= top - 1 && summary.bottom <= bottom + 1
+        && summary.left >= left - 1 && summary.right <= right + 1,
+      nextTop: label.closest('.activation-evidence')!.querySelectorAll('details > summary')[1]!.getBoundingClientRect().top,
+    };
+  });
   await marker.focus();
   await page.keyboard.press('Tab');
   await expect(summaries.first()).toBeFocused();
   expect(await summaries.first().evaluate(el => el.matches(':focus-visible'))).toBe(true);
+  const closed = await position();
+  console.log('Prepared closed', { ...closed, outer: await surroundingScroll() });
+  expect(closed).toMatchObject({ focused: true, summaryVisible: true, hit: true });
+  expect(closed.scrollHeight).toBe(closed.clientHeight);
+  expect(Math.abs(closed.gap)).toBeLessThanOrEqual(1);
+
   await page.keyboard.press('Enter');
   await expect(summaries.first()).toBeFocused();
   const role = marker.locator('details[open]');
   await expect(role).toHaveCount(1);
   const code = role.locator('pre code');
   expect(await code.textContent()).toBe(roleText);
-  const geometry = () => code.evaluate((el, lastLine) => {
+  const textGeometry = (clip: Awaited<ReturnType<typeof position>>['clip']) => code.evaluate((el, { lastLine, clip }) => {
     const owner = el.closest<HTMLElement>('.agent-debug-conversation')!;
     const marker = el.closest('.activation-marker')!;
     const group = marker.querySelector('.activation-evidence')!.getBoundingClientRect();
     const opened = el.closest('details')!.getBoundingClientRect();
     const next = marker.querySelectorAll('details > summary')[1]!.getBoundingClientRect();
-    const pane = owner.getBoundingClientRect();
-    const system = owner.closest('.system-content')!.getBoundingClientRect();
-    const top = Math.max(0, pane.top + owner.clientTop, system.top);
-    const bottom = Math.min(innerHeight, pane.top + owner.clientTop + owner.clientHeight, system.bottom);
-    const left = pane.left + owner.clientLeft;
-    const right = left + owner.clientWidth;
+    const { top, bottom, left, right } = clip;
     const full = el.textContent!;
     if (!full.endsWith(lastLine)) throw new Error('Missing final prepared role line');
     const start = full.length - lastLine.length;
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let leading: Text | undefined;
     let offset = 0;
     let first: Text | undefined;
     let localStart = 0;
     let end: Text | undefined;
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!(node instanceof Text) || !node.length) continue;
+      leading ??= node;
       const nextOffset = offset + node.length;
       if (offset <= start && start < nextOffset) {
         first = node;
@@ -277,8 +303,11 @@ test('Participants reads prepared evidence inline on its own narrow scrollport',
       end = node;
       offset = nextOffset;
     }
-    if (!first || !end) throw new Error('Missing prepared role line endpoints');
+    if (!leading || !first || !end) throw new Error('Missing prepared role line endpoints');
     const range = document.createRange();
+    range.setStart(leading, 0);
+    range.setEnd(leading, 1);
+    const startRect = range.getBoundingClientRect();
     range.setStart(first, localStart);
     range.setEnd(end, end.length);
     if (range.toString() !== lastLine) throw new Error('Wrong prepared role line selection');
@@ -287,7 +316,8 @@ test('Participants reads prepared evidence inline on its own narrow scrollport',
     const fits = (rect: DOMRect) => rect.width > 0 && rect.top >= top - 1 && rect.bottom <= bottom + 1
       && rect.left >= left - 1 && rect.right <= right + 1;
     return {
-      lastVisible: fits(last), nextVisible: fits(next),
+      firstTop: startRect.top, firstBottom: startRect.bottom, firstVisible: fits(startRect),
+      lastTop: last.top, lastBottom: last.bottom, lastVisible: fits(last), nextVisible: fits(next),
       distanceToLast: last.bottom - (top + bottom) / 2,
       distanceToNext: next.bottom - (top + bottom) / 2,
       inline: last.bottom <= next.top + 1 && Math.abs(opened.left - group.left) <= 1 && Math.abs(opened.right - group.right) <= 1,
@@ -298,20 +328,34 @@ test('Participants reads prepared evidence inline on its own narrow scrollport',
           && (!['scroll', 'auto'].includes(style.overflowY) || child.scrollHeight <= child.clientHeight + 1);
       }),
     };
-  }, lastLine);
+  }, { lastLine, clip });
+  const geometry = async (phase: string) => {
+    const reading = await position();
+    const sample = { ...reading, ...await textGeometry(reading.clip), outer: await surroundingScroll() };
+    console.log(phase, sample);
+    return sample;
+  };
 
-  const initial = await geometry();
-  expect(initial).toMatchObject({ lastVisible: false, inline: true, noHorizontalScroll: true, noNestedScroll: true });
-  const start = await pane.evaluate(el => el.scrollTop);
-  // Keep the wheel over the visible top of the owning pane even when its lower portion is clipped by the system view.
-  await summaries.first().hover();
+  const initial = await geometry('Prepared open');
+  expect(initial).toMatchObject({ focused: true, summaryVisible: true, hit: true, firstVisible: true,
+    lastVisible: false, inline: true, noHorizontalScroll: true, noNestedScroll: true });
+  expect(Math.abs(initial.scrollTop - closed.scrollTop)).toBeLessThanOrEqual(1);
+  expect(initial.gap).toBeGreaterThan(1);
+  expect(initial.lastTop).toBeGreaterThan(initial.clip.bottom);
+  expect(initial.distanceToLast).toBeGreaterThan(0);
+  expect(initial.outer).toEqual(surroundingBefore);
+  await page.mouse.move(initial.x, initial.y);
+  const beforeWheel = await geometry('Prepared before wheel');
+  expect(beforeWheel.scrollTop).toBe(initial.scrollTop);
+  expect(beforeWheel.outer).toEqual(surroundingBefore);
   await page.mouse.wheel(0, initial.distanceToLast);
-  await expect.poll(async () => (await geometry()).lastVisible).toBe(true);
-  expect(await pane.evaluate(el => el.scrollTop)).toBeGreaterThan(start);
-  const afterLast = await geometry();
+  await expect.poll(async () => (await geometry('Prepared wheel')).lastVisible).toBe(true);
+  const afterLast = await geometry('Prepared last line');
+  expect(afterLast.scrollTop).toBeGreaterThan(beforeWheel.scrollTop);
+  expect(afterLast.outer).toEqual(surroundingBefore);
   if (!afterLast.nextVisible) await page.mouse.wheel(0, afterLast.distanceToNext);
-  await expect.poll(async () => (await geometry()).nextVisible).toBe(true);
-  expect(await geometry()).toMatchObject({ inline: true, noHorizontalScroll: true, noNestedScroll: true });
+  await expect.poll(async () => (await geometry('Prepared next summary')).nextVisible).toBe(true);
+  expect(await geometry('Prepared final')).toMatchObject({ inline: true, noHorizontalScroll: true, noNestedScroll: true });
   expect(await surroundingScroll()).toEqual(surroundingBefore);
   expect(rest.unknown).toEqual([]);
 });

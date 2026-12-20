@@ -32,6 +32,16 @@ function setup(initial = [text('1')]) {
   return { entries, identity, controls, scope, targeted, layout, patch };
 }
 
+function controlledResizes() {
+  const observers: { deliver: () => void; disconnect: ReturnType<typeof vi.fn> }[] = [];
+  vi.stubGlobal('ResizeObserver', class {
+    disconnect = vi.fn();
+    constructor(deliver: () => void) { observers.push({ deliver, disconnect: this.disconnect }); }
+    observe() {}
+  });
+  return observers;
+}
+
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('conversation position before render', () => {
@@ -134,23 +144,90 @@ describe('conversation position before render', () => {
     expect(layout.writes).toBe(0);
   });
 
-  it('defers a hidden follow once and never promotes a hidden away reader', async () => {
-    let deliver!: () => void;
-    const disconnect = vi.fn();
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(callback: () => void) { deliver = callback; }
-      observe() {}
-      disconnect = disconnect;
+  for (const order of ['observer first', 'queued scroll first']) {
+    it(`leaves a fitting reader at expanded evidence and counts only the next append (${order})`, async () => {
+      const observers = controlledResizes();
+      const { entries, controls, layout, patch } = setup();
+      Object.assign(layout, { height: 297, viewport: 297, top: 0 });
+      controls.handleTimelineScroll();
+      expect(controls.pinnedToLatest.value).toBe(true);
+
+      Object.assign(layout, { height: 2872, viewport: 840 });
+      if (order === 'queued scroll first') controls.handleTimelineScroll();
+      observers[0]!.deliver();
+      expect(layout).toMatchObject({ writes: 0, top: 0 });
+      expect(controls.pinnedToLatest.value).toBe(false);
+      expect(controls.unseenCount.value).toBe(0);
+
+      entries.value.push(text('2'));
+      await patch();
+      expect(layout).toMatchObject({ writes: 0, top: 0 });
+      expect(controls.unseenCount.value).toBe(1);
+      // Fitting the entire transcript again is not a scroll or a Jump.
+      layout.viewport = layout.height;
+      observers[0]!.deliver();
+      expect(controls.unseenCount.value).toBe(1);
+      expect(controls.pinnedToLatest.value).toBe(false);
+      expect(layout.writes).toBe(0);
     });
+
+    it(`corrects only the viewport lost after a pinned tail write (${order})`, async () => {
+      const observers = controlledResizes();
+      const { entries, controls, layout, patch } = setup();
+      entries.value.push(text('2'));
+      await patch();
+      expect(layout).toMatchObject({ writes: 1, top: 1100 });
+      layout.viewport = 150;
+      if (order === 'queued scroll first') controls.handleTimelineScroll();
+      observers[0]!.deliver();
+      if (order === 'observer first') controls.handleTimelineScroll();
+      expect(layout).toMatchObject({ writes: 2, top: 1150 });
+      expect(controls.pinnedToLatest.value).toBe(true);
+      expect(controls.unseenCount.value).toBe(0);
+    });
+  }
+
+  it.each(['changed top', 'new content', 'navigation', 'inspection'])('does not pull on viewport loss with %s', reason => {
+    const observers = controlledResizes();
+    const { controls, layout, targeted } = setup();
+    layout.viewport = 150;
+    if (reason === 'changed top') layout.top = 801;
+    if (reason === 'new content') layout.height += 30;
+    if (reason === 'navigation') targeted.value = true;
+    if (reason === 'inspection') controls.inspectingImage.value = true;
+    const top = layout.top;
+    observers[0]!.deliver();
+    controls.handleTimelineScroll();
+    expect(layout).toMatchObject({ writes: 0, top });
+    expect(controls.pinnedToLatest.value).toBe(false);
+  });
+
+  it('does not chase simultaneous content growth when the scroll event beats resize delivery', () => {
+    const observers = controlledResizes();
+    const { controls, layout } = setup();
+    layout.viewport = 150;
+    layout.height += 30;
+    controls.handleTimelineScroll();
+    observers[0]!.deliver();
+    expect(layout).toMatchObject({ writes: 0, top: 800 });
+    expect(controls.pinnedToLatest.value).toBe(false);
+    expect(controls.unseenCount.value).toBe(0);
+  });
+
+  it('defers a hidden follow once and never promotes a hidden away reader', async () => {
+    const observers = controlledResizes();
     const { entries, controls, layout, patch, identity } = setup();
     layout.viewport = 0;
     entries.value.push(text('2'));
     await patch();
     expect(layout.writes).toBe(0);
-    layout.viewport = 200;
-    deliver();
-    expect(disconnect).toHaveBeenCalledOnce();
-    expect(layout.top).toBe(1100);
+    layout.viewport = 150;
+    observers[0]!.deliver();
+    expect(layout.writes).toBe(0);
+    expect(controls.pinnedToLatest.value).toBe(true);
+    observers[1]!.deliver();
+    expect(observers[1]!.disconnect).toHaveBeenCalledOnce();
+    expect(layout.top).toBe(1150);
     layout.top = 50;
     controls.handleTimelineScroll();
     layout.viewport = 0;
@@ -161,7 +238,10 @@ describe('conversation position before render', () => {
     await patch();
     expect(controls.unseenCount.value).toBe(0);
     layout.viewport = 200;
-    deliver();
+    observers[0]!.deliver();
+    observers[1]!.deliver();
+    expect(controls.pinnedToLatest.value).toBe(false);
+    expect(observers).toHaveLength(2);
     expect(layout.writes).toBe(1);
   });
 });

@@ -1101,7 +1101,9 @@ or private replay.
   **Node &lt;id&gt; instructions** when recorded, **Parent activation direction**
   when present, **Caller and card orientation**, and **Recorded activation details**.
   Each open disclosure takes the full available width inline, with its content
-  before the next summary; more than one can stay open. Instruction disclosures
+  before the next summary; more than one can stay open. Opening evidence keeps
+  the reader at the disclosure rather than jumping to the end, even when the
+  pane grows and the text begins to overflow. Instruction disclosures
   retain their labeled band/border/background, not color alone, and identify
   **privacy-filtered recorded instructions**. Parent direction is advisory, not
   acceptance. Full safe text and orientation JSON wrap inline, and Copy copies
@@ -1246,6 +1248,12 @@ reader is at the bottom.
   the update (`scrollHeight - clientHeight - scrollTop <= 1` CSS pixel for rounding).
   Navigation and image inspection take precedence. A hidden pane retains its last measured
   state; defer an eligible scroll until the pane has measurable layout.
+- If the shell makes the pane shorter, keep a follower at the bottom only if
+  the scroll offset is unchanged and the current content would still be at
+  the bottom at the old pane height. If opening evidence leaves the reader
+  above the bottom as the pane grows, show **Jump to latest** without counting
+  an arrival. While the reader stays there, new entries increase the count
+  without scrolling past the evidence.
 - Scrolling away stops following. Scrolling back to the bottom or choosing
   **Jump to latest** clears the pane's count and resumes following. While not
   following, count only new physical entries within the same live segment.

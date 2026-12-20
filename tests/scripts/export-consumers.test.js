@@ -854,14 +854,26 @@ describe('repository complete export boundary', () => {
     expect(result.records.flatMap((item) => item.declarationPaths).flatMap((item) => item.edges).some((edge) => edge.sourceSurface.module.endsWith('.vue'))).toBe(false);
     const promoted = result.records.filter((item) => item.classification !== item.directClassification);
     expect(promoted.map((item) => `${item.module}::${item.export}`)).toEqual([
-      'src/application/read-models/agent-conversation-read-model.ts::FoldedConversation',
       'src/server/routes/operator-handler-context.ts::OperatorContractHandler',
     ]);
-    expect(promoted[0].declarationPaths.length).toBeGreaterThan(0);
-    expect(new Set(promoted[0].declarationPaths.map((item) => JSON.stringify(item.seed)))).toEqual(new Set([
-      JSON.stringify({ module: 'src/application/read-models/agent-operator-read-model.ts', export: 'AgentOperatorReadModelService', classification: 'production-consumed' }),
-    ]));
-    expect([...new Set(promoted[1].declarationPaths.map((item) => `${item.seed.module}::${item.seed.export}`))]).toEqual([
+    const conversationModule = 'src/application/read-models/agent-conversation-read-model.ts';
+    const operatorModule = 'src/application/read-models/agent-operator-read-model.ts';
+    expect(record(result, conversationModule, 'FoldedConversation')).toBeUndefined();
+    for (const name of ['foldConversation', 'segmentTimeline']) {
+      const item = record(result, conversationModule, name);
+      expect(item.directClassification).toBe('production-consumed');
+      expect(item.productionLocations.some((location) => location.startsWith(`${operatorModule}:`))).toBe(true);
+    }
+    expect(record(result, operatorModule, 'AgentOperatorReadModelService').classification).toBe('production-consumed');
+
+    const handler = record(result, 'src/server/routes/operator-handler-context.ts', 'OperatorContractHandler');
+    expect(handler.directClassification).toBe('local-only');
+    expect(handler.classification).toBe('production-consumed');
+    const paths = handler.declarationPaths;
+    expect(paths.length).toBeGreaterThan(0);
+    expect(new Set(paths.map((path) => JSON.stringify(path))).size).toBe(paths.length);
+    expect(paths.every(({ seed }) => seed.classification === 'production-consumed')).toBe(true);
+    expect([...new Set(paths.map(({ seed }) => `${seed.module}::${seed.export}`))]).toEqual([
       'src/server/routes/operator-agent-handlers.ts::buildAgentOperatorContractHandlers',
       'src/server/routes/operator-chat-handlers.ts::buildChatOperatorContractHandlers',
       'src/server/routes/operator-config-handlers.ts::buildConfigOperatorContractHandlers',
@@ -873,10 +885,6 @@ describe('repository complete export boundary', () => {
       'src/server/routes/operator-work-gc-handlers.ts::buildWorkGcOperatorContractHandlers',
       'src/server/routes/operator-workflow-handlers.ts::buildWorkflowOperatorContractHandlers',
     ]);
-    for (const item of promoted) {
-      const identities = item.declarationPaths.map((declarationPath) => JSON.stringify(declarationPath));
-      expect(new Set(identities).size).toBe(identities.length);
-    }
     expect(result.records.filter((item) => item.directClassification === 'test-only' && item.classification === 'production-consumed')).toEqual([]);
 
     // Selected current SFC consumption owners: follow evidenced owner replacements,
