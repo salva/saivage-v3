@@ -259,11 +259,31 @@ test('Participants reads prepared evidence inline on its own narrow scrollport',
     const bottom = Math.min(innerHeight, pane.top + owner.clientTop + owner.clientHeight, system.bottom);
     const left = pane.left + owner.clientLeft;
     const right = left + owner.clientWidth;
-    const text = el.firstChild!;
+    const full = el.textContent!;
+    if (!full.endsWith(lastLine)) throw new Error('Missing final prepared role line');
+    const start = full.length - lastLine.length;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let offset = 0;
+    let first: Text | undefined;
+    let localStart = 0;
+    let end: Text | undefined;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!(node instanceof Text) || !node.length) continue;
+      const nextOffset = offset + node.length;
+      if (offset <= start && start < nextOffset) {
+        first = node;
+        localStart = start - offset;
+      }
+      end = node;
+      offset = nextOffset;
+    }
+    if (!first || !end) throw new Error('Missing prepared role line endpoints');
     const range = document.createRange();
-    range.setStart(text, text.textContent!.length - lastLine.length);
-    range.setEndAfter(text);
+    range.setStart(first, localStart);
+    range.setEnd(end, end.length);
+    if (range.toString() !== lastLine) throw new Error('Wrong prepared role line selection');
     const last = range.getBoundingClientRect();
+    if (!last.width || !last.height) throw new Error('Missing prepared role line area');
     const fits = (rect: DOMRect) => rect.width > 0 && rect.top >= top - 1 && rect.bottom <= bottom + 1
       && rect.left >= left - 1 && rect.right <= right + 1;
     return {

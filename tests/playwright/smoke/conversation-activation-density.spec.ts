@@ -261,8 +261,8 @@ function markerAt(pane: Locator, inputId: string) {
   return pane.locator(`.activation-marker[data-entry-id="${markId(inputId)}"]`);
 }
 
-function selectionGeometry(marker: Locator) {
-  return marker.evaluate(element => {
+function selectionGeometry(marker: Locator, endings: string[]) {
+  return marker.evaluate((element, endings) => {
     const pane = element.closest<HTMLElement>('.conversation-reading-surface')!;
     const group = element.querySelector('.activation-evidence')!.getBoundingClientRect();
     const details = Array.from(element.querySelectorAll<HTMLDetailsElement>('.activation-evidence > details'));
@@ -273,19 +273,38 @@ function selectionGeometry(marker: Locator) {
       const button = detail.querySelector('button')!.getBoundingClientRect();
       const explanation = detail.querySelector('p')!.getBoundingClientRect();
       const code = detail.querySelector('pre code')!;
-      const text = code.firstChild!;
+      const full = document.createRange();
+      full.selectNodeContents(code);
+      const lines = Array.from(full.getClientRects());
+      const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
       const range = document.createRange();
-      range.selectNodeContents(code);
-      const lines = Array.from(range.getClientRects());
-      range.setStart(text, text.textContent!.length - 1);
-      range.setEndAfter(text);
+      let text: Text | undefined;
+      let visualLines = 0;
+      let lineBottom = -Infinity;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!(node instanceof Text) || !node.length) continue;
+        text = node;
+        range.selectNodeContents(node);
+        for (const rect of Array.from(range.getClientRects())) {
+          if (rect.width > 0 && rect.height > 0 && rect.top >= lineBottom) {
+            visualLines++;
+            lineBottom = rect.bottom;
+          }
+        }
+      }
+      if (!text) throw new Error(`Missing instruction text for disclosure ${index}`);
+      range.setStart(text, text.length - 1);
+      range.setEnd(text, text.length);
+      if (range.toString() !== endings[index]) throw new Error(`Wrong instruction ending for disclosure ${index}`);
       const last = range.getBoundingClientRect();
+      if (!last.width || !last.height) throw new Error(`Missing final glyph area for disclosure ${index}`);
       return [{
         fullWidth: Math.abs(bounds.left - group.left) <= 1 && Math.abs(bounds.right - group.right) <= 1,
         flows: summaries[index]!.bottom <= explanation.top + 1 && explanation.bottom <= button.top + 1
           && button.bottom <= lines[0]!.top + 1 && last.height > 0 && last.width > 0
           && last.bottom <= summaries[index + 1]!.top + 1,
-        multiline: lines.length > 3 && lines.every(line => line.left >= bounds.left - 1 && line.right <= bounds.right + 1),
+        multiline: visualLines > 3 && lines.length > 3
+          && lines.every(line => line.left >= bounds.left - 1 && line.right <= bounds.right + 1),
       }];
     });
     const noNestedScroll = Array.from(element.querySelectorAll<HTMLElement>('*')).every(child => {
@@ -303,7 +322,7 @@ function selectionGeometry(marker: Locator) {
           || (summary.top >= previous.top - 1 && summary.left >= previous.right - 1);
       }),
     };
-  });
+  }, endings);
 }
 
 for (const { name, width, height, scale } of [
@@ -339,7 +358,8 @@ for (const { name, width, height, scale } of [
       await expect(marker.locator('details[open]')).toHaveCount(0);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       expect(await page.evaluate(() => ({ width: innerWidth, height: innerHeight, scale: devicePixelRatio }))).toEqual({ width, height, scale });
-      expect(await selectionGeometry(marker)).toEqual({ open: [], ordered: true, noNestedScroll: true, noHorizontalScroll: true });
+      const endings = [instructions.role_text.slice(-1), instructions.node.text.slice(-1)];
+      expect(await selectionGeometry(marker, endings)).toEqual({ open: [], ordered: true, noNestedScroll: true, noHorizontalScroll: true });
 
       await marker.focus();
       for (let i = 0; i < activationLabels.length; i++) {
@@ -368,7 +388,7 @@ for (const { name, width, height, scale } of [
         await expect(summary.nth(i + 1)).toBeFocused();
       }
       await expect(marker.locator('details[open] > summary')).toHaveText(activationLabels.slice(0, 2));
-      expect(await selectionGeometry(marker)).toEqual({
+      expect(await selectionGeometry(marker, endings)).toEqual({
         open: [0, 1].map(() => ({ fullWidth: true, flows: true, multiline: true })),
         ordered: true, noNestedScroll: true, noHorizontalScroll: true,
       });
