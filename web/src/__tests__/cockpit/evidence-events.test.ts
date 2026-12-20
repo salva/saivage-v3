@@ -726,10 +726,11 @@ describe('evidence facet and system sections', () => {
   it('lists retained settled control actions with ok/denied/error results', async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
+    const params = ' \t{"cardId":"card-a","note":"<img src=x>"}\r\n';
     api.listControlActions.mockResolvedValue({
       control_actions: [
-        { id: 'act-1', actor: 'analyst', surface: 'analyst-chat', action: 'reopen_card', target_kind: 'card', target_id: 'card-a', params_summary: 'reopen', outcome: 'ok', outcome_summary: 'reopened', created_at: '2026-09-24T12:00:00.000Z' },
-        { id: 'act-2', actor: 'operator', surface: 'operator-ui', action: 'restart_server', target_kind: 'runtime', target_id: null, params_summary: 'RESTART SERVER', outcome: 'denied', outcome_summary: 'authentication disabled', created_at: '2026-09-24T12:01:00.000Z' },
+        { id: 'act-1', actor: 'analyst', surface: 'web-chat', action: 'reopen_card', target_kind: 'card', target_id: 'card-a', params_summary: params, outcome: 'ok', outcome_summary: '{"reopened":true}', created_at: '2026-09-24T12:00:00.000Z' },
+        { id: 'act-2', actor: 'user', surface: 'web-ui', action: 'restart_server', target_kind: 'runtime', target_id: null, params_summary: 'RESTART SERVER', outcome: 'denied', outcome_summary: 'authentication disabled', created_at: '2026-09-24T12:01:00.000Z' },
       ],
       total: 2,
     });
@@ -739,6 +740,10 @@ describe('evidence facet and system sections', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]!.attributes('data-result')).toBe('ok');
     expect(rows[1]!.attributes('data-result')).toBe('denied');
+    expect(wrapper.findAll('.actions-row .json-text').map(node => node.element.textContent)).toEqual([params, 'RESTART SERVER']);
+    expect(rows[0].get('.json-token-key').text()).toBe('"cardId"');
+    expect(rows[0].get('.actions-result').text()).toBe('ok: {"reopened":true}');
+    expect(wrapper.find('.actions-row button, img, .actions-result .json-text').exists()).toBe(false);
     wrapper.unmount();
   });
 

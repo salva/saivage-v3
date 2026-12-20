@@ -3261,8 +3261,22 @@ No raw capture/config/attic bypass.
 
 ### Browser presentation and build ownership
 
-Shared `JsonText`/json-tokens renders lossless lexical Vue text nodes, no HTML/value
-roundtrip; CodeBlock owns copy/layout and large inputs retain exact plain fallback.
+Browser producers select syntax by source, not by inspecting string contents.
+`web/src/utils/tool-presenters/presenters.ts` marks the decoded `run_command`
+string as a shell block and supplies inline JSON hints for selected session
+message kinds and control-action parameter summaries. `ToolSemanticSection`
+passes block languages to `CodeBlock`; `InlineParts` handles inline JSON.
+`CardExecutionsFacet` passes the script directly as shell and serialized facts
+as JSON. `WorkflowRoutes` and `ActionsPanel` select JSON for test literals
+and parameter summaries respectively.
+
+Under `web/src/`, `components/content/JsonText.vue` uses `utils/json-tokens.ts`
+and `components/content/ShellText.vue` uses `utils/shell-tokens.ts`. Both render
+original slices as escaped Vue text nodes, without an HTML or value roundtrip.
+Above `HIGHLIGHT_LIMIT` in `utils/highlight-limit.ts` (1,000,000 UTF-16 code
+units), both skip tokenization and render the exact plain string. `CodeBlock`
+owns block layout, the size notice and copy from its `code` prop, not the DOM.
+
 Shared MarkdownText transforms references outside code, synchronously parses GFM
 then DOMPurify-sanitizes HTML string; sanitizer does not bound parse cost.
 Conversation association uses session/source/call, retains both physical anchors and

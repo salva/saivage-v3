@@ -5261,8 +5261,9 @@ does not grant a write token, reconstruct private request context or make separa
 resource samples atomic. This chapter owns card/history/Files projection and
 confidentiality; presentation details live in the UI contracts.
 
-Dedicated operator JSON data presentation follows the
-[shared JSON data-display contract](operator-ui-contracts.md#shared-json-data-display).
+Dedicated JSON displays, expanded `run_command` command strings and public
+execution scripts follow the
+[shared JSON and shell display contract](operator-ui-contracts.md#shared-json-data-display).
 Lossless lexical decoration and exact received Files text affect presentation only,
 not data validity, API, outbound projection/redaction or persistence semantics.
 

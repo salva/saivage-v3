@@ -190,7 +190,7 @@ describe('semantic ToolChip', () => {
   it('keeps a bounded closed command and full command/error through final characters in detail and both copies', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    const command = `npm test -- ${'long_unbroken_argument_'.repeat(300)}FINAL-COMMAND`;
+    const command = `npm test -- ${'long_unbroken_argument_'.repeat(300)}\r\n\tprintf "<img src=x> $name 🚀" # FINAL-COMMAND  `;
     const error = `Process observation unavailable ${'reason '.repeat(300)}FINAL-ERROR`;
     const c = call('run_command', { command, cwd: 'src', timeout_ms: 1000 });
     const r = result('run_command', {}, { content: JSON.stringify({ success: false, error, data: { ...processData, outcome_unknown: true } }) });
@@ -200,8 +200,15 @@ describe('semantic ToolChip', () => {
     expect(wrapper.get('.tool-chip-target').text()).toContain('npm test -- long_unbroken');
     expect(wrapper.get('.tool-chip-status').text()).toContain('Effects uncertain · Exited · exit 0 · Output head incomplete');
     expect(wrapper.text()).not.toContain('FINAL-COMMAND');
+    expect(wrapper.find('.shell-text').exists()).toBe(false);
     await wrapper.setProps({ expanded: true });
-    expect(wrapper.get('.tool-request').text()).toContain(command);
+    expect(wrapper.findAll('.shell-text')).toHaveLength(1);
+    expect(wrapper.get('.tool-request .language-shell code').element.textContent).toBe(command);
+    expect(wrapper.get('.shell-token-parameter').text()).toBe('$name');
+    expect(wrapper.find('img, .safe-original .shell-text, .tool-result .shell-text').exists()).toBe(false);
+    await wrapper.get('.tool-request .semantic-section .code-block__copy').trigger('click');
+    expect(writeText).toHaveBeenLastCalledWith(command);
+    expect(c.content).not.toContain(command);
     expect(wrapper.get('.tool-result').text()).toContain(error);
     expect(wrapper.findAll('[data-entry-id]').map(node => node.attributes('data-entry-id'))).toEqual([c.id, r.id]);
     for (const [half, entry] of [['request', c], ['result', r]] as const) {
@@ -211,6 +218,13 @@ describe('semantic ToolChip', () => {
       await raw.get('button.code-block__copy').trigger('click');
       expect(writeText).toHaveBeenLastCalledWith(entry.content);
     }
+  });
+  it('does not decorate a result-only process log or guidance as a command', async () => {
+    const stdout = '{"command":"echo $x"}';
+    const entry = result('run_command', {}, { content: JSON.stringify({ success: true, data: { ...processData, stdout }, guidance: 'echo $x' }) });
+    const wrapper = await mounted({ entry, mate: null });
+    expect(wrapper.find('.shell-text').exists()).toBe(false);
+    expect(wrapper.findAll('.tool-result .language-text code').map(code => code.element.textContent)).toEqual(expect.arrayContaining([stdout, 'echo $x']));
   });
   it.each(['read', 'webfetch', 'grep'])('keeps full long %s selections in semantic fields and safe request copy', async tool => {
     const writeText = vi.fn().mockResolvedValue(undefined);

@@ -56,6 +56,9 @@ describe('cockpit workflow presentation ownership', () => {
     const node = flow.get('[data-node-id="execute"]');
     expect(node.get('.node-identity').text()).toContain('Action shell.run · contract 1 · provider builtin shell');
     for (const list of [flow.get(outcomes), node.get('ul')]) {
+      expect(list.findAll('.json-text').map(value => value.element.textContent)).toEqual(['0', 'false', JSON.stringify('<b>  "yes"')]);
+      expect(list.findAll('.json-token-number, .json-token-boolean, .json-token-string')).toHaveLength(3);
+      expect(list.find('button, .shell-text').exists()).toBe(false);
       expect(list.findAll('.route-facts').map(row => row.text())).toEqual([
         'passed · route passed:case:counts · default · when exit_code eq 0',
         'passed · route passed:case:flag · default · when flag eq false',

@@ -4,10 +4,11 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { JSON_HIGHLIGHT_LIMIT, jsonTokens, type JsonTokenKind } from '../../utils/json-tokens';
+import { jsonTokens, type JsonTokenKind } from '../../utils/json-tokens';
+import { HIGHLIGHT_LIMIT } from '../../utils/highlight-limit';
 
 const props = defineProps<{ text: string }>();
-const oversized = computed(() => props.text.length > JSON_HIGHLIGHT_LIMIT);
+const oversized = computed(() => props.text.length > HIGHLIGHT_LIMIT);
 const tokens = computed(() => oversized.value ? [] : jsonTokens(props.text));
 const tokenClasses: Record<JsonTokenKind, string> = {
   key: 'json-token-key', string: 'json-token-string', number: 'json-token-number',

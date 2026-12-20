@@ -1,5 +1,5 @@
 <template>
-  <div class="code-block" :class="{ 'code-block--wrap': wrap, 'code-block--json': language === 'json', 'code-block--copyable': copyable }">
+  <div class="code-block" :class="{ 'code-block--wrap': wrap, 'code-block--json': language === 'json', 'code-block--shell': language === 'shell', 'code-block--copyable': copyable }">
     <button
       v-if="copyable"
       type="button"
@@ -15,25 +15,20 @@
       :class="['code-block__pre', `language-${language}`]"
       :style="preStyle"
       :aria-label="ariaLabel"
-    ><code
-      v-if="language === 'text'"
-      class="code-block__code"
-      v-text="code"
-    /><code
-      v-else
-      class="code-block__code"
-    ><JsonText :text="code" /></code></pre>
+    ><code class="code-block__code"><ShellText v-if="language === 'shell'" :text="code" /><JsonText v-else-if="language === 'json'" :text="code" /><template v-else>{{ code }}</template></code></pre>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import JsonText from './JsonText.vue';
-import { JSON_HIGHLIGHT_LIMIT } from '../../utils/json-tokens';
+import ShellText from './ShellText.vue';
+import { HIGHLIGHT_LIMIT } from '../../utils/highlight-limit';
+import type { BlockLanguage } from '../../utils/tool-presenters';
 
 const props = withDefaults(defineProps<{
   code: string;
-  language?: 'json' | 'text';
+  language?: BlockLanguage;
   copyable?: boolean;
   maxHeight?: string;
   wrap?: boolean;
@@ -48,7 +43,7 @@ const props = withDefaults(defineProps<{
 
 const copied = ref(false);
 
-const oversized = computed(() => props.code.length > JSON_HIGHLIGHT_LIMIT);
+const oversized = computed(() => props.code.length > HIGHLIGHT_LIMIT);
 
 const preStyle = computed<Record<string, string>>(() => {
   const style: Record<string, string> = {
@@ -123,8 +118,9 @@ function legacyCopy(text: string): boolean {
 }
 
 .code-block--json { font-size:14px; }
-.code-block--json .code-block__pre { line-height:1.5; }
-.code-block--json.code-block--copyable { padding-top:32px; }
+.code-block--shell { font-size:15px; }
+.code-block--json .code-block__pre, .code-block--shell .code-block__pre { line-height:1.5; }
+.code-block--json.code-block--copyable, .code-block--shell.code-block--copyable { padding-top:32px; }
 
 .code-block__code {
   font-family: inherit;

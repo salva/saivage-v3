@@ -1,2 +1,2 @@
 export { presentToolCall, presentToolResult } from './present';
-export type { InlinePart, SemanticSection } from './types';
+export type { BlockLanguage, InlinePart, SemanticSection } from './types';

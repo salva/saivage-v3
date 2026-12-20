@@ -1,8 +1,6 @@
 export type JsonTokenKind = 'key' | 'string' | 'number' | 'boolean' | 'null' | 'punctuation' | 'plain';
 interface JsonToken { kind: JsonTokenKind; text: string }
 
-export const JSON_HIGHLIGHT_LIMIT = 1_000_000;
-
 /** Lossless lexical decoration only: malformed text is still ordinary display text. */
 export function jsonTokens(source: string): JsonToken[] {
   const tokens: JsonToken[] = [];

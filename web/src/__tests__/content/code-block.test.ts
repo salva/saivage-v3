@@ -7,8 +7,31 @@ describe('CodeBlock', () => {
     vi.useFakeTimers();
   });
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('renders and copies exact shell props across replacement and the UTF-16 limit', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const code = ' \tprintf "<img src=x> $x 🚀"\r\ncat <<EOF\n<script>literal</script>\nEOF\n ';
+    const wrapper = mount(CodeBlock, { props: { code, language: 'shell', wrap: true, copyable: true } });
+    expect(wrapper.get('.language-shell .shell-token-command').text()).toBe('printf');
+    expect(wrapper.get('.shell-token-parameter').text()).toBe('$x');
+    expect(wrapper.find('code :is(img,script,a,button,[tabindex])').exists()).toBe(false);
+    const limit = 'echo ' + 'a'.repeat(999_993) + '🚀';
+    for (const value of [code, limit, limit + '!', 'echo "unfinished\\\r\n\t']) {
+      await wrapper.setProps({ code: value });
+      expect(wrapper.get('code').element.textContent).toBe(value);
+      expect(wrapper.find('.highlighting-disabled').exists()).toBe(value.length > 1_000_000);
+      expect(wrapper.find('.shell-text span').exists()).toBe(value.length <= 1_000_000);
+      await wrapper.get('button').trigger('click');
+      expect(writeText).toHaveBeenLastCalledWith(value);
+    }
+    await wrapper.setProps({ language: 'text', code });
+    expect(wrapper.get('code').element.textContent).toBe(code);
+    expect(wrapper.find('code span').exists()).toBe(false);
   });
 
   it('renders <pre> with language class for json', () => {

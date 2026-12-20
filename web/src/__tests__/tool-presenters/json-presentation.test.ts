@@ -6,6 +6,20 @@ import { callEnvelope } from './_helpers';
 import { collection, processData, slice } from './fixtures';
 
 describe('producer-owned JSON presentation identity', () => {
+  it('decorates only audit parameters, including incomplete received text', () => {
+    const params = '\t{"key":"<img src=x>",\r\n ';
+    const action = { id: 'act-1', actor: 'analyst', surface: 'web-chat', action: 'reopen_card', target_kind: 'card', target_id: 'card-a',
+      params_summary: params, outcome: 'error', outcome_summary: '{"failed":true}', error: '{"error":1}', created_at: '2026-09-24T12:00:00.000Z' };
+    const data = { actions: [action], returned: 1, total_lines: 1 };
+    const view = presentToolResult(JSON.stringify({ success: true, data }), { tool: 'read_control_actions' });
+    const section = view.sections.flatMap(section => section.items ?? [])[0];
+    const wrapper = mount(ToolSemanticSection, { props: { section } });
+    expect(wrapper.findAll('.json-text').map(node => node.element.textContent)).toEqual([params]);
+    expect(wrapper.get('.json-token-key').text()).toBe('"key"');
+    expect(wrapper.text()).toContain(action.outcome_summary);
+    expect(wrapper.text()).toContain(action.error);
+    expect(wrapper.find('button,img').exists()).toBe(false);
+  });
   it('marks opaque arguments/results and bootstrap objects, but not shortened headlines', () => {
     const args = { payload: { items: [1, null, true], text: '<img src=x>' } };
     const call = presentToolCall(callEnvelope('unknown_tool', args));

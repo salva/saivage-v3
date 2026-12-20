@@ -11,11 +11,12 @@ interface SemanticField {
   label: string;
   parts: InlinePart[];
 }
+export type BlockLanguage = 'json' | 'text' | 'shell';
 export interface SemanticSection {
   title: string;
   fields?: SemanticField[];
   content?: string;
-  language?: 'json' | 'text';
+  language?: BlockLanguage;
   items?: SemanticSection[];
   disclosure?: boolean;
 }

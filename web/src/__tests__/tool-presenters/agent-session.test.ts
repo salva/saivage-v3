@@ -46,7 +46,26 @@ describe('read_agent_session public observation presentation', () => {
     expect(contextFields.map(field => field.label)).toEqual(['kind', 'source version', 'covered through message id', 'summary text', 'protected prompts', 'required model facts', 'continuation']);
     expect(contextFields.find(field => field.label === 'summary text')?.parts).toEqual([{ kind: 'text', text: 'fixture compacted summary', language: 'text' }]);
     const messages = itemSections(f.messages)[0].fields!;
-    expect(messages.find(field => field.label === 'content')?.parts).toEqual([{ kind: 'text', text: f.exactEntry.content, language: 'text' }]);
+    expect(messages.find(field => field.label === 'content')?.parts).toEqual([{ kind: 'text', text: f.exactEntry.content, language: 'json' }]);
+  });
+
+  it('selects JSON by message kind and boundary policy, not spelling, retaining partial hex precedence', () => {
+    const content = '\t{"x":"<img src=x>"}\r\n ';
+    const items = ['tool_call', 'tool_result', 'content_policy_refusal', 'activity', 'text', 'model_issue', 'model_recovered', 'activity'].map((kind, index) => ({
+      kind, content, ...(index === 3 ? { context_policy: { kind: 'structural', behavior: 'activation_boundary' } } : {}),
+    }));
+    const data = { ...f.messages, total_visible_entries: 9, messages: f.page([...items, ...f.slicedMessage.message.items]) };
+    const sections = itemSections(data);
+    items.forEach((_, index) => {
+      expect(sections[index].fields?.find(field => field.label === 'content')?.parts).toEqual([
+        { kind: 'text', text: content, language: index < 4 ? 'json' : 'text' },
+      ]);
+    });
+    expect(sections.at(-1)?.content).toBe('227d');
+    expect(sections.at(-1)?.language).toBeUndefined();
+    const { wrapper } = chip(data);
+    expect(wrapper.findAll('.tool-result dd .json-text').filter(node => node.element.textContent === content)).toHaveLength(4);
+    expect(wrapper.find('img, .tool-result .language-text .json-text').exists()).toBe(false);
   });
 
   it('renders complete diagnostics in source order, not a row whitelist or inferred execution', () => {

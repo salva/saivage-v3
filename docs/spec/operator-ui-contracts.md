@@ -31,7 +31,7 @@ never grants mutation authority or certifies current execution.
 For a particular surface, start with [navigation](#identity-routes-and-navigation),
 [records](#records-versions-and-diffs), [conversations](#conversation-readers),
 [Files](#files-processes-and-evidence) or [System](#system-surface).
-Shared JSON and legibility contracts apply across them without changing wire data.
+Shared JSON, shell and legibility contracts apply across them without changing wire data.
 
 ## Native source presentation
 
@@ -119,26 +119,38 @@ numbers, booleans and null are visually distinguishable, while punctuation and
 plain text retain the normal foreground. The renderer consumes the received
 public string, never parses, validates, reformats, decodes embedded JSON strings,
 or redacts it. Incomplete or malformed display text remains fully visible.
+
+Shell highlighting applies only to the expanded `run_command` request's string
+`command` and the public `detail.shell.script` in **Executions**. It distinguishes
+common command and control words, quotes, parameters, operators, redirections
+and comments. Simple here-document bodies stay literal. This is a reading aid,
+not Bash validation, expansion or execution. Process observations do not identify
+shell source reliably; their command text stays plain.
+
+Both displays preserve the literal syntax even without color.
 Escaped text nodes, not content-derived HTML, classes, links or event handlers,
 carry the exact supplied text. Selection across token spans is continuous; existing
 copy controls copy that same string, including whitespace and numeric spelling.
 
-JSON data uses monospace 14–16px type (14px baseline, 1.5 line height) and token
-contrast of at least 4.5:1 against the actual background, including inline
-structured fields. Decoration is not the sole carrier of value, type or status.
+Use monospace type with 1.5 line height: 14–16px for JSON (14px baseline),
+15px for shell in conversations and at least 14px for shell in execution detail.
+Tokens and plain text require at least 4.5:1 contrast against the actual
+background, including inline structured fields. Decoration is not the sole
+carrier of value, type or status.
 Above 1,000,000 UTF-16 code units, rendering is exact plain text without tokens;
 this is a highlighting cost bound, not a transport limit or copy truncation.
+Code blocks show a notice when highlighting is disabled by this limit.
 Native disclosures, initial open/closed state, focus, labels, owner scrolling,
 and existing copy availability remain unchanged. Noncopyable inspectors
 do not gain copy controls.
 
-This contract covers conversation safe-original request/result envelopes and
+JSON displays include conversation safe-original request/result envelopes and
 explicitly structured semantic fields/content, compacted facts/continuation and
 retained instruction metadata, provider exchange metadata, System configuration,
 graph/error details, card history/snapshots and lifecycle results, and Files JSON.
 Formatting and JSON classification remain producer-owned. Ordinary prose, logs,
 stdout/stderr, commands, patches/diffs, text slices/partial hex, instruction and
-summary bodies, Markdown/YAML and authored Markdown code examples are excluded;
+summary bodies, Markdown/YAML and authored Markdown code examples are excluded from JSON highlighting;
 JSON-looking text and JSONL/NDJSON icons do not opt a surface into JSON rendering.
 This is neither an editor nor a model-wire inspector.
 
@@ -531,6 +543,11 @@ that every effect was undone.
   Private configuration and environment are not public fields. Ordinary received
   text is escaped, not scanned for possible credentials. Detail bounds process starts to 100 and explicitly marks
   omitted starts; it does not infer live invocation status from retained rows.
+- **Command facts** shows the supplied shell script, not a reconstruction from
+  argv. The cwd stays plain. Shell argv and observed leader exit and error use
+  compact JSON. Group / capture facts when present, `{ input, values }`, native
+  reported selections (including `null`) and each native command record use
+  two-space indented JSON. Selected file previews remain plain text.
 - Execution files are selected only by source-row UUID plus reference ordinal:
   `GET /api/cards/:id/executions/:invocationId/files/:fileKey` and
   `GET /api/cards/:id/executions/:invocationId/files/:fileKey/download`.
@@ -676,8 +693,9 @@ Malformed card routes make no detail request and share typed **Card not found**.
 - Both the map and a matched node's **Configured outcomes** use one list item
   per edge, including generated and parallel routes. Lead with the exact outcome,
   label the route ID if different, show `default` or `pending_notifications`
-  and independently any `when` field, operator and JSON literal. Preserve literal
-  whitespace. Follow with **to node** or **to terminal** and the exact destination;
+  and independently any `when` field, operator and JSON literal. Highlight only
+  the serialized test value as JSON, preserving literal whitespace. Follow with
+  **to node** or **to terminal** and the exact destination;
   add **(same node)** only for a self-loop. These are possibilities, not execution
   order, history, predictions, liveness or runtime ownership. Mark no edge.
 - Match the inspected card's accepted runtime position to the installed type
@@ -1383,6 +1401,14 @@ Even a successful tool result can report an unsuccessful operation.
   in omitted ordinary request options with execution defaults. Presenter explanations, such as the
   default working directory when `run_command` omits `cwd`, are not submitted
   fields. Supplied edit old/new strings are not complete before/after snapshots.
+- In all three readers, an expanded `run_command` **Request** shows the full
+  decoded `command` string, even when empty. **Copy** uses that string, including
+  line breaks and surrounding whitespace, not the shortened target or the
+  JSON-escaped spelling.
+  This also applies to failed calls and selected history. A missing argument
+  adds no command block; a supplied non-string uses JSON. Structured request
+  and result data use JSON, but output heads stay plain even if they look like
+  JSON. Neither safe original decodes embedded strings for highlighting.
 - Stdout and stderr disclose independently with actual output
   links and recorded head completeness/byte coverage. Slices, selected pages/tails,
   omissions and truncation remain explicit; opening Files does not fill historical
@@ -1446,6 +1472,11 @@ within that selection and the text within each item separately.
   payload is normalized. Common metadata is labelled **Recorded observation (not a
   live monitor)** and shows session, ownership, segment identity (`segment_id`,
   `segment_version`), section, `has_segment_context` and **Full visible message count**.
+- On a `messages` page, the separately displayed `content` string uses JSON
+  highlighting only for `tool_call`, `tool_result`, `content_policy_refusal`
+  and `activity` with structural `activation_boundary` policy. Other message
+  strings and partial hex stay plain. Complete `message` and `diagnostics`
+  items use whole-item JSON without decoding nested strings.
 - The **Diagnostic selection scope
   (separate from page coverage)** section shows the supplied `scope`, pre-tail
   `total_diagnostic_entries`, selected and omitted counts, selected endpoints and
@@ -1866,7 +1897,10 @@ Analyst availability gates chat, not the global strip's project notice action.
 - **Control history** reads `/api/control-actions` on entry if not already
   loaded or loading, and offers **Refresh**. It shows retained actor, target,
   time, and result for settlements from the bounded audited Analyst mutation
-  surface and valid historical Planner rows. It is not a complete mutation or
+  surface and valid historical Planner rows. Here and in `read_control_actions`
+  results, the received `params_summary` uses inline JSON highlighting even
+  for incomplete text. Outcome summaries and error text stay plain.
+  Control history is not a complete mutation or
   runtime-control history. Missing evidence does not authorize repeating an operation.
 
 ### Oversight timing observations

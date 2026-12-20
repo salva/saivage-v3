@@ -10,7 +10,7 @@
     <ol v-else-if="actions" class="actions-list" data-testid="actions-list">
       <li v-for="action in actions.control_actions" :key="action.id" class="actions-row" :data-result="action.outcome">
         <span class="actions-time" :title="action.created_at">{{ formatRecentTimestamp(action.created_at) }}</span>
-        <span class="actions-summary">{{ action.actor }} · {{ action.surface }} · {{ action.action }}{{ action.target_id ? ` · ${action.target_kind}: ${action.target_id}` : '' }} — {{ action.params_summary }}</span>
+        <span class="actions-summary">{{ action.actor }} · {{ action.surface }} · {{ action.action }}{{ action.target_id ? ` · ${action.target_kind}: ${action.target_id}` : '' }} — <JsonText :text="action.params_summary" /></span>
         <span class="actions-result">{{ action.outcome }}: {{ action.outcome_summary }}</span>
       </li>
     </ol>
@@ -23,6 +23,7 @@ import { storeToRefs } from 'pinia';
 import { useSystemResourcesStore } from '../../stores/systemResources';
 import { formatRecentTimestamp } from '../../utils/timestamp';
 import ViewState from '../ui/ViewState.vue';
+import JsonText from '../content/JsonText.vue';
 
 const store = useSystemResourcesStore();
 const { actions, actionsLoading, actionsError } = storeToRefs(store);
@@ -41,7 +42,8 @@ function refresh(): void { void store.fetchActions(); }
 .actions-row { display: flex; align-items: baseline; gap: 10px; font-size: 12px; padding: 4px 8px; background: var(--surface-1); border: 1px solid var(--surface-3); border-radius: 6px; }
 .actions-time { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); flex-shrink: 0; }
 .actions-summary { color: var(--text); min-width: 0; overflow-wrap: anywhere; }
-.actions-result { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); flex-shrink: 0; }
+.actions-summary .json-text { white-space: pre-wrap; }
+.actions-result { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); min-width: 0; overflow-wrap: anywhere; }
 .actions-row[data-result='ok'] .actions-result { color: var(--accent); }
 .actions-row[data-result='error'] .actions-result { color: var(--danger); }
 .actions-row[data-result='denied'] .actions-result { color: var(--warn); }

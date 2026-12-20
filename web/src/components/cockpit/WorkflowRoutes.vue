@@ -5,7 +5,7 @@
         <strong>{{ edge.outcome }}</strong>
         <span v-if="edge.route_id !== edge.outcome"> · route {{ edge.route_id }}</span>
         <span> · {{ edge.condition }}</span>
-        <span v-if="edge.test"> · when {{ edge.test.field }} {{ edge.test.op }} {{ JSON.stringify(edge.test.value) }}</span>
+        <span v-if="edge.test"> · when {{ edge.test.field }} {{ edge.test.op }} <JsonText :text="JSON.stringify(edge.test.value)" /></span>
       </div>
       <div class="route-target">
         <template v-if="edge.target.kind === 'node'">
@@ -20,6 +20,7 @@
 
 <script setup lang="ts">
 import type { WorkflowPresentation } from '../../api/types';
+import JsonText from '../content/JsonText.vue';
 
 defineProps<{ edges: WorkflowPresentation['edges'] }>();
 </script>

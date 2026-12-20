@@ -59,6 +59,12 @@
   --json-number: var(--c-yellow);
   --json-boolean: var(--c-purple);
   --json-null: var(--c-pink);
+  --shell-command: var(--c-blue);
+  --shell-control: var(--c-purple);
+  --shell-quote: var(--c-json-string);
+  --shell-parameter: var(--c-pink);
+  --shell-operator: var(--c-yellow);
+  --shell-comment: var(--text-muted);
 
   /* Overlay / hover */
   --overlay-bg: rgba(0, 0, 0, 0.25);

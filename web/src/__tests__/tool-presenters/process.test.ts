@@ -1,7 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { presentToolResult } from '../../utils/tool-presenters';
-import { processData } from './fixtures';
+import { presentToolCall, presentToolResult } from '../../utils/tool-presenters';
+import { collection, processData } from './fixtures';
+import { callEnvelope } from './_helpers';
 describe('recorded process evidence', () => {
+  it('selects only supplied string command blocks, preserving request metadata and rejected values', () => {
+    const request = (args: Record<string, unknown>) => presentToolCall(callEnvelope('run_command', args));
+    const missing = request({ wait: true, timeout_ms: 20 });
+    expect(missing.sections).toHaveLength(1);
+    expect(missing.sections[0].fields?.map(field => field.label)).toEqual(['wait', 'timeout ms', 'cwd']);
+    expect(missing.sections[0].fields?.at(-1)?.parts).toEqual([{ kind: 'text', text: 'Project workspace default' }]);
+    for (const command of ['', '\t  ', 'echo "$1"\n']) {
+      expect(request({ command }).sections[1]).toEqual({ title: 'command', content: command, language: 'shell' });
+    }
+    for (const command of [null, 1, { command: 'echo' }]) {
+      expect(request({ command }).sections[1]).toEqual({ title: 'command', content: JSON.stringify(command, null, 2), language: 'json' });
+    }
+    const data = { processes: collection([{ command: 'echo "$1"' }]) };
+    const observed = presentToolResult(JSON.stringify({ success: true, data }), { tool: 'list_processes_tool' });
+    expect(observed.sections.flatMap(section => section.items ?? [])[0].fields?.[0].parts).toEqual([{ kind: 'text', text: 'echo "$1"', language: 'text' }]);
+  });
   it('preserves actual killed status even when a numeric exit is returned', () => {
     const view = presentToolResult(JSON.stringify({ success: true, data: { ...processData, status: 'killed' } }), { tool: 'kill_process' });
     expect(view.outcome).toBe('Exited · exit 0 · recorded status: killed · Output head incomplete');

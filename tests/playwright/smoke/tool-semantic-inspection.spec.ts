@@ -14,8 +14,8 @@ const guidance = '<button>Open</button> [note](project:///file) · 😀';
 const segment = '11111111-1111-4111-8111-111111111111';
 const timestamp = '2026-10-07T12:00:00.000Z';
 const processId = 'proc-012345abcdef';
-const command = `npm test -- ${'long_unbroken_argument_'.repeat(160)} --final-character-Z`;
-const stdout = `${Array.from({ length: 4 }, () => 'Recorded stdout head '.repeat(20)).join('\n')}\nlast stdout character Z`;
+const command = `printf "%s" "$name" | sort\n\t# recorded 🚀\nnpm test -- ${'long_unbroken_argument_'.repeat(160)} --final-character-Z`;
+const stdout = JSON.stringify({ output: Array.from({ length: 4 }, () => 'Recorded stdout head '.repeat(20)), end: 'last stdout character Z' }, null, 2);
 const stderr = 'Recorded failure: assertion mismatch\nlast stderr character Q';
 const recordUrl = `record:///status.md?card=${smokeCardId}`;
 const rowId = (id: string, result = false) => `${segment}:tool-${result ? 'result' : 'call'}:${id}`;
@@ -199,6 +199,8 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 900, height: 700
   for (const surface of surfaces) {
     if (viewport.width === 620 && surface !== 'System') continue;
     test(`shared tool evidence in ${surface} at ${viewport.width}`, async ({ page }, testInfo) => {
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(error.message));
       await page.setViewportSize(viewport);
       const rest = await installComparison(page);
       const owner = await openComparison(page, surface);
@@ -245,6 +247,21 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 900, height: 700
         if (id === 'card' || id === 'search') await page.screenshot({ path: testInfo.outputPath(`${id}.png`), animations: 'disabled' });
       }
       await testInfo.attach('summary geometry', { body: JSON.stringify(measurements), contentType: 'application/json' });
+      const run = chip(owner, 'run');
+      await expect(run.locator('.shell-text')).toHaveCount(0);
+      const toggle = run.locator('.tool-chip-toggle');
+      await toggle.focus();
+      await toggle.press('Enter');
+      await expect(toggle).toBeFocused();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const script = run.locator('.tool-request .semantic-section .language-shell code');
+      await expect(script.locator('.shell-token-parameter')).toHaveText('$name');
+      expect(await script.textContent()).toBe(command);
+      await expect(run.locator('.tool-result .shell-text')).toHaveCount(0);
+      const start = script.locator('.shell-token-command').first();
+      await start.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await expect(start).toBeInViewport();
+      await testInfo.attach(`${surface}-script-${viewport.width}`, { body: await page.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
       const card = chip(owner, 'card');
       await expect(chip(owner, 'version').getByRole('link')).toHaveAttribute('href', `/cards/${smokeCardId}`);
       await expand(card);
@@ -260,6 +277,7 @@ for (const viewport of [{ width: 1920, height: 1080 }, { width: 900, height: 700
         horizontal: el.scrollWidth > el.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1,
         nested: [...el.querySelectorAll('*')].filter(e => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map(e => e.className),
       }))).toEqual({ horizontal: false, nested: [] });
+      expect(errors).toEqual([]);
       expect(rest.unknown).toEqual([]);
     });
   }
@@ -469,18 +487,27 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
           await toggle.scrollIntoViewIfNeeded();
           await page.screenshot({ path: join(directory, `${surface}-expanded-detail.png`), animations: 'disabled' });
           const commandBlock = row.locator('.tool-request .semantic-section').filter({ has: page.getByRole('heading', { name: 'command', exact: true }) }).locator('.code-block pre code');
-          await expect(commandBlock).toHaveText(c.full);
+          expect(await commandBlock.textContent()).toBe(c.full);
           for (const edge of ['start', 'end'] as const) {
             // Scroll only the actual reading owner to a range in the semantic
             // command, never a RAW block, body or an unconstrained ancestor.
             const geometry = await commandBlock.evaluate(async (code, { full, edge }) => {
-              const text = code.firstChild!;
-              if (text.textContent !== full) throw new Error('Semantic command is not the complete exact supplied string');
+              if (code.textContent !== full) throw new Error('Semantic command is not the complete exact supplied string');
               const owner = code.closest<HTMLElement>('.conversation-reading-surface, .chat-scroll-area')!;
               const range = document.createRange();
               const start = edge === 'start' ? 0 : full.length - 'FINAL-COMMAND-Z'.length;
               const end = edge === 'start' ? Math.min(24, full.length) : full.length;
-              range.setStart(text, start); range.setEnd(text, end);
+              const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+              let offset = 0;
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const next = offset + node.textContent!.length;
+                if (offset <= start && start < next) range.setStart(node, start - offset);
+                if (offset < end && end <= next) {
+                  range.setEnd(node, end - offset);
+                  break;
+                }
+                offset = next;
+              }
               const before = range.getBoundingClientRect(), bounds = owner.getBoundingClientRect();
               owner.scrollTop += before.top - bounds.top - owner.clientTop - (owner.clientHeight - before.height) / 2;
               await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
@@ -546,7 +573,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
     await expand(chip(reader, 'run'));
     const run = chip(reader, 'run');
     await expect(run.locator('[data-entry-id]')).toHaveCount(2);
-    await expect(run.getByText(command, { exact: true })).toBeVisible();
+    const semantic = run.locator('.tool-request .semantic-section .code-block--shell');
+    await expect(semantic.locator('code')).toBeVisible();
+    expect(await semantic.locator('code').textContent()).toBe(command);
+    await semantic.getByRole('button', { name: 'copy', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(command);
     await expect(run).toContainText('1 retained entries between request and result');
     await expand(chip(reader, 'missing'));
     for (const entry of [run, chip(reader, 'missing')]) {
@@ -561,9 +592,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1296, height: 899
       await raw.locator('summary').click();
       await raw.getByRole('button', { name: 'copy', exact: true }).click();
       const expected = rows(executor).find(entry => entry.id === rowId('run', half === 'result'))!.content;
+      expect(expected).not.toBe(command);
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
     }
     await run.getByText('Show stdout', { exact: true }).click();
+    const output = run.locator('.tool-result .semantic-section code').filter({ hasText: 'last stdout character Z' });
+    expect(await output.textContent()).toBe(stdout);
+    await expect(output.locator('*')).toHaveCount(0);
     await expect(run).toContainText('last stdout character Z');
     await expect(run.getByRole('link', { name: 'stdout Files', exact: true })).toHaveAttribute('href', /stdout.log/);
     await expand(chip(reader, 'edit')); await expect(chip(reader, 'edit')).toContainText('new supplied text');

@@ -836,7 +836,7 @@ terms across resources, with plain-language explanations and inspectable technic
 Check stopped versus cancelled, blocked versus failed, and active versus merely recorded;
 answer basic questions without opening raw payloads while keeping safe details reachable.
 
-For dedicated data displays, check [JSON legibility and copy](#reading-json-data)
+For dedicated data displays, check [JSON and shell legibility and copy](#reading-json-data)
 alongside F46's accessible operation.
 
 **F48 — Could — Presentation preferences.** Let the operator adjust reading density or
@@ -851,7 +851,19 @@ key and its value. Where safe copy is already available, the text must keep
 its literal spelling and whitespace. Files inspection preserves the received
 safe text rather than reconstructing it through parsing.
 
-Readable JSON decoration is not validation, an editor or an exact model-wire
+With the keyboard alone, expand a multiline command, open the safe originals
+and reach their copy controls with visible focus. Compare the decoded command
+with its escaped spelling in the request and distinguish structured results
+from ordinary output. Select across quotes and parameters; copying the command
+must preserve line breaks and indentation. In **Executions**, distinguish the
+script from JSON argv and inspect the retained facts.
+
+Repeat these F46 and F47 checks at desktop and narrow widths with both light
+and dark system preferences. The operator surface stays light in both cases.
+Check that syntax remains readable without color and that controls do not
+obscure the first or last line.
+
+Readable syntax decoration is not validation, an editor or an exact model-wire
 viewer. Ordinary logs and authored prose remain ordinary text.
 See the [shared presentation contract](operator-ui-contracts.md#shared-json-data-display).
 

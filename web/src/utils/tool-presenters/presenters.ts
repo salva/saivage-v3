@@ -5,7 +5,7 @@ import { ConversationSessionIdSchema } from '@saivage/schemas/conversation-sessi
 import { mcpAccessPolicySchema } from '@saivage/schemas';
 
 type Facts = Record<string, unknown>;
-type Field = string | readonly [string, string];
+type Field = string | readonly [string, string, jsonString?: (row: Facts) => boolean];
 const valueText = (value: unknown): string => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 const valueLanguage = (value: unknown): 'text' | 'json' => typeof value === 'string' ? 'text' : 'json';
 export function valueParts(value: unknown, pretty = true): InlinePart[] {
@@ -14,10 +14,12 @@ export function valueParts(value: unknown, pretty = true): InlinePart[] {
 }
 function fields(title: string, facts: Facts | null, keys: readonly Field[]): SemanticSection {
   return { title, fields: keys.flatMap((key) => {
-    const [name, label] = typeof key === 'string' ? [key, key.replaceAll('_', ' ')] : key;
+    const [name, label, jsonString] = typeof key === 'string' ? [key, key.replaceAll('_', ' ')] as const : key;
     if (!facts || !Object.hasOwn(facts, name)) return [];
     const value = facts[name];
-    const parts: InlinePart[] = (name === 'session_id' || name === 'id' && keys.includes('session_scope')) && ConversationSessionIdSchema.safeParse(value).success
+    const parts: InlinePart[] = typeof value === 'string' && jsonString?.(facts)
+      ? [{ kind: 'text', text: value, language: 'json' }]
+      : (name === 'session_id' || name === 'id' && keys.includes('session_scope')) && ConversationSessionIdSchema.safeParse(value).success
       ? [{ kind: 'session', id: value as string, label: value as string }]
       : ['card_id', 'parent_id', 'parent', 'id'].includes(name) && typeof value === 'string' && /^(project|card-[a-z]+(?:-[a-z]+){0,11})$/.test(value)
       ? cardPart(value, value) : ['path', 'target', 'current_url', 'accepted_version_url', 'version_url', 'record_url', 'saved_as'].includes(name) && typeof value === 'string'
@@ -243,6 +245,11 @@ function inspection(ctx: ResultPresenterContext): ResultPresenterResult {
     status: conflict ? 'error' : undefined,
   };
 }
+function messageHasJsonContent(row: Facts): boolean {
+  const policy = asRecord(row.context_policy);
+  return row.kind === 'tool_call' || row.kind === 'tool_result' || row.kind === 'content_policy_refusal'
+    || (row.kind === 'activity' && policy?.kind === 'structural' && policy.behavior === 'activation_boundary');
+}
 function agentSession(ctx: ResultPresenterContext): ResultPresenterResult {
   const r = ctx.dataRecord;
   const section = r?.section;
@@ -264,7 +271,7 @@ function agentSession(ctx: ResultPresenterContext): ResultPresenterResult {
         ? { ...fields(`Partial JSON item ${index + 1} (not a complete observation)`, row, ['utf8_bytes', 'offset_bytes', 'next_offset_bytes', 'total_bytes']), content: row.content_hex }
         : content(`${title} ${index + 1}`, item)[0]!;
     }) }]
-    : page(title, selected, section === 'context' ? ['kind', 'source_version', 'covered_through_message_id', 'summary_text', 'protected_prompts', 'required_model_facts', 'continuation'] : ['id', 'role', 'kind', 'timestamp', 'content', 'tool', 'tool_call_id', 'context_policy', 'round_id', 'message_index', 'block_index', 'links']);
+    : page(title, selected, section === 'context' ? ['kind', 'source_version', 'covered_through_message_id', 'summary_text', 'protected_prompts', 'required_model_facts', 'continuation'] : ['id', 'role', 'kind', 'timestamp', ['content', 'content', messageHasJsonContent], 'tool', 'tool_call_id', 'context_policy', 'round_id', 'message_index', 'block_index', 'links']);
   const diagnosticCoverage = section === 'diagnostics' ? [fields('Diagnostic selection scope (separate from page coverage)', r, ['scope', 'total_diagnostic_entries', 'selected_diagnostic_entries', 'omitted_earlier_diagnostic_entries', 'first_message_id', 'last_message_id', 'first_timestamp', 'last_timestamp', 'historical_segments_included', 'inherited_notices_included'])] : [];
   const origin = section === 'message' ? [fields(r?.entry_origin === 'carried_synthesized_notice' ? 'Carried synthesized notice — not original event metadata' : 'Exact entry origin', r, ['entry_origin', 'original_event_metadata'])] : [];
   const omissions = section === 'diagnostics' && typeof r?.omitted_earlier_diagnostic_entries === 'number' && r.omitted_earlier_diagnostic_entries > 0 ? `${r.omitted_earlier_diagnostic_entries} earlier diagnostics omitted` : '';
@@ -278,7 +285,7 @@ function observation(ctx: ResultPresenterContext): ResultPresenterResult {
   const key = ({ list_processes_tool: 'processes', list_agent_sessions: 'sessions', read_runtime_events: 'events', read_runtime_errors: 'errors', read_control_actions: 'actions' } as Facts)[ctx.name];
   const keys: readonly Field[] = ctx.name === 'list_processes_tool' ? ['id', 'status', 'evidence', 'command', 'cwd', 'exit_code', 'timed_out', 'started_at', 'ended_at', 'owner_kind', 'owner_id', 'card_id', 'session_id', 'logs']
     : ctx.name === 'list_agent_sessions' ? ['id', 'agent_name', 'session_scope', 'card_id', 'started_at', 'status', 'activity', 'compaction']
-      : ctx.name === 'read_control_actions' ? ['id', 'actor', 'surface', 'action', 'target_kind', 'target_id', 'params_summary', 'safety_class', 'outcome', 'outcome_summary', 'error', 'created_at']
+      : ctx.name === 'read_control_actions' ? ['id', 'actor', 'surface', 'action', 'target_kind', 'target_id', ['params_summary', 'params summary', () => true], 'safety_class', 'outcome', 'outcome_summary', 'error', 'created_at']
           : ['id', 'timestamp', 'kind', 'goal_id', 'card_id', 'phase', 'error_message', 'actionable_error', 'server', 'tool', 'success', 'duration_ms', 'error', 'actor', 'surface', 'result'];
   const items = asRecord(r?.[String(key)])?.items;
   const first = Array.isArray(items) ? asRecord(items[0]) : null;
@@ -408,7 +415,14 @@ export const TOOL_PRESENTERS: Readonly<Record<string, ToolPresenter>> = {
       }) : []),
     ], facts('Advisory observation · inspect originals', count(ctx.dataRecord?.hits, 'references'))),
   },
-  run_command: { action: 'Run command', call: (a) => { const rendered = request('command', ['cwd', 'wait', 'timeout_ms'], (v) => textPart(v.command, 48), ['command'])(a); if (a.cwd === undefined) rendered.sections[0].fields!.push({ label: 'cwd', parts: textPart('Project workspace default') }); return rendered; }, result: processResult },
+  run_command: { action: 'Run command', call: (a) => {
+    const rendered = request('command', ['cwd', 'wait', 'timeout_ms'], (v) => textPart(v.command, 48))(a);
+    if (a.cwd === undefined) rendered.sections[0].fields!.push({ label: 'cwd', parts: textPart('Project workspace default') });
+    if (a.command !== undefined) rendered.sections.push({
+      title: 'command', content: valueText(a.command), language: typeof a.command === 'string' ? 'shell' : 'json',
+    });
+    return rendered;
+  }, result: processResult },
   wait_process: { action: 'Wait for process', call: request('wait', ['process_id', 'timeout_ms'], (a) => textPart(a.process_id)), result: processResult },
   kill_process: { action: 'Signal process', call: request('signal', ['process_id'], (a) => textPart(a.process_id)), result: processResult },
   read: { action: 'Read', call: request('read', ['path', 'read_mode', 'metadata_only', 'position', 'response_bytes'], pathTarget), result: readResult },
