@@ -37,7 +37,10 @@ describe('stopped card status projection', () => {
     expect(statusForCard('stopped')).toEqual({ label: 'stopped', tone: 'success', indicator: 'stopped-dot', description: undefined });
     expect(statusForCard('cancelled')).toEqual({ label: 'cancelled', tone: 'neutral', description: undefined });
     expect(stopped).toBe('#6f42c1');
-    expect(running).toBe('#16a34a');
+    expect(running).toBe('#009d00');
+    expect(resolveColor('--card-status-done', variables)).toBe('#0054db');
+    expect(resolveColor('--card-status-blocked', variables)).toBe('#ae7d00');
+    expect(resolveColor('--card-status-changed', variables)).toBe('#d11abc');
     expect(stopped).not.toBe(running);
     expect(contrastAgainstWhite(stopped)).toBeGreaterThanOrEqual(3);
     const obsoleteStoppedRing = `${'--card-status-stopped'}-${'ring'}`;

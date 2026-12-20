@@ -803,9 +803,14 @@ nothing. Runtime refresh-failure retention is unchanged.
 - Selection stays beside the disclosure slot. If Retry would crowd the title,
   only Retry moves to a second line, aligned to the right above any diagnostic.
   This changes neither the button order nor the focus behavior described above.
-- Tree rows are color-only (owner decision 2026-09-25); lifecycle text remains
-  available on selected-card surfaces, not repeated on every tree row. The
-  cockpit provides no card title/state search or filter. Operator card/work
+- Tree rows show lifecycle status by color only (owner decision 2026-09-25).
+  The circular dot is 8 CSS pixels across. Its colors mean the same thing on
+  selected and unselected rows: outlined white for `backlog`, vivid green for
+  `running`, deep blue for `done`, gray for `cancelled`, red for `failed`,
+  golden amber for `blocked`, magenta for `changed`, and purple for `stopped`.
+  The selected card's flow-header badge and Overview situation and lists
+  convey status in words.
+- The cockpit provides no card title/state search or filter. Operator card/work
   discovery by known identity, title, or state is exclusively Analyst-mediated;
   manual tree browsing and exact card navigation remain available.
 - At scale, load the root and necessary represented ancestor slices, then

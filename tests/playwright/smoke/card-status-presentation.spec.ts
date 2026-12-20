@@ -10,12 +10,11 @@ const stoppedId = 'card-a-a';
 const runningId = 'card-a-b';
 const doneId = 'card-a-c';
 const cancelledId = 'card-a-d';
-const childTitles = ['Stopped child', 'Running child', 'Done child', 'Cancelled child'];
-
-type FixtureStatus = 'running' | 'stopped' | 'done' | 'cancelled';
+type FixtureStatus = 'running' | 'stopped' | 'done' | 'cancelled' | 'changed' | 'failed' | 'blocked' | 'backlog';
 
 function card(id: string, title: string, status: FixtureStatus, children: string[] = []) {
-  const completed = status === 'done' ? now : null;
+  const completed = status === 'done' || status === 'failed' ? now : null;
+  const error = status === 'blocked' || status === 'failed' ? `${status} fixture` : null;
   return {
     id,
     type: id === 'project' ? 'project' : id === goalId ? 'goal' : 'code',
@@ -24,11 +23,14 @@ function card(id: string, title: string, status: FixtureStatus, children: string
     title,
     lifecycle: {
       status,
-      result: status === 'done' ? { kind: 'workflow-result', terminal: 'DONE', executor: { kind: 'agent', agent: 'executor' }, node_id: 'execute', outcome: 'done', summary: 'Done fixture', records: [] } : null,
-      error: null,
+      result: status === 'done' || status === 'failed' || status === 'blocked' ? {
+        kind: 'workflow-result', terminal: status.toUpperCase(), executor: { kind: 'agent', agent: 'executor' },
+        node_id: 'execute', outcome: status, summary: `${status} fixture`, records: [],
+      } : null,
+      error,
       completed_at: completed,
     },
-    operator_summary: { blocked: false, hasError: false, error: null, completedAt: completed, stale: false },
+    operator_summary: { blocked: status === 'blocked', hasError: error !== null, error, completedAt: completed, stale: false },
     created_by: 'analyst', created_at: now, updated_at: now,
     git: null, status_text: null, status_text_updated_at: null,
     allowedActions: [], version_seq: 1,
@@ -36,11 +38,17 @@ function card(id: string, title: string, status: FixtureStatus, children: string
 }
 
 const children = [
-  card(stoppedId, childTitles[0]!, 'stopped'),
-  card(runningId, childTitles[1]!, 'running'),
-  card(doneId, childTitles[2]!, 'done'),
-  card(cancelledId, childTitles[3]!, 'cancelled'),
+  card(runningId, 'Running child', 'running'),
+  card(doneId, 'Done child', 'done'),
+  card(stoppedId, 'Stopped child', 'stopped'),
+  card('card-a-e', 'Changed child', 'changed'),
+  card('card-a-f', 'Failed child', 'failed'),
+  card('card-a-g', 'Blocked child', 'blocked'),
+  card('card-a-h', 'Second changed child', 'changed'),
+  card(cancelledId, 'Cancelled child', 'cancelled'),
+  card('card-a-i', 'Backlog child', 'backlog'),
 ];
+const childTitles = children.map((child) => child.title);
 const goal = card(goalId, 'Representative status goal', 'running', children.map((child) => child.id));
 const project = card('project', 'Status fixture project', 'running', [goalId]);
 const hierarchy=(value:ReturnType<typeof card>)=>({id:value.id,type:value.type,title:value.title,status:value.lifecycle.status,permitted_child_types:value.type==='project'||value.type==='goal'?['code'] as const:[]});
@@ -125,8 +133,7 @@ async function expectPaintFits(marker: Locator, container: Locator): Promise<voi
   expect(geometry.containerOverflow).toBe('visible');
 }
 
-test('stopped card presentation is purple and unringed across tree, detail, and Dashboard', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
+async function discoverChildren(page: Page) {
   const requests = await install(page);
   await page.goto('/cards');
   const goalResponse = page.waitForResponse((response) => {
@@ -137,18 +144,85 @@ test('stopped card presentation is purple and unringed across tree, detail, and 
   await goalResponse;
 
   expect(requests.filter((entry) => entry === `GET /api/cards/${goalId}/children`)).toHaveLength(1);
-  const representativeRows = page.locator('.tree-node').filter({ has: page.locator('.node-title').filter({ hasText: /^(Stopped|Running|Done|Cancelled) child$/ }) });
-  await expect(representativeRows).toHaveCount(4);
+  const representativeRows = page.locator('.tree-node').filter({ has: page.locator('.node-title').filter({ hasText: / child$/ }) });
+  await expect(representativeRows).toHaveCount(9);
   await expect(representativeRows.locator('.node-title')).toHaveText(childTitles);
+  return { requests, representativeRows };
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`adjacent tree status dots retain their semantic fills under ${scheme} preference`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.emulateMedia({ colorScheme: scheme });
+    const { representativeRows } = await discoverChildren(page);
+    expect(await page.evaluate((preference) => ({
+      matches: matchMedia(`(prefers-color-scheme: ${preference})`).matches,
+      dpr: devicePixelRatio,
+      scale: visualViewport!.scale,
+    }), scheme)).toEqual({ matches: true, dpr: 1, scale: 1 });
+
+    const tree = page.locator('.tree-container');
+    const expected = await Promise.all(children.map(async ({ lifecycle: { status } }) => ({
+      status, fill: await resolvedBackground(page, `var(--card-status-${status})`),
+      hidden: 'true', width: 8, height: 8, radius: '999px', shadow: 'none',
+    })));
+    async function capture(name: string) {
+      await page.mouse.move(0, 0);
+      await expect(tree).toBeInViewport({ ratio: 1 });
+      await tree.evaluate(async (element) => {
+        await document.fonts.ready;
+        await Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished));
+      });
+      const dots = await representativeRows.locator('.node-select .state-ball').evaluateAll((balls) => balls.map((ball) => {
+        const style = getComputedStyle(ball);
+        const { width, height } = ball.getBoundingClientRect();
+        return {
+          status: [...ball.classList].find((name) => name.startsWith('card-status-'))?.slice('card-status-'.length),
+          fill: style.backgroundColor, hidden: ball.getAttribute('aria-hidden'), width, height,
+          radius: style.borderRadius, shadow: style.boxShadow,
+        };
+      }));
+      expect(dots).toEqual(expected);
+      await tree.screenshot({ path: testInfo.outputPath(`${scheme}-${name}.png`), scale: 'css' });
+    }
+
+    await expect(representativeRows.locator('.node-select[aria-current]')).toHaveCount(0);
+    await expect(representativeRows.and(page.locator('.selected'))).toHaveCount(0);
+    await capture('unselected');
+    await treeRow(page, goal.title).locator('.node-select').press('Tab');
+    const running = treeRow(page, 'Running child').locator('.node-select');
+    await expect(running).toBeFocused();
+    await expect(running).toHaveCSS('box-shadow', /inset/);
+    await capture('focus');
+
+    for (const { id, title, lifecycle: { status } } of children) {
+      if (status === 'cancelled' || status === 'backlog') continue;
+      const row = treeRow(page, title);
+      const select = row.locator('.node-select');
+      await select.click();
+      await expect(page).toHaveURL(`/cards/${id}`);
+      await expect(row).toHaveClass(/\bselected\b/);
+      await expect(select).toHaveAttribute('aria-current', 'true');
+      await expect(tree.locator('.tree-node.selected')).toHaveCount(1);
+      await expect(tree.locator('.node-select[aria-current]')).toHaveCount(1);
+      await expect(page.locator('.card-flow-header .status-badge')).toHaveText(status);
+      await capture(id);
+    }
+  });
+}
+
+test('stopped card presentation is purple and unringed across tree, detail, and Dashboard', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const { requests } = await discoverChildren(page);
 
   const expectedStopped = await resolvedBackground(page, 'var(--card-status-stopped)');
   const expectedRunning = await resolvedBackground(page, 'var(--card-status-running)');
   const expectedGray = await resolvedBackground(page, 'var(--card-status-cancelled)');
-  const stoppedBall = treeRow(page, childTitles[0]!).locator('.state-ball');
-  const runningBall = treeRow(page, childTitles[1]!).locator('.state-ball');
-  const cancelledBall = treeRow(page, childTitles[3]!).locator('.state-ball');
+  const stoppedRow = treeRow(page, 'Stopped child');
+  const stoppedBall = stoppedRow.locator('.state-ball');
+  const runningBall = treeRow(page, 'Running child').locator('.state-ball');
+  const cancelledBall = treeRow(page, 'Cancelled child').locator('.state-ball');
   expect(expectedStopped).toBe('rgb(111, 66, 193)');
-  expect(expectedRunning).toBe('rgb(22, 163, 74)');
   expect(expectedStopped).not.toBe(expectedRunning);
   await expect(stoppedBall).toHaveCSS('background-color', expectedStopped);
   await expect(runningBall).toHaveCSS('background-color', expectedRunning);
@@ -163,10 +237,10 @@ test('stopped card presentation is purple and unringed across tree, detail, and 
     });
     expect(geometry).toEqual({ width: 8, height: 8, radius: '999px' });
   }
-  await expectPaintFits(stoppedBall, treeRow(page, childTitles[0]!));
+  await expectPaintFits(stoppedBall, stoppedRow);
   expect(await page.locator('.tree-container').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 
-  await treeRow(page, childTitles[0]!).click();
+  await stoppedRow.locator('.node-select').click();
   await expect(page).toHaveURL(`/cards/${stoppedId}`);
   const detailBadge = page.locator('.card-flow-header .status-badge');
   const detailDot = detailBadge.locator('.status-badge__dot');
@@ -179,12 +253,12 @@ test('stopped card presentation is purple and unringed across tree, detail, and 
   await expectPaintFits(detailDot, detailBadge);
 
   await page.goBack();
-  await treeRow(page, 'Representative status goal').click();
+  await treeRow(page, goal.title).locator('.node-select').click();
   await expect(page).toHaveURL(`/cards/${goalId}`);
   const overviewList = page.getByTestId('overview-children');
   await expect(overviewList.locator('a')).toHaveText(childTitles);
-  await expect(overviewList.locator('.overview-card-status')).toHaveText(['stopped', 'running', 'done', 'cancelled']);
-  const stoppedChildStatus = overviewList.locator('li').filter({ has: page.getByRole('link', { name: childTitles[0]!, exact: true }) }).locator('.overview-card-status');
+  await expect(overviewList.locator('.overview-card-status')).toHaveText(children.map((child) => child.lifecycle.status));
+  const stoppedChildStatus = overviewList.locator('li').filter({ has: page.getByRole('link', { name: 'Stopped child', exact: true }) }).locator('.overview-card-status');
   await expect(stoppedChildStatus).toHaveText('stopped');
   expect(requests.filter((entry) => entry === `GET /api/cards/${goalId}/children`)).toHaveLength(1);
 });

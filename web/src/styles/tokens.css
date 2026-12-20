@@ -32,12 +32,12 @@
   --c-json-string:  #14643f;
 
   /* High-saturation card status markers for readability on white surfaces. */
-  --c-card-status-green:  #16a34a;
+  --c-card-status-green:  #009d00;
   --c-card-status-gray:   #9ca3af;
-  --c-card-status-orange: #f97316;
+  --c-card-status-orange: #ae7d00;
   --c-card-status-red:    #ef4444;
-  --c-card-status-blue:   #2563eb;
-  --c-card-status-pink:   #ec4899;
+  --c-card-status-blue:   #0054db;
+  --c-card-status-pink:   #d11abc;
   --c-card-status-yellow: #eab308;
 
   /* Typography */
