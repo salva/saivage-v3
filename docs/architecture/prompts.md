@@ -1050,13 +1050,12 @@ not child management. It cautions against replay or assuming phase success.
 On either route the prepared project and goal `recover` tasks ask the Planner
 to reassess priorities. For retained work, what can the responsible immediate
 child advance under its accepted brief at its configured entry, including
-diagnosis? If a prerequisite is missing, the Planner identifies the next
-authorized step for that assignment and who can obtain or supply the input.
-Under the shared Planner method, decisions outside the Planner's authority go
-to the responsible owner; unknown ownership or an unavailable answer remains
-unresolved. Useful independent work can proceed without waiting for the input or
-discharging the assignment. This is a planning decision, not an automatic
-dispatch. STOPPED alone establishes neither a blocker nor safety to activate.
+diagnosis? The Planner identifies who can obtain or supply a missing prerequisite
+and pursues the next authorized step for that assignment. Decisions outside its
+authority go to the responsible owner. Unknown ownership or an unavailable answer
+leaves the gap open. The [sequencing guidance](#sequence-unfinished-work)
+explains when independent work can proceed. Recovery does not dispatch it automatically.
+STOPPED alone establishes neither a blocker nor safety to activate.
 A STOPPED child does not need `reopen_card`; a fresh activation is not a replay
 and still requires explicit `activate_card` under the existing role, node and
 admission rules. The message grants no child authority to a leaf, and a status
@@ -1069,17 +1068,29 @@ role, not the recovery transition. It applies at all six project and goal Planne
 nodes, even when the Planner's own step fails or proves inconclusive without a
 child handback. Safety- or provider-refused work follows separate guidance.
 Each still-active Planner assesses its own obligations: a child return is
-evidence, not a verdict on its ancestors.
+evidence, not a verdict on its ancestors. The Planner separates known effects
+and material unknowns from unmet acceptance. If the requirement is met, the
+next obligation or node handoff can follow.
 
-The question is what the step needed to accomplish or the check needed to
-establish. The Planner separates known effects and material unknowns from unmet
-acceptance. If the requirement is met, the next obligation or node handoff can
-follow. Otherwise the Planner pursues the unmet requirement, not necessarily
-the failed method. It can investigate a material fact, arrange a prerequisite,
-delegate, adapt or resequence. A different in-scope tactic alone requires
-neither approval nor a new assignment. Other work can go first without taking a token
-step on the original item. That does not resolve an unknown or discharge the
-original obligation.
+Owner priorities, binding order, accepted scope, active commitments,
+prerequisites, safety and node authority constrain both decisions:
+
+1. **What can still advance?** Where order is open, finishing started work
+   comes before unrelated starts, even promising ones. Actual progress on the
+   assignment matters, not card existence, position or status. A failed tactic
+   or BLOCKED label alone does not justify switching. Clearing obstacles,
+   arranging prerequisites even through separate work, trying a reasonable
+   alternative or finishing required verification advances the commitment.
+   A different in-scope tactic alone needs neither approval nor a new assignment.
+   If no useful safe authorized path remains now, dependent work waits and
+   other eligible work can proceed, started before new. No token attempt,
+   futile retries or exhaustive search are required. The Planner reconsiders
+   stalled work at ordinary decisions without preempting an active owner.
+2. **Which new work comes first?** Only among eligible new starts with order
+   open does the role favor resolving material structural uncertainty, unlocking
+   dependent work or avoiding likely downstream rework over closing many easy
+   items. A small decisive check can outweigh a hard isolated task. This is
+   not a reason to invent work or delay a handoff once requirements are met.
 
 If no useful authorized path remains for that item, `status.md` and the node's
 result handoff describe the exact gap, evidence and impact, what input, decision,
@@ -1090,11 +1101,8 @@ node result. `blocked` requires a necessary external gap and no admissible
 progress at this node; `failed` denotes conclusive failure under the generated
 contract.
 
-Continuing independent work while an obligation is still blocked is distinct from
-deciding what goes next once it becomes actionable. At an ordinary sequencing
-decision, the bundled `classic-typed` shared Planner prompt favors returning
-actionable unfinished work to its existing responsible direct child over starting
-new work of comparable priority. Still-applicable findings and artifacts carry
+Unfinished work stays with the responsible direct child. Still-applicable
+findings and artifacts carry
 forward as evidence, not inherited acceptance. Material priority changes are
 explained in ordinary planning, not by justifying each move. This
 preference neither sets a runtime order nor dispatches work; existing node and
@@ -1450,6 +1458,14 @@ Parent direction is an activation-wide advisory delta. Ordinary promptless
 edges still carry predecessor, outcome, quoted summary and accepted record
 links. `approval-to-manager` frames accepted evidence; it does not prescribe
 the next decision.
+
+For project and goal, the Lean roles apply the
+[same sequencing principles](#sequence-unfinished-work) at different decisions. Planner proposes
+an order in the initial or revised `plan.md` but cannot dispatch. Manager
+chooses the next action within the applicable approved design. CHANGED, BLOCKED
+and STOPPED enter `manage` without a new planning turn. Each role therefore
+carries its own guidance: optional feeds can be absent, and a quoted handoff
+establishes neither current progress nor applicable approval.
 
 Each operation gets the full current accepted brief once. Conditional record
 feeds target the current node, not every participant. All nodes select their

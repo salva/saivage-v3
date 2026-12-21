@@ -501,7 +501,10 @@ four planning agents. The existing five routes serve seven identities.
 `manager` is both the designated planning recipient and the agent with creation
 and activation grants at `manage`, so it qualifies for Oversight targeting.
 The Planner control binder and `PlannerChildControlPort` use the active parent,
-not the spelling `planner`. No new scheduler or approval store is involved.
+not the spelling `planner`. For project and goal, Planner proposes the order in
+`plan.md`; Manager selects outstanding work within the applicable approved
+design, including on direct reentry to `manage`. This [role guidance](prompts.md#lean-context-selection)
+does not replace Supervisor admission or add a scheduler or approval store.
 
 The [Lean graph](../spec/system-specification.md#lean-design-and-delivery)
 separates histories by agent and card, not visit. Its four project/goal
@@ -1969,10 +1972,14 @@ type, eligible entry and nonblank direction. It starts at the configured entry w
 allowance, not at the failed node's former position. Ordinary record and
 result requirements still apply.
 
-Default `classic-typed` [Planner guidance](prompts.md#convergence-within-existing-role-decisions)
-explains what makes another attempt useful and how active ancestors continue
-independent obligations. Neither applies to safety- or provider-refused work;
-the guidance adds no lifecycle gate or authority over another owner's work.
+In default `classic-typed`, each active project or goal Planner reassesses its
+own obligations after ordinary failure. Where order is open, started work comes
+first, including efforts to clear its blockers. If no useful safe authorized
+path remains for an item now, independent work can proceed, started before new.
+The [choice among new starts](prompts.md#sequence-unfinished-work) favors
+resolving structural uncertainty, unlocking dependencies or avoiding rework.
+This advice adds no lifecycle gate or authority over another owner's work.
+Safety and provider refusals follow separate guidance.
 
 The Supervisor owns `activate_card` admission. Before target I/O or a join,
 `activateChild` checks parent owner authority, immediate-child scope from the

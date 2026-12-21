@@ -6002,6 +6002,19 @@ and verification, and evaluates findings on revision. Design Reviewer examines
 fit, simplicity, feasibility and omissions against the exact brief and plan.
 Approval of an investigation covers only that investigation.
 
+For both project and goal, Planner proposes the order of work in each initial
+or revised `plan.md`. Manager chooses what to advance as circumstances change
+within the applicable approved design, including on direct reentry to `manage`
+without a new Planner turn. Both respect owner priorities, binding order, scope,
+active commitments, prerequisites, safety and node authority. Where order is
+open, finishing started assignments comes before unrelated starts. Clearing a
+blocker or arranging a prerequisite counts as progress. If no useful safe
+authorized route remains now, the gap, next action and owner stay visible and
+dependent steps wait. Other eligible work can proceed, started before new.
+Only among eligible new starts with order open does resolving structural
+uncertainty, unlocking dependencies or avoiding likely rework take precedence
+over closing many easy items.
+
 Only Manager among the four controls children and amends eligible inactive
 child briefs. Manager checks the latest applicable decisions before advancing.
 A missing or incomplete plan, unresolved redesign request, material change or
@@ -6435,9 +6448,12 @@ success. Each profile retains its own review obligations, not self-approval.
 
 In default `classic-typed`, after an ordinary failed or inconclusive step
 each active ancestor reassesses its own obligations. Planner pursues the unmet
-requirement, not necessarily the failed method: investigate, arrange inputs,
-delegate, adapt or resequence. Independent work can go first without an
-intervening action or discharge of the gap. This does not govern safety or
+requirement, not necessarily the failed method. A failed tactic or BLOCKED
+label alone does not justify switching. Clearing obstacles, arranging inputs
+even through separate work, adapting the approach and finishing required
+checks all advance the assignment. If no useful safe authorized route remains
+for it now, dependent work waits and other eligible work can proceed, started
+before new. This does not govern safety or
 [provider refusals](#provider-refusal-and-replacement).
 
 At project `assess-completion`, actionable work returns to `plan` via
@@ -6568,9 +6584,11 @@ In `classic-typed`, project and goal Planners in `recover` assess the current ac
 
 On both paths the bundled `classic-typed` shared recovery transition calls for using current facts and delivered context, accounting for possible effects without replaying interrupted calls or assuming phase success. STOPPED alone proves neither safety to activate nor blockage.
 
-The prepared project and goal `recover` tasks own the priority decision on both paths. For work that remains a priority, the Planner considers what the responsible immediate child can advance under its accepted brief at its configured entry, including diagnosis. If a prerequisite is missing, the Planner identifies the next authorized step to obtain or supply it and who can take that step for this assignment. Under the shared Planner guidance, a decision outside the Planner's authority goes to the responsible owner; unknown ownership or an unavailable answer leaves the prerequisite unresolved. Authorized independent work can continue without discharging the assignment.
+On both paths the project and goal `recover` tasks call for reassessing priorities. For retained work, the Planner considers what the responsible immediate child can advance under its accepted brief at its configured entry, including diagnosis. The Planner pursues the next authorized step to obtain or supply a missing prerequisite for that assignment, identifying who can take it. Decisions beyond its authority go to the responsible owner; unknown ownership or an unavailable answer leaves the prerequisite unresolved.
 
-The bundled `classic-typed` shared Planner role covers ordinary follow-through even without an interruption. It favors resuming actionable unfinished work through its existing responsible child over starting new work of comparable priority. The Planner makes material priority changes clear in ordinary planning, without justifying every move. This preference imposes no runtime order or dispatch rule and makes no guarantee about installed prompts. Existing node and tool admission still apply.
+The bundled `classic-typed` shared Planner role guides selection with or without interruption. Owner priorities, binding order, accepted scope, active commitments, prerequisites, safety and node authority come first. Where order is open, the Planner finishes actionable started work through its responsible child before unrelated starts, however promising. Actual progress on the assignment matters, not card existence, position or status. The Planner reconsiders stalled work at ordinary decisions without preempting an active owner and explains material priority changes in ordinary planning.
+
+Only among eligible new starts with order open does the `classic-typed` Planner favor resolving material structural uncertainty, unlocking dependent work or avoiding likely downstream rework over closing many easy items. A small decisive check can outweigh a difficult isolated task. This guidance neither sets runtime order nor guarantees what prompts are installed. Existing node and tool admission still apply.
 
 In `classic` and `classic-git`, a `test` child uses `execute`. Unfinished independent assessment stays separate from authorized repair. Neither the typed test handback for another owner's correction or reassignment nor the `diagnose` → `verify` route applies. In typed test workflows, the configured re-entry, retry limits, owner handbacks and verification gates still govern.
 
