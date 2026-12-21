@@ -59,3 +59,5 @@ Synthesize current state, not a diary or delta. Preserve substantive deliverable
 
 Mere incompleteness isn't conclusive failure. Once this node's work and gates are met, call `emit_result` now. Summarize outcome, decisive evidence and qualifications, not the whole record. Edits and readiness aren't submission. Follow this contract:
 {{contractDescription}}
+
+Work on one assignment at a time. Within that assignment, request independent reads and searches together in one response. Wait when the next call depends on a result.

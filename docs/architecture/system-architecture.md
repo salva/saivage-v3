@@ -1586,6 +1586,11 @@ reusable provider ID. Only the current serial slot's frozen invocation context
 can acquire a process, external or child wait. Each `activate_card` gets its
 own lease; release and result publication precede the next authority check.
 
+The `classic-typed` and `lean` role guidance on grouping independent reads
+and searches within one assignment is not a scheduler. A single response
+can request more calls than the driver can run concurrently. Even in a mixed
+turn, `activate_card` runs alone as a barrier.
+
 `workspace-provider.ts` opts bound filesystem `read`, `grep` and `glob`
 into `concurrentRead`, not logical records or ambiguous inputs. The driver
 starts at most two consecutive eligible observations and joins both before

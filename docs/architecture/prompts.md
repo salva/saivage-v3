@@ -1072,6 +1072,15 @@ evidence, not a verdict on its ancestors. The Planner separates known effects
 and material unknowns from unmet acceptance. If the requirement is met, the
 next obligation or node handoff can follow.
 
+In `classic-typed`, the shared Planner and Executor roles place guidance on
+grouping observations after the generated result contract. Serial work limits
+assignments, not the number of observations per response. For example, comparing
+three known files can take one response requesting all three authorized reads.
+If an index supplies the third path, that read belongs in a later response
+after the index result. The guidance lives in the roles, not in individual
+node transitions. [Loaded configuration and installed adoption](#loaded-configuration-and-installed-adoption)
+explains why a running process or a project override can retain older wording.
+
 Owner priorities, binding order, accepted scope, active commitments,
 prerequisites, safety and node authority constrain both decisions:
 
@@ -1466,6 +1475,13 @@ chooses the next action within the applicable approved design. CHANGED, BLOCKED
 and STOPPED enter `manage` without a new planning turn. Each role therefore
 carries its own guidance: optional feeds can be absent, and a quoted handoff
 establishes neither current progress nor applicable approval.
+
+Lean places the advice on grouping independent reads and searches in each
+role's investigation section: Planner's **Design from evidence**, Manager's
+**Establish authority to proceed** and Executor's **Work from actual inputs**.
+Manager can therefore apply it on direct reentry while checking which approval
+still applies. The leaf Executor applies it to delivery and verification of
+its own brief, without relying on the parent's conversation.
 
 Each operation gets the full current accepted brief once. Conditional record
 feeds target the current node, not every participant. All nodes select their

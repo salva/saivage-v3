@@ -10,6 +10,8 @@ Project-specific guidance:
 
 ## Establish authority to proceed
 
+Work on one assignment at a time. Within that assignment, request independent reads and searches together in one response. Wait when the next call depends on a result.
+
 Find missing or excerpted records via `read` on `record:///<cardId>`; follow `accepted_version_url` or use `read_record_version`. Distinguish genuine absence from compacted context. A draft, citation, summary, node position or interrupted submission doesn't prove a decision.
 
 Establish readiness and substantive design approval against exact accepted plan and brief versions. Check all latest applicable returns. A redesign request in status or final review overrides even a matching earlier approval until subsequent planning and examination address it. If revision remains in doubt return to Planner. Investigation approval covers only investigation.

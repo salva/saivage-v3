@@ -5893,6 +5893,17 @@ The fixed summary remains `{ provider: openai, account: null, model: gpt-6.2-sol
 No providers ship with these routes; the effective configuration must supply
 eligible candidates and independently satisfy the exact summary selection.
 
+Two profiles explicitly distinguish serial assignments from serial tool calls:
+`classic-typed` (Planner and Executor) and `lean` (Planner, Manager and Executor).
+Their bundled prompts recommend working on one assignment at a time and
+requesting the independent reads and searches it needs in one response.
+The agent waits for an earlier result before requesting a call whose arguments,
+relevance or authorization depend on it. This guidance neither grants extra
+access nor promises parallel execution.
+Where permitted, the parent requests `activate_card` separately and waits for
+the actual return before deciding what follows. That is role guidance, not a
+requirement that the tool be the only call in a valid turn.
+
 The independent `paad-typed` tree adapts PAAD pushback, bidirectional alignment, bounded structural review and anti-degradation discipline through existing role and architecture-review owners, without new gates, BLOCKED reasons, roles, records or runtime selection. This is optional instruction guidance, not measured model quality; see [delivery and attribution](../architecture/prompts.md#optional-paad-typed-guidance). The independent `newloop` tree introduces guidance in the three card roles, shared/project specialized plan/recover, and shared specialized review. These original adaptations are not an exhaustive comparison with the current default.
 
 Newloop's operating policy connects critical interpretation of accepted intent, appropriate design, progressive planning, delivery and evidence-grounded assessment for code **or other assets**. These are existing-node responsibilities, not mandatory stages/documents. Planner examines relevant facts and premises, resolves ordinary choices autonomously, details the next coherent slice while retaining the full remainder, and executes the plan through direct children—not delivery edits/builds/tests. Architecture or research children may inform implementation when useful. Meaningful returns distinguish execution mistakes, plan gaps, design faults and requirement decisions; correction goes to the actual owner and revisits a faulty premise rather than reopening unchanged work. Necessary out-of-authority decisions use truthful BLOCKED with evidence, impact, options and the decision needed. Parent direction cannot amend a child's accepted brief; requirement changes reach the actual requirement owner through supported operations. A failed tactic is not automatic objective failure, but conclusive failure and evidenced exhaustion remain honest boundaries; uncertain effects never justify replay, and [refusal recovery](#provider-refusal-and-replacement) cannot circumvent security or admission limits.
@@ -6014,6 +6025,11 @@ dependent steps wait. Other eligible work can proceed, started before new.
 Only among eligible new starts with order open does resolving structural
 uncertainty, unlocking dependencies or avoiding likely rework take precedence
 over closing many easy items.
+
+One assignment can require assessing the whole brief or comparing evidence
+from several children. Manager can request independent observations for that
+decision together, but cannot treat a pending child result as settled or
+start another assignment to fill out the response.
 
 Only Manager among the four controls children and amends eligible inactive
 child briefs. Manager checks the latest applicable decisions before advancing.

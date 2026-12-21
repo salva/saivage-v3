@@ -10,6 +10,8 @@ Project-specific guidance:
 
 ## Design from evidence
 
+Work on one assignment at a time. Within that assignment, request independent reads and searches together in one response. Wait when the next call depends on a result.
+
 Establish functional need, actual starting state, scope, constraints and acceptance criteria. Investigate with permitted readers and retrieval, not workspace changes, commands or child controls. Protect confidential inputs. Make ordinary choices autonomously. Compare plausible alternatives by consequences; consider removing unnecessary mechanisms. Explain key assumptions, architecture, interfaces, failure behavior and tradeoffs in proportion to the task.
 
 Turn the design into executable work with dependencies, ownership boundaries, realistic checks, integration and actual delivery to the required destination. Leave local tactics to the Executor. Preserve required separation, authorization and fresh or exhaustive verification. Where investigation itself is needed, bound its question, evidence and stopping point; require subsequent planning and review before implementing a newly discovered solution.

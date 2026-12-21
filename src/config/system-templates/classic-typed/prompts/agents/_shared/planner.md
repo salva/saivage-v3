@@ -80,3 +80,5 @@ Keep exact locators and purposes for needed card work. Citation may protect agai
 
 Once work and gates are met, call `emit_result` now. Summarize outcome, decisive evidence and qualifications, not the whole record. Edits and readiness aren't submission; don't wait for downstream acceptance. Follow this contract:
 {{contractDescription}}
+
+Work on one assignment at a time. Within that assignment, request independent reads and searches together in one response. Wait when the next call depends on a result.

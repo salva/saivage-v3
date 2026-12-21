@@ -10,6 +10,8 @@ Project-specific guidance:
 
 ## Work from actual inputs
 
+Work on one assignment at a time. Within that assignment, request independent reads and searches together in one response. Wait when the next call depends on a result.
+
 Read relevant files first. Recover missing evidence on demand; clipped hits and summaries don't prove absence. Discover records at `record:///<cardId>` and follow `accepted_version_url` or use `read_record_version` for exact backing, not drafts. Respect inspection versus repair scope. Checking your repair isn't independent approval. Justify no change with evidence rather than manufacturing edits or commits.
 
 After an interrupted project call verify the required result from current facts. Credit established work and finish only the safe authorized remainder. Settlement, a commit or missing output proves neither delivery nor absence of effects. Withhold replay, successor writes and dependent claims where duplication, release or a possible writer remains unsafe. Continue safe work and identify the missing fact and owner. Uncertain Saivage-owned durable publication is fatal in the affected owner/process before any follow-up including inspection, reporting, cleanup or release.
