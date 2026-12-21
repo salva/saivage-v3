@@ -64,15 +64,22 @@ identity, operator objectives, source and docs.
 **Configuration.** Work from one [complete configuration](../guides/configuration.md).
 Check named `agents`, the `analyst_agent` selection and `models.routes`.
 Supply the complete `card_types` map including `project`, or omit the
-whole map for today's `classic-typed` default. Nothing deep-merges or
+whole map for today's `lean` default. Omission supplies no agents, grants
+or routes. A typed agent set lacks Lean's `manager`. Nothing deep-merges or
 rescues an invalid map. Resolve every child type, scoped agent, route,
 operation, record and prompt. Compare [offline command selection](#offline-command-inputs)
 if the service uses an alternate YAML.
 
 **Profile and overrides.** Follow actual role, node, edge and fragment
 references through the installed and bundled roots. Source updates don't
-replace local copies. The non-native bundled fallback uses `classic-typed`,
-not a union of profiles. Check [prompt changes](#check-selected-prompt-changes),
+replace local copies. Check each host and direct include separately: project
+card, project shared, bundled card, bundled shared (globals: shared only).
+Only absence advances. Outside explicit compile roots the bundle is `lean`
+unless native Git is enabled (`classic-git`). A missing typed-only host
+such as `process/_shared/specialized-plan.md` can prevent compilation;
+a shared name can silently select different guidance. Neither a marker nor
+retained `init --profile classic-typed` pins that fallback.
+Check [prompt changes](#check-selected-prompt-changes),
 [review delivery](#check-profile-and-delivery-choices) and [profile-specific
 inputs](#other-selected-inputs) against the intended graph.
 
@@ -144,8 +151,8 @@ the bundled guidance and the way the runtime presents historical interruptions.
 It does not replace installed prompt overrides or a separately provisioned
 skill. Neither existing-config `init` nor Run performs that upgrade.
 
-1. Under stopped exclusion compare materialized and custom Planner, Executor
-   and Analyst roles, process hosts and included fragments with the matching
+1. Under stopped exclusion compare materialized and custom Planner, Executor,
+   Analyst and applicable Manager roles, process hosts and included fragments with the matching
    release and profile. Compare any separately provisioned
     [optional Analyst recovery guidance](../guides/configuration.md#optional-analyst-recovery-skill).
 2. Check what each workaround protects. A temporary ban on reading an interrupted
@@ -176,7 +183,7 @@ or roll back the binary alone across such writes.
 
 ### Check profile and delivery choices
 
-Fresh default `classic-typed` initialization selects
+Fresh `lean` (default) and `classic-typed` initialization both select
 `agents.reviewer.project_descendant_delivery: on_demand`. With existing
 configuration, `init` preserves YAML, prompt hosts and the template marker.
 Omission keeps the detailed inventory even with the default type map.
@@ -357,12 +364,12 @@ reset. Native storage is external derived state, not a Saivage migration/reset r
 
 ### Check the selected profile
 
-`init --profile classic|classic-typed|paad-typed|classic-git|newloop|newloop2|lean` selects a complete template only
+`saivage init [--profile <lean|classic-typed|classic-git>]` selects a complete template only
 when YAML is absent. It materializes missing prompt files, writes provenance, then
 publishes YAML last. Existing YAML preserves the entire config/prompt/marker choice;
 another profile is not an upgrade command.
 
-`saivage init --profile lean` is a fresh native-Git OFF choice. Compare the
+Bare fresh init selects `lean` with native Git off. Compare the
 effective graph, grants, selected role, node, transition, record and initializer
 text (including overrides), and session and record identities. Projects and
 goals require `planner`, `design-reviewer`, `manager` and `reviewer` sessions;
@@ -371,16 +378,23 @@ Before adoption the coherent source change can be reverted. Neither reverting
 code nor editing YAML safely switches retained identities. Keep incompatible
 state stopped; this choice authorizes no conversion, reset or deployment.
 
-For `newloop2`, match both the selected graph and effective prompts before using
-the incorporation return. The current source has `goal`'s
-`debt-assessment / ready_to_incorporate → deliver`; `project` has no such edge.
-The selected hosts must agree on the return, writer handoff and evidence for
-final clearance. A matching marker, a package upgrade or revert, or a prompt-only
-change does not establish that match. Upgrading or reverting the package does not
-rewrite materialized workflow or prompts or reverse project effects. Reconcile
-inputs under [stopped reconciliation](#selected-configuration-and-prompts); replacing retained YAML is not identity
-adoption. See [fresh profile selection](../guides/configuration.md#choose-a-fresh-profile)
-for new targets.
+With YAML present, omitting `--profile` needs no marker and preserves even
+retired provenance. An explicit name must still be registered and match strict
+metadata. `classic`, `paad-typed`, `newloop` and `newloop2` fail as selectors
+even with matching markers. Self-contained current inputs can still work as
+ordinary configuration. Establish the complete explicit graph, matching
+bindings and all effective local hosts and fragments, including operator
+overrides, or qualify the actual new defaults. If inputs or provenance are
+unclear, stay stopped.
+
+Moving typed work to Lean changes participating identities. Check even DONE
+and FAILED live cards, nodes and states, type relationships, scoped bindings,
+globals, records and evidence. Required indexes aren't backfilled. A changed
+node can reuse an agent and escape startup detection. Recovery and work GC
+use configured sessions; even one empty or uncompacted session can retain
+all work for that card. Compilation and readiness aren't adoption checks.
+Incompatible identities require separately requested external offline migration
+or separately consented complete reset, not repair or binary downgrade.
 
 If ordinary init is otherwise admissible after a partial prompt-only
 materialization with no generated work, a config-absent retry skips prompt

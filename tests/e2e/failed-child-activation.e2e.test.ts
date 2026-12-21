@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CardsReadModelService } from '../../src/application/read-models/cards-read-model.js';
-import { CardService, TEST_WORKFLOWS, testAutonomousCompaction } from '../helpers/classic-project.js';
+import { CardService, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
+import { testAutonomousCompaction } from '../helpers/llm-test-helpers.js';
 import { ProviderTurnFailure, type ProviderTurnCompletion, type PublishIntermediateFailure, type ObserveProviderWait } from '../../src/contracts/index.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
 import type { ProviderExchangeAttempt } from '../../src/contracts/provider-exchange.js';
@@ -18,7 +19,7 @@ import type { LlmInvocationInput } from '../../src/runtime/actors/llm-invocation
 import type { LlmCompleteResult } from '../../src/contracts/index.js';
 import { selectLinkedRunningChain } from '../../src/runtime/running-card-chain.js';
 import { readConversation } from '../../src/persistence/conversation-file.js';
-import { initProjectTree } from '../helpers/classic-project.js';
+import { initProjectTree } from '../helpers/canonical-project.js';
 import {
   makeCodexJwt,
   scriptedAdmissionProvider,
@@ -160,7 +161,7 @@ describe('failed child activation lifecycle E2E', () => {
     initProjectTree(root);
     const cards = new CardService(root);
     const child = cards.create({
-      type: 'code', parent: 'project', title: 'Interrupted child',
+      type: 'doc', parent: 'project', title: 'Interrupted child',
       bootstrap_content: 'Complete scoped work', created_by: 'planner',
     });
     cards.setStatus('project', 'running');
@@ -279,7 +280,7 @@ describe('failed child activation lifecycle E2E', () => {
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
     const child = cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Refusal child',
       bootstrap_content: 'Perform scoped work',
@@ -478,14 +479,14 @@ describe('failed child activation lifecycle E2E', () => {
       created_by: 'planner',
     });
     const failedChild = cards.create({
-      type: 'code',
+      type: 'doc',
       parent: parent.id,
       title: 'A',
       bootstrap_content: 'Fail once',
       created_by: 'planner',
     });
     const sibling = cards.create({
-      type: 'code',
+      type: 'doc',
       parent: parent.id,
       title: 'B',
       bootstrap_content: 'Run second',
@@ -714,7 +715,7 @@ describe('failed child activation lifecycle E2E', () => {
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
     const child = cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Retry child',
       bootstrap_content: 'Fail, change, and retry',
@@ -843,7 +844,7 @@ describe('failed child activation lifecycle E2E', () => {
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
     const child = cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Cleanup',
       bootstrap_content: 'Fail cleanup',

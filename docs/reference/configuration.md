@@ -27,17 +27,15 @@ Choose a [fresh profile](../guides/configuration.md#choose-a-fresh-profile)
 before init. With YAML absent, init copies missing selected prompt files,
 skips existing destinations, writes the marker and publishes complete YAML
 last. With YAML present, it preserves all three. An explicit `--profile`
-must match retained template metadata. For changes use
+must still be registered and match retained template metadata. Omission
+doesn't require a marker. For changes use
 [stopped reconciliation](../runbook/state-adoption.md#selected-configuration-and-prompts).
 
 | Profile | What init selects |
 | --- | --- |
-| `classic-typed` (default) | Typed graphs, `resolve_workspace_url` for Planner, Executor and Reviewer, on-demand project descendant delivery for `reviewer` |
-| `paad-typed`, `newloop` | Same typed graphs on `CLASSIC_TYPED_BASE_CONFIG` without those grants or on-demand delivery; independent [PAAD](../architecture/prompts.md#optional-paad-typed-guidance) and [newloop](../architecture/prompts.md#optional-newloop-guidance) prompt trees |
-| `classic` | Single-node leaves |
-| `classic-git` | Classic graphs with [explicit provisioning](#native-git-policy-declarations); the only native Git ON profile |
-| `lean` | Separate design and acceptance reviews, Manager dispatch |
-| `newloop2` | Separate alignment, integrated acceptance and debt review |
+| `lean` (default) | Separate design and acceptance reviews, Manager dispatch, `resolve_workspace_url` for all five card agents, on-demand project descendant delivery for `reviewer` |
+| `classic-typed` | Typed graphs, `resolve_workspace_url` for Planner, Executor and Reviewer, on-demand project descendant delivery for `reviewer` |
+| `classic-git` | Planner assessment and single-node execution leaves with [explicit provisioning](#native-git-policy-declarations); the only native Git ON profile |
 
 ### Lean record permissions
 
@@ -58,16 +56,6 @@ files, save fetches, run commands or call MCP. Both reviewers have image and
 skill access. Only Manager among them receives notifications, creates on self
 and edits, cancels, activates or reopens immediate children. See the
 [Lean graph](../spec/system-specification.md#lean-design-and-delivery).
-
-### Newloop2 delivery
-
-`saivage init --profile newloop2` materializes an independent nine-type
-declaration and prompt tree with shared capabilities and routes. The `goal` graph adds
-a return from debt review to delivery for outstanding incorporation; `project`
-has no such return and reconciles the whole objective. See the
-[exact graph/record contract](../spec/system-specification.md#newloop2-explicit-review-loop).
-An installed `newloop2` marker alone does not establish that the selected graph
-contains this edge or that the effective prompts describe the same workflow.
 
 ## Native Git policy declarations
 
@@ -356,9 +344,12 @@ Interpolation precedes schema validation. In the separate
 does not prevent substitution. A different environment can change the key;
 a missing variable leaves an empty substitution and a wholly empty key fails.
 
-After source schema decoding, an omitted `card_types` gets the complete classic-typed
+After source schema decoding, an omitted `card_types` gets the complete Lean
 map; the effective schema and workflow compiler then validate it. There is no
-partial-map merge. Reconfigure publishes validated next-start YAML and reports
+partial-map merge or replacement of agents, grants or routes. Independently,
+each missing local host or include falls back to `lean` (`classic-git` with
+native Git on) unless the compiler receives an explicit bundle root.
+The marker doesn't pin prompt selection. Reconfigure publishes validated next-start YAML and reports
 restart required; it does not hot-load workflows/prompts. Hand-authored inputs relying
 on omission or bundled prompt fallback can resolve differently or fail under a new
 release; this does not establish safe adoption of retained state.
@@ -442,7 +433,7 @@ Even needed files can be lost irreversibly; check
 | `providers` | `{}` | Provider map; empty may parse but cannot supply required runtime candidates |
 | `server` | `{port: 8080, host: '0.0.0.0'}` | Bind defaults, overridable by startup inputs |
 | `compaction` | Required | Enabled literal true, fractions and fixed summarizer |
-| `card_types` | Optional in source | Omission selects complete classic-typed types; required in effective config |
+| `card_types` | Optional in source | Omission selects complete Lean types; required in effective config |
 | `mcpServers` | Optional | Outbound server entries; not inbound Analyst settings |
 | `git_workflow` | Optional; absent means OFF | [Native Git policy](#native-git-policy-declarations) |
 
@@ -521,7 +512,8 @@ and its named quirk; `github-copilot` supplies its auth-profile quirk.
 
 - `gpt-6.3-astra` uses ordinary capability resolution. Without a declaration,
   `imageInput` defaults to `false` even on Responses and Codex. The bundled
-  Planner requires tools and exclusive tool choice, not image input.
+  Planner and Lean Manager require tools and exclusive tool choice, not image input.
+  Both Lean reviewers select `view_image` and need image-capable candidates.
 - Exact IDs `gpt-6.2-sol` and `gpt-6.2-astra` default to `imageInput: true` only
   when the resolved transport is `openai-responses` or `openai-codex-backend`.
   The highest-priority explicit `imageInput` value, `true` or `false`, wins
@@ -601,11 +593,11 @@ account. Check effective model and account transport overrides too: even one
 before capacity exclusions. Saivage neither drops alternatives nor negotiates
 a lower level. A successful bind does not establish remote support.
 
-All seven fresh bundles use `planner: { candidates: [gpt-6.3-astra], temperature: 0.7, max_tokens: 4096 }`
+All three fresh bundles use `planner: { candidates: [gpt-6.3-astra], temperature: 0.7, max_tokens: 4096 }`
 for both project and goal. Only Oversight selects `planning` (preferred
 `gpt-5.6`). Empty equivalents and failover leave no alternate Planner model.
 
-### Change only Planner's model selection
+### Change the planner route
 
 Starting from that bundled split, assume a provider offers both example IDs
 on one eligible account with sufficient capacity and tools. Replace **only**
@@ -682,7 +674,9 @@ capabilities:
     - tools: [websearch]
 ```
 
-This is a Planner excerpt, not a complete agent. Card resources require unique
+This is a `classic-typed` Planner example, not a complete agent. In Lean,
+Manager holds these child controls and record scopes without workspace writes;
+Planner writes only its own `plan.md`. Card resources require unique
 nonempty `scopes` and forbid patterns; record resources also require unique nonempty
 bounded record-name `patterns`. Workspace resources have neither scopes nor patterns:
 they select the existing file surface, not a filesystem ACL. A record must match
@@ -722,7 +716,7 @@ writer eligibility from these same compiled tools; creation derives from
 | Runtime/control/config/navigation, process/shell, global evidence/session observations, websearch, skill/retrieval, MCP and quality tools | targetless here; omit resources; existing owning restrictions remain |
 | `emit_result`, configured actions, hooks, internal publishers | not ordinary agent grants; their explicit framework owners remain |
 
-The default `classic-typed` source selects `resolve_workspace_url` immediately
+The explicit `classic-typed` source selects `resolve_workspace_url` immediately
 after `read` for Planner, Executor and Reviewer. Lean does so for all five card
 agents. Global agents cannot select it. To opt in for a card agent in an
 existing explicit configuration, add a separate entry under that card agent's

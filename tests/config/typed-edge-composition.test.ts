@@ -99,7 +99,7 @@ async function summaryRequest(rows: AgentMessage[], preparedBlocks: ContextBlock
   return captured!;
 }
 
-describe.each(['classic-typed', 'paad-typed', 'newloop', 'newloop2'] as const)('%s typed edge composition', profile => {
+describe.each(['classic-typed'] as const)('%s typed edge composition', profile => {
   const template = resolveSystemTemplate(profile);
   const workflows = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(structuredClone(template.config)), { defaultPromptRoot: template.promptRoot });
   const registry = createPromptTemplateRegistry(workflows);

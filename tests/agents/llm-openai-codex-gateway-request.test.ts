@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.js';
@@ -33,7 +34,7 @@ const MESSAGES: AgentMessage[] = [
   },
 ];
 
-const PROCESS = compileProjectWorkflows(structuredClone(TEST_SAIVAGE_CONFIG)).cardTypes.get('project')!;
+const PROCESS = compileProjectWorkflows(structuredClone(TEST_SAIVAGE_CONFIG), { defaultPromptRoot: typedPromptRoot }).cardTypes.get('project')!;
 const PLANNER_TERMINAL_TOOL = nodeResultToolDefinition(PROCESS, 'node:plan');
 
 const SAMPLE_TOOL: ToolDefinition = {

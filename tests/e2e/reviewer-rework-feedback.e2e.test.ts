@@ -1,3 +1,8 @@
+import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
+import { typedPromptRoot } from '../helpers/system-template-config.js';
+import { compileProjectWorkflows, bindRuntimeWorkflows } from '../../src/runtime/card-process/card-process-config.js';
+import { ModelRouter } from '../../src/agents/model-router.js';
+import { ProviderRegistry } from '../../src/agents/provider.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { transitionText } from '../helpers/transition-presentation.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
@@ -7,7 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { LlmCompleteResult, ProviderTurnCompletion } from '../../src/contracts/index.js';
-import { CardService, TEST_WORKFLOWS, testAutonomousCompaction } from '../helpers/classic-project.js';
+import { CardService } from '../helpers/canonical-project.js';
+import { testAutonomousCompaction as compaction } from '../helpers/llm-test-helpers.js';
 import { readConversation } from '../../src/persistence/conversation-file.js';
 import { workflowResult } from '../helpers/workflow-result.js';
 import { ManagedProcessGroupRegistry } from '../../src/runtime/managed-process-group-registry.js';
@@ -17,7 +23,7 @@ import type { LLMProviderPort } from '../../src/runtime/actors/llm-actor.js';
 import type { LlmInvocationInput } from '../../src/runtime/actors/llm-invocation.js';
 import { createSupervisorRuntimeApi } from '../../src/runtime/actors/supervisor-runtime-api.js';
 import { createObservedCollections } from '../../src/retrieval/index.js';
-import { initProjectTree } from '../helpers/classic-project.js';
+import { initProjectTree as initialize } from '../helpers/canonical-project.js';
 import {
   scriptedAdmissionProvider,
 } from '../helpers/llm-test-helpers.js';
@@ -37,9 +43,16 @@ import { cardHeadFile } from '../../src/persistence/layout.js';
 const REVIEW_SUMMARY = 'Add explicit remediation evidence before approval.';
 const FEEDBACK_HANDOFF = transitionText('review', 'revision_required',
   ['record:///review.md?card=project&v=1'], 'Add explicit remediation evidence before approval.') + '\n\n';
+const config = structuredClone(TEST_SAIVAGE_CONFIG);
+delete config.agents.reviewer!.project_descendant_delivery;
+const TEST_WORKFLOWS = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot });
+const registry = new ProviderRegistry(config);
+const testAutonomousCompaction = { ...compaction, workflows: bindRuntimeWorkflows(TEST_WORKFLOWS,
+  new ModelRouter(registry), registry, config.compaction.context_utilization_fraction, { internalAnalystEnabled: true }) };
+const initProjectTree = (root: string) => initialize(root, TEST_WORKFLOWS);
 const FEEDBACK_PROMPT = TEST_WORKFLOWS.cardTypes
   .get('project')!
-  .processPrompts.get('review-to-plan' as never)!.text;
+  .processPrompts.get('specialized-review-to-plan' as never)!.text;
 const REVISED_EVIDENCE = 'Revised remediation evidence addressing the concrete review.';
 const roots: string[] = [];
 
@@ -106,17 +119,17 @@ describe('reviewer rework completion E2E', () => {
       const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-reviewer-projection-e2e-'));
       roots.push(projectRoot);
       initProjectTree(projectRoot);
-      const cards = new CardService(projectRoot);
-      const create = (parent: string, type: 'goal' | 'code', title: string) => cards.create({
+      const cards = new CardService(projectRoot, undefined, undefined, TEST_WORKFLOWS);
+      const create = (parent: string, type: 'goal' | 'doc', title: string) => cards.create({
         parent, type, title, bootstrap_content: `Deliver ${title}.`, created_by: 'planner',
       });
       const descendants: Array<{ id: string; type: string; title: string }> = [];
       if (change !== 'empty') {
-        const sibling = create('project', 'code', 'First displayed sibling');
+        const sibling = create('project', 'doc', 'First displayed sibling');
         const branch = create('project', 'goal', 'Branch with nested evidence');
-        const nested = create(branch.id, 'code', 'Nested completed work');
+        const nested = create(branch.id, 'doc', 'Nested completed work');
         const removed = create('project', 'goal', 'Tombstoned branch');
-        create(removed.id, 'code', 'Hidden nested work');
+        create(removed.id, 'doc', 'Hidden nested work');
         cards.deleteSubtrees([removed.id], 'analyst');
         for (const card of [nested, branch, sibling]) {
           cards.setStatus(card.id, 'running');
@@ -279,9 +292,9 @@ describe('reviewer rework completion E2E', () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-reviewer-rework-e2e-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
-    const cards = new CardService(projectRoot);
+    const cards = new CardService(projectRoot, undefined, undefined, TEST_WORKFLOWS);
     const child = cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Completed child',
       bootstrap_content: 'Complete the child.',
@@ -298,7 +311,7 @@ describe('reviewer rework completion E2E', () => {
       '2026-07-17T00:00:00.000Z',
     );
     const untouched = cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Unselected child',
       bootstrap_content: 'Remain unselected.',
@@ -378,7 +391,7 @@ describe('reviewer rework completion E2E', () => {
         const descendants = input.providerConversation.messages.find(
           (row) => row.content.startsWith('Reviewed card project:') && row.content.includes('Descendant work:'),
         );
-        expect(descendants?.content).toContain(`${child.id} (code, done, revision `);
+        expect(descendants?.content).toContain(`${child.id} (doc, done, revision `);
         expect(descendants?.content).toContain(child.title);
         expect(descendants?.content).toContain('head ');
         expect(readConversation(projectRoot, reviewerSession).sourceRows.some(
@@ -622,7 +635,7 @@ describe('reviewer rework completion E2E', () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-reviewer-child-reopen-e2e-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
-    const cards = new CardService(projectRoot);
+    const cards = new CardService(projectRoot, undefined, undefined, TEST_WORKFLOWS);
     const goal = cards.create({
       type: 'goal',
       parent: 'project',
@@ -631,7 +644,7 @@ describe('reviewer rework completion E2E', () => {
       created_by: 'planner',
     });
     const implementation = cards.create({
-      type: 'code',
+      type: 'doc',
       parent: goal.id,
       title: 'Implementation',
       bootstrap_content: 'Implement the reviewed behavior.',
@@ -972,7 +985,7 @@ describe('reviewer rework completion E2E', () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-reviewer-bound-error-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
-    const cards = new CardService(projectRoot);
+    const cards = new CardService(projectRoot, undefined, undefined, TEST_WORKFLOWS);
     const failure = new Error('BOUND_REVIEWER_READ_SENTINEL');
     const originalBind = BoundAgentToolSet.prototype.bind;
     const bind = jest.spyOn(BoundAgentToolSet.prototype, 'bind').mockImplementation(function (

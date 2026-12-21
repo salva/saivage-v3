@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { publishInitialProjectRuntime, preflightInitialProjectSource, assertInitialProjectPolicy } from '../../src/boot/project-runtime-bootstrap.js';
 import { withDirectMutationComposition } from '../../src/boot/direct-mutation-composition.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
-import { DEFAULT_SAIVAGE_CONFIG, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
+import { DEFAULT_SAIVAGE_CONFIG, materializeSystemTemplate, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
 import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.js';
 import { compileProjectWorkflowDeclarations, compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
 import { readProjectCardOrAssertInitialPublicationAllowed } from '../../src/persistence/generated-state.js';
@@ -30,25 +30,15 @@ function fixture(native = true) {
   writeFileSync(join(root, '.gitignore'), '.saivage/\n');
   writeFileSync(join(root, 'source'), 'source\n');
   git(root, 'add', '--all'); git(root, 'commit', '-m', 'fixture');
-  const config = native ? effectiveSaivageConfigSchema.parse(structuredClone(resolveSystemTemplate('classic').config)) : structuredClone(DEFAULT_SAIVAGE_CONFIG);
-  if (!native) return { root, workflows: compileProjectWorkflows(config) };
-  config.agents[config.analyst_agent]!.capabilities.grants = config.agents[config.analyst_agent]!.capabilities.grants.map((grant) => ({ ...grant, tools: grant.tools.filter(name => name !== 'run_command' && !name.startsWith('mcp_')) })).filter((grant) => grant.tools.length > 0);
-  for (const grant of config.agents.executor!.capabilities.grants) if (grant.tools.some((name) => ['write', 'edit', 'webfetch'].includes(name))) grant.resources!.push({ kind: 'record', scopes: ['self'], patterns: ['git-correction.md'] });
-  for (const definition of Object.values(config.card_types))
-    definition.records['git-correction.md'] = { format: 'markdown', schema: 'git-correction.v1', bootstrap: false };
-  config.git_workflow = { format_version: 1, enabled: true, delivery_branch: 'main',
-    private_ref_namespace: 'refs/saivage/bootstrap', source_roots: ['.'], excluded_paths: ['.git', '.saivage'],
-    integration: 'squash', preservation: { source_checkpoint: 'eligible-worktree', interrupted_rebase: 'preserve-source-before-abort' },
-    correction: { agent: 'executor', prompt: { reference: 'git-rebase-correction', compactable: true },
-      correction_prompt: { reference: 'correct-git-rebase-result', compactable: true } },
-    review_bindings: Object.fromEntries(Object.entries(config.card_types).map(([type, definition]) =>
-      [type, definition.workflow.nodes.review ? { node: 'review', approved_outcome: 'approved' } : null])),
-  };
+  if (!native) return { root, workflows: compileProjectWorkflows(DEFAULT_SAIVAGE_CONFIG) };
+  const config = effectiveSaivageConfigSchema.parse(materializeSystemTemplate(resolveSystemTemplate('classic-git'), {
+    delivery_branch: 'main', private_ref_namespace: 'refs/saivage/bootstrap',
+    source_roots: ['.'], excluded_paths: ['.git', '.saivage'],
+  }));
   const prompts = join(root, '.saivage/config/prompts/process/_shared');
   mkdirSync(prompts, { recursive: true });
   writeFileSync(join(prompts, 'git-rebase-correction.md'), 'Reconstruct the full original work plus useful later corrections on the selected parent. Keep the partial snapshot distinct from original history. Report readiness for native verification, not product completion.');
   writeFileSync(join(prompts, 'correct-git-rebase-result.md'), 'Address the reported verification mismatch; report blocked or failed if correction cannot be completed.');
-  // Actual structural compiler; public profile remains guarded until bundle closure.
   writeFileSync(join(root, '.saivage/bootstrap-fixture.json'), JSON.stringify(config));
   return { root, workflows: compileProjectWorkflowDeclarations(config, { projectRoot: root }) };
 }

@@ -69,22 +69,21 @@ const METHOD_SECTION: Record<ShippedRole, string> = {
   oversight: 'Evidence assessment:',
 };
 
-function roleMethodBlock(promptRoot: string, role: ShippedRole): string {
+function roleMethodBlock(promptRoot: string, role: Role, lean = false): string {
   const host = readFileSync(join(promptRoot, 'agents', '_shared', `${role}.md`), 'utf8');
+  if (lean) return host.split('\n\n')[0]!;
   // Native capability text can occupy the method section; compare its real
   // fragment bytes, not the unexpanded include spelling, with compiler output.
   const text = host.replace(/{{>(native-source|native-global)}}/g, (_match, fragment: string) =>
     readFileSync(join(promptRoot, 'fragments', '_shared', `${fragment}.md`), 'utf8'));
-  const start = text.indexOf(`${METHOD_SECTION[role]}\n`);
+  const start = text.indexOf(`${METHOD_SECTION[role as ShippedRole]}\n`);
   if (start < 0) throw new Error(`Missing ${role} method section.`);
   const end = text.indexOf('\n\n', start);
   return text.slice(start, end < 0 ? text.length : end);
 }
 
 function assertGuidanceComposition(text: string, promptRoot: string, role: Role, context: string, lean = false): void {
-  const method = lean
-    ? readFileSync(join(promptRoot, 'agents', '_shared', `${role}.md`), 'utf8').split('\n\n')[0]
-    : roleMethodBlock(promptRoot, role as ShippedRole);
+  const method = roleMethodBlock(promptRoot, role, lean);
   if (!method || text.split(method).length - 1 !== 1) throw new Error(`Selected role method is not rendered exactly once for ${context}.`);
   if (text.includes('{{')) throw new Error(`Unresolved role template syntax for ${context}.`);
   const fragmentRoot = join(promptRoot, 'fragments', '_shared');
@@ -137,7 +136,7 @@ const observeInside = (templateName: string, packagedRoot: string) => (artifact:
 let application: ReturnType<typeof createRuntimeApplication> | undefined;
 
 try {
-  const classic = resolveSystemTemplate('classic');
+  const lean = resolveSystemTemplate('lean');
   const classicTyped = resolveSystemTemplate('classic-typed');
   const baseConfig = effectiveSaivageConfigSchema.parse({
     ...structuredClone(DEFAULT_SAIVAGE_CONFIG),
@@ -165,23 +164,25 @@ try {
       summarizer_candidate: { provider: 'test', account: null, model: 'test-model' },
     },
   });
-  const { agents: _defaultAgents, card_types: _defaultCardTypes, ...globals } = baseConfig;
-  const configFor = (template: typeof classic) => effectiveSaivageConfigSchema.parse({
-    ...structuredClone(globals),
-    agents: structuredClone(template.config.agents),
-    card_types: structuredClone(template.config.card_types),
+  const configFor = (template: typeof SYSTEM_TEMPLATES[number]) => effectiveSaivageConfigSchema.parse({
+    ...templateConfig(template),
+    models: structuredClone(baseConfig.models),
+    providers: structuredClone(baseConfig.providers),
+    compaction: structuredClone(baseConfig.compaction),
   });
-  const classicTestConfig = configFor(classic);
   const typedTestConfig = configFor(classicTyped);
-  const classicWorkflows = compileProjectWorkflows(classicTestConfig, { defaultPromptRoot: classic.promptRoot, projectRoot, artifactObserver: observeInside('classic', classic.promptRoot) });
   const typedWorkflows = compileProjectWorkflows(typedTestConfig, { defaultPromptRoot: classicTyped.promptRoot, projectRoot, artifactObserver: observeInside('classic-typed', classicTyped.promptRoot) });
-  const classicSourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', 'classic', 'prompts');
   const typedSourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', 'classic-typed', 'prompts');
-  const classicSourceWorkflows = compileProjectWorkflows(classicTestConfig, { defaultPromptRoot: classicSourceRoot, projectRoot, artifactObserver: observeInside('classic source', classicSourceRoot) });
   const typedSourceWorkflows = compileProjectWorkflows(typedTestConfig, { defaultPromptRoot: typedSourceRoot, projectRoot, artifactObserver: observeInside('classic-typed source', typedSourceRoot) });
-  const derivedDefaultWorkflows = compileProjectWorkflows(structuredClone(DEFAULT_SAIVAGE_CONFIG), { projectRoot, artifactObserver: observeInside('classic-typed', classicTyped.promptRoot) });
+  const leanConfig = effectiveSaivageConfigSchema.parse(lean.config);
+  const leanSourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', lean.name, 'prompts');
+  const compileLean = (root: string) => compileProjectWorkflows(leanConfig, {
+    defaultPromptRoot: root, projectRoot, artifactObserver: observeInside(lean.name, root),
+  });
+  const leanWorkflows = compileLean(lean.promptRoot);
+  const derivedDefaultWorkflows = compileProjectWorkflows(structuredClone(DEFAULT_SAIVAGE_CONFIG), { projectRoot, artifactObserver: observeInside('lean', lean.promptRoot) });
   const renderAgentPrompts = (workflows: ReturnType<typeof compileProjectWorkflows>) => [...workflows.cardTypes].flatMap(([cardType, workflow]) => [...workflow.states.values()].filter((state) => state.kind === 'node').map((state) => state.kind === 'node' ? renderCompiledPrompt({ kind: 'workflow-agent', cardType }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: 'contract' }) : ''));
-  if (JSON.stringify(renderAgentPrompts(typedWorkflows)) !== JSON.stringify(renderAgentPrompts(derivedDefaultWorkflows))) throw new Error('Derived default rendered prompt baseline changed.');
+  if (JSON.stringify(renderAgentPrompts(leanWorkflows)) !== JSON.stringify(renderAgentPrompts(derivedDefaultWorkflows))) throw new Error('Derived default rendered prompt baseline changed.');
   const analystText = renderCompiledPrompt({ kind: 'global-agent' }, typedWorkflows.analyst.name, typedWorkflows.analystPrompt.compiled, { vocabularySnippet: 'vocabulary' }).text;
   if (analystText.includes('{{')) throw new Error('Unresolved Analyst template syntax.');
   const oversightText = renderCompiledPrompt({ kind: 'global-agent' }, typedWorkflows.oversight.name, typedWorkflows.oversightPrompt.compiled, { vocabularySnippet: 'vocabulary' }).text;
@@ -201,6 +202,11 @@ try {
     packaged: ReturnType<typeof compileProjectWorkflows>,
     source: ReturnType<typeof compileProjectWorkflows>,
   ) => {
+    const checkNative = (text: string, fragment: 'native-source' | 'native-global') => {
+      if (templateName !== 'classic-git') return;
+      const include = readFileSync(join(packagedRoot, 'fragments', '_shared', `${fragment}.md`), 'utf8');
+      if (text.split(include).length !== 2) throw new Error(`Missing or repeated ${fragment} composition.`);
+    };
     const lean = templateName === 'lean';
     const workflowRoles = lean ? LEAN_ROLES : WORKFLOW_ROLES;
     const composedWorkflowRoles = new Set<Role>();
@@ -208,14 +214,15 @@ try {
       const sourceProcess = requireValue(source.cardTypes.get(cardType), `Missing source ${templateName}/${cardType} workflow.`);
       const renders = (workflow: typeof sourceProcess) =>
         [...workflow.processPrompts].map(([id, { text, show_once }]) => ({ id, text, show_once }));
-      if (JSON.stringify(renders(packagedProcess)) !== JSON.stringify(renders(sourceProcess)))
+      const processes = renders(packagedProcess);
+      if (JSON.stringify(processes) !== JSON.stringify(renders(sourceProcess)))
         throw new Error(`Source/package process rendering differs for ${templateName}/${cardType}.`);
-      if (lean) {
-        const processes = renders(packagedProcess);
-        if (processes.some(({ text }) => !text.trim() || text.includes('{{')))
-          throw new Error(`Incomplete Lean process composition for ${cardType}.`);
-        captureComposition(`compiled-lean-${cardType}-processes`, processes);
-      }
+      if (processes.some(({ text }) => !text.trim() || text.includes('{{')))
+        throw new Error(`Incomplete process composition for ${templateName}/${cardType}.`);
+      captureComposition(`compiled-${templateName}-${cardType}-processes`, processes);
+      const transitions = (workflow: typeof sourceProcess) => [...workflow.states].map(([id, state]) => [id, [...state.on]]);
+      if (JSON.stringify(transitions(packagedProcess)) !== JSON.stringify(transitions(sourceProcess)))
+        throw new Error(`Source/package transitions differ for ${templateName}/${cardType}.`);
       for (const [stateId, packagedState] of packagedProcess.states) {
          if (packagedState.kind !== 'node' || packagedState.execution.kind !== 'agent') continue;
         const sourceState = requireValue(sourceProcess.states.get(stateId), `Missing source ${templateName}/${cardType}/${stateId}.`);
@@ -242,9 +249,10 @@ try {
               }).text,
             })),
           });
-          const feeds = lean ? recordInputs(packagedState) : undefined;
-          if (lean && (JSON.stringify(feeds) !== JSON.stringify(recordInputs(sourceState)) || correction.reference !== 'correct-result'))
-            throw new Error(`Unexpected Lean feed or correction selection for ${cardType}/${stateId}.`);
+          const feeds = recordInputs(packagedState);
+          if (JSON.stringify(feeds) !== JSON.stringify(recordInputs(sourceState)) || (lean && correction.reference !== 'correct-result')
+            || correction.reference !== sourceProcess.processPrompts.get(agentExecution(sourceState).correctionPrompt.promptId)?.reference)
+            throw new Error(`Unexpected feed or correction selection for ${templateName}/${cardType}/${stateId}.`);
           captureComposition(`compiled-${templateName}-${cardType}-${stateId.replace(':', '-')}`, {
             template: templateName, cardType, stateId,
             roleSelection: agentExecution(packagedState).selectedAgentPrompt,
@@ -257,6 +265,7 @@ try {
         const role = workflowRoles.find((candidate) => candidate === agentExecution(packagedState).selectedAgentPrompt.reference);
         if (lean && role !== agentExecution(packagedState).agent.name) throw new Error(`Wrong Lean role at ${cardType}/${stateId}.`);
         if (role) {
+          checkNative(packagedInstruction.text, 'native-source');
           composedWorkflowRoles.add(role);
           assertGuidanceComposition(packagedInstruction.text, packagedRoot, role, `${templateName} packaged ${cardType}/${stateId}`, lean);
           assertGuidanceComposition(sourceInstruction.text, sourceRoot, role, `${templateName} source ${cardType}/${stateId}`, lean);
@@ -277,12 +286,14 @@ try {
     const packagedAnalyst = renderCompiledPrompt({ kind: 'global-agent' }, packaged.analyst.name, packaged.analystPrompt.compiled, { vocabularySnippet });
     const sourceAnalyst = renderCompiledPrompt({ kind: 'global-agent' }, source.analyst.name, source.analystPrompt.compiled, { vocabularySnippet: formatVocabularySnippet(source.cardTypeVocabulary) });
     if (JSON.stringify(packagedAnalyst) !== JSON.stringify(sourceAnalyst)) throw new Error(`Source/package Analyst composition differs for ${templateName}.`);
+    checkNative(packagedAnalyst.text, 'native-global');
     assertGuidanceComposition(packagedAnalyst.text, packagedRoot, 'analyst', `${templateName} packaged Analyst`, lean);
     assertGuidanceComposition(sourceAnalyst.text, sourceRoot, 'analyst', `${templateName} source Analyst`, lean);
     if (packaged.oversight.name !== source.oversight.name || packaged.oversightPrompt.reference !== 'oversight' || source.oversightPrompt.reference !== 'oversight') throw new Error(`Oversight source selection differs for ${templateName}.`);
     const packagedOversight = renderCompiledPrompt({ kind: 'global-agent' }, packaged.oversight.name, packaged.oversightPrompt.compiled, { vocabularySnippet });
     const sourceOversight = renderCompiledPrompt({ kind: 'global-agent' }, source.oversight.name, source.oversightPrompt.compiled, { vocabularySnippet: formatVocabularySnippet(source.cardTypeVocabulary) });
     if (JSON.stringify(packagedOversight) !== JSON.stringify(sourceOversight)) throw new Error(`Source/package Oversight composition differs for ${templateName}.`);
+    checkNative(packagedOversight.text, 'native-global');
     assertGuidanceComposition(packagedOversight.text, packagedRoot, 'oversight', `${templateName} packaged Oversight`, lean);
     assertGuidanceComposition(sourceOversight.text, sourceRoot, 'oversight', `${templateName} source Oversight`, lean);
     for (const role of ['analyst', 'oversight'] as const) {
@@ -291,42 +302,15 @@ try {
     }
     captureComposition(`compiled-${templateName}-globals`, { analyst: { roleText: packagedAnalyst.text, tools: packaged.analyst.tools }, oversight: { roleText: packagedOversight.text, tools: packaged.oversight.tools } });
   };
-  assertRoleComposition('classic', classic.promptRoot, classicSourceRoot, classicWorkflows, classicSourceWorkflows);
   assertRoleComposition('classic-typed', classicTyped.promptRoot, typedSourceRoot, typedWorkflows, typedSourceWorkflows);
-  const paad = resolveSystemTemplate('paad-typed');
-  const paadConfig = configFor(paad);
-  const paadSourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', paad.name, 'prompts');
-  const paadWorkflows = compileProjectWorkflows(paadConfig, { defaultPromptRoot: paad.promptRoot, projectRoot, artifactObserver: observeInside(paad.name, paad.promptRoot) });
-  const paadSourceWorkflows = compileProjectWorkflows(paadConfig, { defaultPromptRoot: paadSourceRoot, projectRoot, artifactObserver: observeInside('paad source', paadSourceRoot) });
-  assertRoleComposition(paad.name, paad.promptRoot, paadSourceRoot, paadWorkflows, paadSourceWorkflows);
-  const newloop = resolveSystemTemplate('newloop');
-  const newloopConfig = configFor(newloop);
-  const newloopSourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', newloop.name, 'prompts');
-  const newloopWorkflows = compileProjectWorkflows(newloopConfig, { defaultPromptRoot: newloop.promptRoot, projectRoot, artifactObserver: observeInside(newloop.name, newloop.promptRoot) });
-  const newloopSourceWorkflows = compileProjectWorkflows(newloopConfig, { defaultPromptRoot: newloopSourceRoot, projectRoot, artifactObserver: observeInside('newloop source', newloopSourceRoot) });
-  assertRoleComposition(newloop.name, newloop.promptRoot, newloopSourceRoot, newloopWorkflows, newloopSourceWorkflows);
-  const newloop2 = resolveSystemTemplate('newloop2');
-  const newloop2Config = configFor(newloop2);
-  const newloop2SourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', newloop2.name, 'prompts');
-  const newloop2Workflows = compileProjectWorkflows(newloop2Config, { defaultPromptRoot: newloop2.promptRoot, projectRoot, artifactObserver: observeInside(newloop2.name, newloop2.promptRoot) });
-  const newloop2SourceWorkflows = compileProjectWorkflows(newloop2Config, { defaultPromptRoot: newloop2SourceRoot, projectRoot, artifactObserver: observeInside('newloop2 source', newloop2SourceRoot) });
-  assertRoleComposition(newloop2.name, newloop2.promptRoot, newloop2SourceRoot, newloop2Workflows, newloop2SourceWorkflows);
-  const lean = resolveSystemTemplate('lean');
-  const leanConfig = effectiveSaivageConfigSchema.parse(lean.config);
-  const leanSourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', lean.name, 'prompts');
-  const compileLean = (root: string) => compileProjectWorkflows(leanConfig, {
-    defaultPromptRoot: root, projectRoot, artifactObserver: observeInside(lean.name, root),
-  });
-  assertRoleComposition(lean.name, lean.promptRoot, leanSourceRoot, compileLean(lean.promptRoot), compileLean(leanSourceRoot));
+  assertRoleComposition(lean.name, lean.promptRoot, leanSourceRoot, leanWorkflows, compileLean(leanSourceRoot));
   const native = resolveSystemTemplate('classic-git');
-  const nativeConfig = effectiveSaivageConfigSchema.parse({ ...templateConfig(native),
-    models: structuredClone(baseConfig.models), providers: structuredClone(baseConfig.providers),
-    compaction: structuredClone(baseConfig.compaction) });
+  const nativeConfig = configFor(native);
   const nativeSourceRoot = join(repositoryRoot, 'src', 'config', 'system-templates', native.name, 'prompts');
   const nativeWorkflows = compileProjectWorkflows(nativeConfig, { defaultPromptRoot: native.promptRoot, projectRoot, artifactObserver: observeInside(native.name, native.promptRoot) });
   const nativeSourceWorkflows = compileProjectWorkflows(nativeConfig, { defaultPromptRoot: nativeSourceRoot, projectRoot, artifactObserver: observeInside('native source', nativeSourceRoot) });
   assertRoleComposition(native.name, native.promptRoot, nativeSourceRoot, nativeWorkflows, nativeSourceWorkflows);
-  for (const [template, config] of [[classic, classicTestConfig], [classicTyped, typedTestConfig], [paad, paadConfig], [newloop, newloopConfig]] as const) {
+  for (const [template, config] of [[lean, leanConfig], [classicTyped, typedTestConfig]] as const) {
     const custom = structuredClone(config);
     custom.agents['evidence-reader'] = { ...custom.agents.reviewer!, capabilities: {format_version:3,grants:custom.agents.reviewer!.capabilities.grants.map((grant)=>({...grant,tools:grant.tools.filter((name)=>['read','write'].includes(name))})).filter((grant)=>grant.tools.length>0)}, skills: false };
     for (const cardType of Object.values(custom.card_types)) for (const node of Object.values(cardType.workflow.nodes)) {
@@ -336,7 +320,7 @@ try {
     const review = requireValue(selected.cardTypes.get('project')?.states.get('node:review'), 'Missing custom review.');
     if (review.kind !== 'node' || agentExecution(review).agent.name !== 'evidence-reader' || agentExecution(review).selectedAgentPrompt.reference !== 'reviewer' || JSON.stringify(agentExecution(review).agent.tools.map((tool) => tool.name)) !== JSON.stringify(['read', 'write'])) throw new Error(`Reduced renamed role selection changed for ${template.name}.`);
     const render = (state: typeof review) => renderCompiledPrompt({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(state).agent.name, agentExecution(state).selectedAgentPrompt.compiled, { contractDescription: describeNodeResultContract(requireValue(selected.cardTypes.get('project'), 'Missing custom project.'), 'node:review') }).text;
-    assertGuidanceComposition(render(review), template.promptRoot, 'reviewer', `${template.name} reduced renamed role`);
+    assertGuidanceComposition(render(review), template.promptRoot, 'reviewer', `${template.name} reduced renamed role`, template.name === 'lean');
 
     const independentRoot = join(projectRoot, '.saivage', 'config', 'prompts', 'agents', '_shared');
     mkdirSync(independentRoot, { recursive: true });
@@ -349,7 +333,7 @@ try {
     if (node.kind !== 'node' || agentExecution(node).selectedAgentPrompt.reference !== 'independent-review' || agentExecution(node).selectedAgentPrompt.source !== 'override-shared') throw new Error('Independent reference was not selected.');
     const contract = describeNodeResultContract(process, 'node:review');
     const text = renderCompiledPrompt({ kind: 'workflow-agent', cardType: 'project' }, agentExecution(node).agent.name, agentExecution(node).selectedAgentPrompt.compiled, { contractDescription: contract }).text;
-    if (text !== independentText.replace('{{contractDescription}}', contract) || text.includes(roleMethodBlock(template.promptRoot, 'reviewer')) || text.includes('{{')) throw new Error('Independent prompt gained implied shipped-role inheritance.');
+    if (text !== independentText.replace('{{contractDescription}}', contract) || text.includes(roleMethodBlock(template.promptRoot, 'reviewer', template.name === 'lean')) || text.includes('{{')) throw new Error('Independent prompt gained implied shipped-role inheritance.');
     captureComposition(`compiled-${template.name}-custom-review`, {
       roleSelection: agentExecution(node).selectedAgentPrompt, roleText: text, contract,
       nodeText: process.processPrompts.get(agentExecution(node).prompt.promptId)!.text,
@@ -387,10 +371,7 @@ try {
       if (JSON.stringify(transitionShape(packagedProcess, packagedPlan, packagedReview)) !== JSON.stringify(transitionShape(sourceProcess, sourcePlan, sourceReview))) throw new Error(`Source/package Planner transition references differ for ${templateName}/${cardType}.`);
     }
   };
-  assertPlanningComposition('classic', classicWorkflows, classicSourceWorkflows);
   assertPlanningComposition('classic-typed', typedWorkflows, typedSourceWorkflows);
-  assertPlanningComposition(paad.name, paadWorkflows, paadSourceWorkflows);
-  assertPlanningComposition(newloop.name, newloopWorkflows, newloopSourceWorkflows);
   assertPlanningComposition(native.name, nativeWorkflows, nativeSourceWorkflows);
   const architecture = requireValue(typedWorkflows.cardTypes.get('architecture'), 'Missing architecture workflow.');
   for (const nodeId of ['component-review', 'system-review']) {

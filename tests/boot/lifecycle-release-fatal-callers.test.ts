@@ -1,3 +1,4 @@
+import { installTypedPrompts } from '../helpers/system-template-config.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,7 +34,8 @@ it('async initializer contains first then dispatches release uncertainty exactly
   expect(trace).toEqual(['operation', 'contain', 'release', 'fatal']); expect(release).toHaveBeenCalledTimes(1);
 });
 it('repair ordinary-failure release dispatches immediately before sanitized error or further prompt cleanup', async () => {
-  const root = fixture(); initProjectTree(root); writeFileSync(join(root, '.saivage/saivage.yaml'), stringify(TEST_SAIVAGE_CONFIG));
+  const root = fixture(); initProjectTree(root);
+  installTypedPrompts(root); writeFileSync(join(root, '.saivage/saivage.yaml'), stringify(TEST_SAIVAGE_CONFIG));
   const backup = join(root, 'backup'); mkdirSync(backup);
   process.chdir(root); Object.defineProperty(process, 'stdin', { configurable: true, value: { isTTY: true } });
   jest.spyOn(console, 'log').mockImplementation(() => {});

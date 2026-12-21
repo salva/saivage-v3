@@ -1,5 +1,0 @@
-Rebuild the stopped `{{cardType}}` planning card's relevant analysis, approach/design and plan from its accepted brief, durable cards/records, actual current work, evidence, accepted review findings and delivered context, not a discarded graph position or assumed memory of linked bodies. Preserve sound reasoning and useful artifacts; do not restart all analysis or reauthor an adequate design merely because execution stopped.
-
-Identify what is fulfilled, what remains and what changed; resume or revise through the actual direct-child owner. Recheck load-bearing assumptions where current facts require it. Update `status.md` with the recovered plan, evidence, decisions, ownership, unresolved effects and complete remaining obligations.
-
-Select `complete_direct`, `admit_review`, `blocked` or `failed` only at the shared current-evidence boundaries. Block only when a necessary outside decision or input prevents further admissible progress. Reconstruct neither acceptance nor a completed gate from prior phase entry.

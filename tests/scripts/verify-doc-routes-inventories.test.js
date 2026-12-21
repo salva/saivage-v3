@@ -50,6 +50,25 @@ describe('source-derived named-agent tool inventory', () => {
     expect(result.ok).toBe(true);
     expect(Object.fromEntries(result.expected)).toEqual({
       planner: [
+        'diff_card_versions',
+        'edit',
+        'get_card',
+        'get_card_version',
+        'get_tree',
+        'glob',
+        'grep',
+        'list_card_versions',
+        'list_cards',
+        'list_observed_collections',
+        'query_observed_collections',
+        'read',
+        'read_record_version',
+        'resolve_workspace_url',
+        'webfetch',
+        'websearch',
+        'write',
+      ],
+      manager: [
         'activate_card',
         'cancel_card',
         'create_card',
@@ -69,6 +88,24 @@ describe('source-derived named-agent tool inventory', () => {
         'read_record_version',
         'reopen_card',
         'resolve_workspace_url',
+        'webfetch',
+        'websearch',
+        'write',
+      ],
+      'design-reviewer': [
+        'diff_card_versions',
+        'edit',
+        'get_card_version',
+        'glob',
+        'grep',
+        'list_card_versions',
+        'list_observed_collections',
+        'query_observed_collections',
+        'read',
+        'read_record_version',
+        'resolve_workspace_url',
+        'skill',
+        'view_image',
         'webfetch',
         'websearch',
         'write',
@@ -227,7 +264,7 @@ describe('source-derived named-agent tool inventory', () => {
         root,
         DOC,
         '<!-- saivage:agent-tools:end -->',
-        '| `supervisor` | `` | `src/config/system-templates/classic/template.ts:1` |\n<!-- saivage:agent-tools:end -->',
+        '| `supervisor` | `` | `src/config/system-templates/lean/template.ts:1` |\n<!-- saivage:agent-tools:end -->',
       );
       expect(failureTypes(verifyAgentToolDocs({ projectRoot: root }))).toContain(
         'unexpected-agent',
@@ -236,7 +273,7 @@ describe('source-derived named-agent tool inventory', () => {
   }, 15000);
   it('rejects malformed documentation rows', () => {
     withFixture([...AGENT_SOURCES, DOC], (root) => {
-      replaceChecked(root, DOC, '| `planner` | `activate_card', '| `planner` | activate_card');
+      replaceChecked(root, DOC, '| `manager` | `activate_card', '| `manager` | activate_card');
       expect(failureTypes(verifyAgentToolDocs({ projectRoot: root }))).toContain(
         'malformed-agent-tool-row',
       );

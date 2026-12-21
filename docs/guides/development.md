@@ -90,17 +90,18 @@ owns dependency direction.
 
 The [work loop](../overview.md#execution-and-review) spans distinct owners, not one
 agent that does everything. The accepted root brief supplies objective context.
-In the default `classic-typed` workflow, the Planner divides work among direct
+In the explicit `classic-typed` workflow, the Planner divides work among direct
 children and coordinates corrections. Executor nodes implement and verify
 their assignments. Reviewer nodes assess evidence rather than dispatch work.
 For this profile, `classic-shared.ts::projectCompletion` routes approved
 project review back to the Planner for completion assessment. Neither a
 child's success nor review approval alone decides project completion.
 
-Compare [Lean projects and goals](../reference/configuration.md#lean-record-permissions).
-The Planner handles design and replanning. The Manager
+Compare the default [Lean projects and goals](../reference/configuration.md#lean-record-permissions).
+The Planner handles design and replanning. After design review the Manager
 dispatches children and coordinates repairs. Follow the review edges:
-`repair` leads to `manage`, while `replan` leads to `plan`.
+`repair` leads to `manage`, while `replan` leads to `plan`. Only undiverted
+`approved` at `review` completes the project, exporting `review.md`.
 
 For an implementation change, follow [activation and node execution](../architecture/system-architecture.md#activation-and-node-execution):
 `SupervisorRuntimeApi` owns dispatch/activation lifetimes, `CardProcessActor` owns
@@ -197,7 +198,7 @@ Keep responsibilities separate:
   web presenters when the public shape changes, not a generic raw-data escape hatch.
 - In capabilities format 3, look under `agents.<name>.capabilities.grants[].tools`, not a
   sibling `agents.<name>.tools`. This is **one existing item** from the
-  `classic-typed` Executor's list in
+  Lean and `classic-typed` Executors' shared list in
   [`classic-shared.ts`](https://github.com/salva/saivage-v3/blob/HEAD/src/config/system-templates/classic-shared.ts).
   The workspace resource belongs to this grant. Don't replace the list or
   append the item again; duplicate tool grants fail validation.

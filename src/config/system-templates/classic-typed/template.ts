@@ -374,7 +374,6 @@ const cardTypes: CardTypesSource = {
   ops: classicRecordContext(simpleExecutionCardType()),
 };
 
-export const CLASSIC_TYPED_BASE_CONFIG = createClassicConfig(cardTypes);
 const config = createClassicConfig(cardTypes, {
   resolveWorkspaceUrl: true,
   projectReviewerOnDemand: true,

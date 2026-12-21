@@ -290,7 +290,8 @@ requirement warrants them.
   `tests/scripts/copy-system-template-prompts.test.js`; shared contracts can
   involve configuration, execution and interfaces. Packaging or composed invocation
   changes need a matching build, compiled composition and affected role composition
-  review. Unnamed workflow edits target `classic-typed`, not every profile.
+  review. Unnamed workflow edits target the registry default `lean`, not
+  every profile. Include `tests/config/lean.test.ts` for that declaration.
 * **API:** use interfaces or the exact
   `tests/server/operator-api-contracts.test.ts` and affected handler/application
   tests. Authentication or listener changes need actual socket, rejection and
@@ -501,7 +502,8 @@ The observer materializes every registered template, using the shared synthetic
 provisioning fixture for the provision-required template, and checks the actual
 source/effective schemas and ordered grants. Separate structural and semantic
 guards check source ownership, prompt selection, policy, ordered inventories
-by OFF-profile group, native delta against unextended `classic`, and presenter
+for both OFF profiles, the seven default role rows, the native delta against
+`classic-typed` without its three resolver grants, and presenter
 relationships. An emission or observer failure, timeout, or
 invalid output fails verification. Each independent observation has fresh output;
 the aggregate shares one observation across its tool claims. On settled success or
@@ -537,9 +539,12 @@ UTF-8 prompt text, then checks every selected role (seven in `lean`, five in
 each other profile). Routine does not
 run these build checks.
 
-Separate copier tests compare source and copied files byte for byte. Registry
-tests, not packaging, assert that `paad-typed` and `newloop` each reference
-the same frozen `CLASSIC_TYPED_BASE_CONFIG` object.
+Separate copier tests compare source and copied files byte for byte.
+Direct full packaging synchronizes the generated profile directories under
+`dist/src/config/system-templates/` to `lean`, `classic-typed` and `classic-git`,
+including removal of stale generated modules and prompts. Imported subset
+calls don't clean other profiles. Check bare init against explicit Lean,
+not against the staged fixture.
 
 Static smoke uses actual Fastify against freshly built assets: `/docs` redirect,
 landing/linked pages/resources, CSS/JS/conditional icons, missing docs 404, SPA `/`
@@ -1051,9 +1056,9 @@ CLI, fatal no-follow-up or existing CI/release checks.
 With the [checkout prerequisites](#select-a-profile) and disposable test storage, run:
 
 ```bash
-npm run test:direct -- --runInBand --runTestsByPath tests/config/lean.test.ts tests/config/system-template-registry.test.ts tests/cli/init-provisioning.test.ts tests/runtime/card-process/compiled-graphs-projection.test.ts tests/application/agent-operator-read-model.test.ts
+npm run test:direct -- --runInBand --runTestsByPath tests/config/lean.test.ts tests/config/system-template-registry.test.ts tests/config/resolved-config-current-authority.test.ts tests/cli/init-provisioning.test.ts tests/runtime/card-process/compiled-graphs-projection.test.ts tests/application/agent-operator-read-model.test.ts tests/scripts/copy-system-template-prompts.test.js
 npm run build &&
-  npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/lean-flows.e2e.test.ts tests/e2e/newloop2-flows.e2e.test.ts tests/e2e/specialized-card-type-flows.e2e.test.ts
+  npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/lean-flows.e2e.test.ts tests/e2e/specialized-card-type-flows.e2e.test.ts
 ```
 
 Compare fresh materialization, bound tools and identities, workflow projections
@@ -1062,59 +1067,19 @@ accepted records, child effects and receipts across revision, delivery, pending
 approval and interruption, not just the requested outcomes. These fixtures
 do not measure model quality, cost or live adoption, or replace release gates.
 
-## newloop2 synthetic qualification
-
-After [checkout setup](#select-a-profile), record resolved executables and versions.
-Set `SAIVAGE_TEST_COMPOSITION_EVIDENCE` to an external workspace tmp directory
-before E2E/build to capture actual prepared invocations, compaction projections
-and every compiled role/node/generated-contract/tool/correction composition.
-Neither direct Jest launcher builds the package. Check the scripted flows
-and the matching build separately. Run `validate:routine` once for these
-inputs: it ends with `docs:verify`, the same gate as `validate:docs`.
-Run the docs gate separately if its inputs change or you need an independent
-measurement, not to count the same verification twice.
-
-```bash
-npm run test:direct -- --runInBand --runTestsByPath tests/config/newloop2.test.ts tests/config/system-template-registry.test.ts tests/cli/init-provisioning.test.ts tests/runtime/actors/supervisor-notification-admission.test.ts tests/runtime/actors/project-completion.test.ts tests/scripts/copy-system-template-prompts.test.js
-npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/newloop2-flows.e2e.test.ts tests/e2e/specialized-card-type-flows.e2e.test.ts
-npm run validate:routine
-npm run build
-```
-
-These offline scripted fixtures call real compiler, actor, record, capability,
-notification and conversation owners, not a test-owned workflow engine or live
-provider. They cover fresh graph ordering and loops, selective reentry, gates,
-descendant versus own-record freshness, FAILED versus actual Stop/recovery and
-uncertainty settlement, parent grants, final notifications, feeds/session reuse,
-compaction/history, all typed leaves and fresh CLI/package closure. Regression
-tests for existing profiles and specialized/completion cases remain separate.
-
-`tests/e2e/newloop2-flows.e2e.test.ts` and `tests/helpers/newloop2-fixture.ts`
-exercise the goal incorporation return through real selected tools. A
-fixture-owned command protects the disposable `development.json` destination
-with a writer turn and expected base. The test distinguishes a candidate
-rejected on combined review despite a focused check, a stale turn denied by
-the command, and a reviewed replacement incorporated with observable destination
-contents and identity. After the goal verifies incorporation and finishes, the
-test checks that the containing Planner observes the goal's DONE receipt with
-its terminal `review.md` export. The Planner then explicitly dispatches the
-consumer with the incorporated destination identity. The test checks that the
-consumer calculates its result from the actual destination rather than the parked input.
-In the interrupted case, Stop contains a real writer process after the fixture
-write but before verification is reported. The test checks the preserved effect,
-no verified incorporation receipt, no repeated writer dispatch or write, no goal
-clearance and no consumer dispatch. The scripted Planner withholds the consumer
-for lack of usable evidence; the test does not expect a runtime admission refusal.
+For bare compiled init, follow project and goal through `plan`, `design-review`,
+`manage` and `review`. Check Manager-only dispatch among planning agents, each
+of the seven `execute` leaves, candidate return, diversion of approval with
+pending notifications and undiverted DONE exporting `review.md`. Distinguish
+candidate judgment from actual incorporation by examining the fixture's
+destination and consumer evidence. An interrupted writer must not be replayed.
+Compare explicit `classic-typed` separately: staged leaves and Planner
+assessment are not Lean defaults. Check omitted maps, missing local hosts,
+shared-name fallback and retained overrides against the selected configuration.
 
 The specialized card-type suite uses fixture-local context pressure to exercise
 real compaction and check retained raw and summary evidence. It does not change
 production compaction policy.
-
-Separate scenarios exercise a readable research report in an unversioned
-workspace without repository setup or submit, and a separately authorized
-offline artifact check. The latter passes the reviewed design from `architecture`
-to `ops`, runs the check against the named fixture and examines exported
-`status.md` as execution evidence, without an incorporation dispatch.
 
 These tests qualify selected routes, tool use, ordering and observed fixture
 effects. The provider scripts choose the verdicts and recovery decisions:
@@ -1354,8 +1319,10 @@ not a claim of independent human-quality judgment. Set
 `SAIVAGE_TEST_COMPOSITION_EVIDENCE` to a task-local directory to retain actual
 quality card/assessment/Reviewer and internal Analyst provider requests plus the
 authenticated external MCP tool schema for the separate composition review.
-After building, `npm run test:quality:reentry` additionally requires that evidence
-directory and the same native prerequisites. It exercises one real typed-findings
+After building, run `npm run test:quality:reentry` separately from release
+and CI with the same native prerequisites and `SAIVAGE_TEST_COMPOSITION_EVIDENCE`
+set for that command to a fresh private directory. The explicit `classic-typed`
+fixture exercises one real typed-findings
 case through completed/stopped execution, supported Analyst reopen, separate Run,
 new action output and held assessment, then ordinary Reviewer acceptance. It checks
 fresh invocation/activation identity and version-2 context while immutable version-1

@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { expect, it, jest } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -27,7 +28,7 @@ const config = { cwd: '.', native_config: 'eslint.config.mjs', source_paths: ['s
 
 it('compiles independent frozen policy-agent bindings without default grants', () => {
   const source = structuredClone(TEST_SAIVAGE_CONFIG);
-  const baseline = compileProjectWorkflows(source);
+  const baseline = compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot });
   expect([...baseline.agents.values()].every((agent) => !agent.tools.some((tool) => tool.name === name))).toBe(true);
   const keys = Object.keys(source.agents).filter((key) => source.agents[key]!.session === 'card').slice(0, 2);
   expect(keys).toHaveLength(2);
@@ -36,7 +37,7 @@ it('compiles independent frozen policy-agent bindings without default grants', (
     source.agents[key]!.quality_tools = { format_version: 1,
       [name]: { ...config, source_paths: [`source-${index}`] } };
   }
-  const compiled = compileProjectWorkflows(source);
+  const compiled = compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot });
   for (const [index, key] of keys.entries()) {
     const agent = [...compiled.agents.values()].find((agent) => agent.name === key)!;
     expect(agent.qualityTools?.[name]?.source_paths).toEqual([`source-${index}`]);
@@ -50,7 +51,7 @@ it('rejects request substitution and unselected tools before entering the runtim
   const source = structuredClone(TEST_SAIVAGE_CONFIG);
   source.agents[source.analyst_agent]!.capabilities.grants.push({ tools: [name] });
   source.agents[source.analyst_agent]!.quality_tools = { format_version: 1, [name]: config };
-  const workflows = compileProjectWorkflows(source);
+  const workflows = compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot });
   let entered = 0;
   // No workspace/process access is available in this admission-only witness.
   const context = { scope: 'global', agentName: workflows.analyst.name,
@@ -98,7 +99,7 @@ it('the actual quality tool binding refuses selected source, native and pinned i
       source.agents[source.analyst_agent]!.capabilities.grants.push({ tools: [name] });
       source.agents[source.analyst_agent]!.quality_tools = { format_version: 1,
         [name]: { ...config, source_paths: ['source.js'], node_binary: executable, ...override } };
-      const workflows = compileProjectWorkflows(source);
+      const workflows = compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot });
       const quality = bindQualityToolExecution({
         projectRoot: root, selectedConfigPath, operations: workflows.operations, processRunner: runner,
         parentScope: registry.rootScope, ownerId: 'quality-fixture', bindings: workflows.analyst.qualityTools,
@@ -136,7 +137,7 @@ it('protects the operation-owned hash read without turning absent optional input
     for (const path of ['selected.yaml', 'source.js', 'eslint.config.mjs', 'synthetic-node'])
       fs.writeFileSync(join(root, path), 'inert fixture');
     fs.mkdirSync(join(root, 'node_modules/eslint'), { recursive: true });
-    const operation = compileProjectWorkflows(TEST_SAIVAGE_CONFIG).operations.get('code-quality.javascript.eslint')!;
+    const operation = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot }).operations.get('code-quality.javascript.eslint')!;
     const run = (invocationId: string) => operation.run(
       { ...config, source_paths: ['source.js'], node_binary: executable }, {}, {
         invocationId, projectRoot: root, selectedConfigPath,

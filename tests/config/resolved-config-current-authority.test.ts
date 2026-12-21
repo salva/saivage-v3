@@ -1,9 +1,10 @@
+import { projectEffectiveConfigForOutbound } from '../../src/config/effective-config-outbound.js';
 import { afterEach,describe,expect,it,jest } from '@jest/globals';
 import { appendFileSync,cpSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestConfigAuthority } from '../helpers/project-config.js';
-import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
+import { TEST_SAIVAGE_CONFIG, textChatConfig } from '../helpers/test-saivage-config.js';
 import { specializedCardTypes } from '../helpers/specialized-config.js';
 import { DEFAULT_SAIVAGE_CONFIG, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
 import { effectiveSaivageConfigSchema, saivageConfigSchema } from '../../src/schemas/index.js';
@@ -159,36 +160,55 @@ describe('restart-only resolved configuration authority',()=>{
     const config = structuredClone(DEFAULT_SAIVAGE_CONFIG);
     delete config.agents.reviewer!.project_descendant_delivery;
     if (omit) Reflect.deleteProperty(config, 'card_types');
-    const selected = createTestConfigAuthority(root(), { config }).loadEffective();
+    const selected = createTestConfigAuthority(root(), { config, prompts:'project' }).loadEffective();
     expect(selected.config.agents.reviewer).not.toHaveProperty('project_descendant_delivery');
     expect(selected.workflows.cardTypes.get('project')!.states.get('node:review'))
       .toMatchObject({ descendantContext: { delivery: 'inventory' } });
   });
 
-  it('resolves omitted card types to the complete typed default',()=>{
+  it('resolves omitted card types to the complete Lean default',()=>{
     const globals=structuredClone(DEFAULT_SAIVAGE_CONFIG) as Record<string,unknown>;delete globals.card_types;
-    const omitted=createTestConfigAuthority(root(),{config:globals}).loadEffective();
-    const explicit=createTestConfigAuthority(root(),{config:DEFAULT_SAIVAGE_CONFIG}).loadEffective();
+    const omitted=createTestConfigAuthority(root(),{config:globals,prompts:'project'}).loadEffective();
+    const explicit=createTestConfigAuthority(root(),{config:DEFAULT_SAIVAGE_CONFIG,prompts:'project'}).loadEffective();
     expect(omitted.config).toEqual(DEFAULT_SAIVAGE_CONFIG);
-    expect(omitted.config.card_types).toEqual(resolveSystemTemplate('classic-typed').config.card_types);
+    expect(projectEffectiveConfigForOutbound(omitted.config).card_types).toEqual(DEFAULT_SAIVAGE_CONFIG.card_types);
+    expect(omitted.config.card_types).toEqual(resolveSystemTemplate('lean').config.card_types);
     expect(omitted.workflows.cardTypeVocabulary).toEqual(explicit.workflows.cardTypeVocabulary);
-    expect(omitted.workflows.cardTypes.get('code')!.states.has('node:red')).toBe(true);
+    expect(omitted.workflows.cardTypes.get('code')!.states.has('node:execute')).toBe(true);
   });
-  it('preserves an explicit classic map instead of merging default typed nodes',()=>{
-    const projectRoot=root();
-    cpSync(resolveSystemTemplate('classic').promptRoot,join(projectRoot,'.saivage/config/prompts'),{recursive:true});
-    const config={...structuredClone(DEFAULT_SAIVAGE_CONFIG),card_types:structuredClone(resolveSystemTemplate('classic').config.card_types)};
-    const classic=createTestConfigAuthority(projectRoot,{config}).loadEffective();
-    expect(classic.config.card_types).toEqual(resolveSystemTemplate('classic').config.card_types);
-    expect(classic.workflows.cardTypes.get('code')!.states.has('node:execute')).toBe(true);
-    expect(classic.workflows.cardTypes.get('code')!.states.has('node:red')).toBe(false);
+  it('does not inject Manager or other agents when typed globals omit the map', () => {
+    const globals = structuredClone(TEST_SAIVAGE_CONFIG) as Record<string, unknown>;
+    delete globals.card_types;
+    const authority = createTestConfigAuthority(root(), { config: globals, prompts: 'project' });
+    expect(() => authority.loadEffective()).toThrow(/workflow compilation failed/);
+  });
+
+  it('preserves explicit typed inputs, resolves each shared hole to Lean and refuses missing typed-only hosts', () => {
+    const projectRoot = root();
+    materializeClassicTypedPrompts(projectRoot);
+    const authority = createTestConfigAuthority(projectRoot, { config: TEST_SAIVAGE_CONFIG, prompts: 'project' });
+    const typed = authority.loadEffective();
+    expect(projectEffectiveConfigForOutbound(typed.config).card_types).toEqual(TEST_SAIVAGE_CONFIG.card_types);
+    expect(typed.workflows.cardTypes.get('code')!.states.has('node:red')).toBe(true);
+    expect(typed.workflows.cardTypes.get('code')!.states.has('node:execute')).toBe(false);
+    const shared = 'agents/_shared/planner.md';
+    const installed = join(projectRoot, '.saivage/config/prompts');
+    const local = readFileSync(join(installed, shared), 'utf8');
+    rmSync(join(installed, shared));
+    const lean = join(resolveSystemTemplate('lean').promptRoot, shared);
+    const node = authority.loadEffective().workflows.cardTypes.get('project')!.states.get('node:plan')!;
+    if (node.kind !== 'node' || node.execution.kind !== 'agent') throw new Error('Expected plan');
+    expect(node.execution.selectedAgentPrompt.path).toBe(lean);
+    expect(readFileSync(lean, 'utf8')).not.toBe(local);
+    rmSync(join(installed, 'process/_shared/specialized-plan.md'));
+    expect(() => authority.loadEffective()).toThrow(/workflow compilation failed/);
   });
   it('selects a complete detached custom map without merging defaults',()=>{
     const projectRoot=root();materializeClassicTypedPrompts(projectRoot);
     const card_types=specializedCardTypes();
     card_types.project!.permitted_child_types=['goal'];
     const custom={project:card_types.project!,goal:{...card_types.goal!,permitted_child_types:[]}};
-    const selected=createTestConfigAuthority(projectRoot,{config:{...structuredClone(DEFAULT_SAIVAGE_CONFIG),card_types:custom}}).loadEffective();
+    const selected=createTestConfigAuthority(projectRoot,{config:{...structuredClone(TEST_SAIVAGE_CONFIG),card_types:custom}}).loadEffective();
     expect(Object.keys(selected.config.card_types)).toEqual(['project','goal']);
     expect(selected.workflows.cardTypes.get('project')!.states.get('node:review'))
       .toMatchObject({ descendantContext: { delivery: 'on_demand' } });
@@ -297,11 +317,11 @@ describe('restart-only resolved configuration authority',()=>{
   });
 
   it('preserves source comments, placeholders and omitted card types and returns only frozen candidate warnings', () => {
-    const config = structuredClone(TEST_SAIVAGE_CONFIG) as Record<string, unknown>;
+    const config = textChatConfig(DEFAULT_SAIVAGE_CONFIG) as Record<string, unknown>;
     delete config.card_types;
     config.server = { port: 8080, host: '${UNSET_HOST}' };
     config.providers = { ...TEST_SAIVAGE_CONFIG.providers, test: { ...TEST_SAIVAGE_CONFIG.providers.test, apiKey: '${UNSET_KEY}', baseUrl: '${TEST_ENDPOINT}' } };
-    const authority = createTestConfigAuthority(root(), { config, environment: { TEST_ENDPOINT: 'https://example.invalid/v1' } });
+    const authority = createTestConfigAuthority(root(), { config, prompts: 'project', environment: { TEST_ENDPOINT: 'https://example.invalid/v1' } });
     writeFileSync(authority.path, `# unrelated operator comment\n${readFileSync(authority.path, 'utf8')}`);
     expect(authority.loadEffective().warnings).toEqual([
       "Environment variable 'UNSET_KEY' is not set.",

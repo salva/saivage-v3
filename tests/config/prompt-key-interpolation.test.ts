@@ -4,14 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestConfigAuthority } from '../helpers/project-config.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
+import { createResolvedConfigAuthority } from '../../src/config/resolved-config-authority.js';
+import { DEFAULT_SAIVAGE_CONFIG } from '../../src/config/system-templates/registry.js';
 import { interpolateValue } from '../../src/config/env-interpolation.js';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function load(config: unknown, environment: Record<string, string> = {}) {
+function load(config: unknown, environment: Record<string, string> = {}, prompts: 'typed' | 'project' = 'typed') {
   const root = mkdtempSync(join(tmpdir(), 'prompt-key-')); roots.push(root);
-  const authority = createTestConfigAuthority(root, { config, environment });
-  return { authority, path: join(root, '.saivage/config/files-test.yaml') };
+  const authority = createTestConfigAuthority(root, { config, environment, prompts });
+  return { authority, path: authority.path, root };
 }
 function fixture(key: string) {
   const config = structuredClone(TEST_SAIVAGE_CONFIG);
@@ -47,15 +49,19 @@ function fixture(key: string) {
 
 describe('literal durable prompt keys through selected YAML', () => {
   it('selects current bundled workflows when the complete card-type map is omitted', () => {
-    const { card_types: _omitted, ...config } = structuredClone(TEST_SAIVAGE_CONFIG);
-    const effective = load(config).authority.loadEffective();
-    expect(Object.keys(effective.config.card_types)).toEqual(Object.keys(TEST_SAIVAGE_CONFIG.card_types));
+    const { card_types, ...config } = structuredClone(DEFAULT_SAIVAGE_CONFIG);
+    const effective = load(config, {}, 'project').authority.loadEffective();
+    expect(Object.keys(effective.config.card_types)).toEqual(Object.keys(card_types));
+    expect(effective.config.card_types).toEqual(card_types);
     for (const type of Object.values(effective.config.card_types)) expect(type.workflow.format_version).toBe(7);
   });
   it.each(['${POLICY_KEY}', ' prefix-${POLICY_KEY}-É ', '   '])('preserves every admitted leaf and compiled identity: %s', key => {
     const config = fixture(key);
-    const missing = load(config).authority.loadEffective();
-    const present = load(config, { POLICY_KEY: 'expanded-name' }).authority.loadEffective();
+    const { authority, path, root } = load(config);
+    const missing = authority.loadEffective();
+    const present = createResolvedConfigAuthority({
+      path, projectRoot: root, interpolationEnvironment: { POLICY_KEY: 'expanded-name' },
+    }).loadEffective();
     expect(missing.warnings).toEqual([]);
     expect(present.warnings).toEqual([]);
     expect(missing.config.card_types.goal).toEqual(config.card_types.goal);

@@ -35,13 +35,15 @@ function runCopySystemTemplatePromptsTest() {
   const root = mkdtempSync(join(tmpdir(), 'template-packaging-'));
   const output = join(root, 'dist');
   const copyTemplate = () => {
-    const template = resolveSystemTemplate('classic');
+    const template = resolveSystemTemplate('lean');
     const promptRoot = join(root, 'broken');
     cpSync(template.promptRoot, promptRoot, { recursive: true });
     return { ...template, config: structuredClone(template.config), promptRoot };
   };
   try {
-    assert(SYSTEM_TEMPLATES.map(template => template.name).join(',') === 'classic,classic-typed,paad-typed,classic-git,newloop,newloop2,lean', 'registry order changed');
+    assert(SYSTEM_TEMPLATES.map(template => template.name).join(',') === 'lean,classic-typed,classic-git', 'registry order changed');
+    const unrelated = join(output, 'src/config/system-templates/unrelated');
+    write(unrelated, 'template.js', 'preserve');
     const packaged = copySystemTemplatePrompts({ distRoot: output });
     assert(packaged.length === SYSTEM_TEMPLATES.length, 'missing packaged profile');
     for (const entry of packaged) {
@@ -49,11 +51,11 @@ function runCopySystemTemplatePromptsTest() {
       assert(Object.isFrozen(collectTemplatePromptClosure({ template, provisioning: entry.name === 'classic-git' ? SYNTHETIC_GIT_PROVISIONING : undefined })), 'closure must be frozen');
       assertTreesEqual(template.promptRoot, entry.outputRoot);
     }
-    const classicOutput = packaged.find(entry => entry.name === 'classic').outputRoot;
-    write(classicOutput, 'stale.md', 'stale');
+    const leanOutput = packaged.find(entry => entry.name === 'lean').outputRoot;
+    write(leanOutput, 'stale.md', 'stale');
     copySystemTemplatePrompts({ distRoot: output });
-    assert(!existsSync(join(classicOutput, 'stale.md')), 'stale output survived');
-    assertTreesEqual(resolveSystemTemplate('classic').promptRoot, classicOutput);
+    assert(!existsSync(join(leanOutput, 'stale.md')), 'stale output survived');
+    assertTreesEqual(resolveSystemTemplate('lean').promptRoot, leanOutput);
 
     const union = join(root, 'union');
     for (const [path, text] of Object.entries({
@@ -83,6 +85,8 @@ function runCopySystemTemplatePromptsTest() {
     for (const entry of copySystemTemplatePrompts({ templates: custom, distRoot: output })) {
       assertTreesEqual(custom.find(template => template.name === entry.name).promptRoot, entry.outputRoot);
     }
+    assert(existsSync(join(unrelated, 'template.js')), 'imported packaging pruned unrelated output');
+    assertTreesEqual(resolveSystemTemplate('lean').promptRoot, leanOutput);
     const outside = join(root, 'outside');
     write(outside, 'analyst.md', 'outside {{vocabularySnippet}}');
     const escaped = minimalSystemTemplate(union);
@@ -96,7 +100,7 @@ function runCopySystemTemplatePromptsTest() {
     write(broken.promptRoot, 'extra.md', 'unselected');
     expectThrows(() => copySystemTemplatePrompts({ templates: [broken], distRoot: output }), /must contain exactly its compiled closure/u);
     rmSync(join(broken.promptRoot, 'extra.md'));
-    const selected = join(broken.promptRoot, 'process/_shared/execute.md');
+    const selected = join(broken.promptRoot, 'process/code/execute.md');
     const bytes = readFileSync(selected);
     rmSync(selected);
     expectThrows(() => copySystemTemplatePrompts({ templates: [broken], distRoot: output }), /ENOENT|execute\.md/u);
@@ -117,7 +121,7 @@ function runIndependentPromptEditsTest() {
   try {
     // Both paths were formerly subject to cross-profile byte equality.
     for (const path of ['process/project/specialized-plan.md', 'agents/_shared/oversight.md']) {
-      const templates = ['classic', 'classic-typed', 'paad-typed', 'newloop'].map(name => {
+      const templates = ['lean', 'classic-typed', 'classic-git'].map(name => {
         const template = resolveSystemTemplate(name);
         const promptRoot = join(root, path.replaceAll('/', '-'), name);
         cpSync(template.promptRoot, promptRoot, { recursive: true });

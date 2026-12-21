@@ -98,7 +98,7 @@ describe('start command typed inputs', () => {
   it.each([
     ['--git-delivery-branch', 'main'],
     ['--git-delivery-branch', 'main', '--git-delivery-branch', 'other'],
-    ['--profile', 'classic', '--git-delivery-branch', 'main', '--git-private-ref-namespace', 'refs/saivage/test', '--git-source-roots', '["."]', '--git-excluded-paths', '[".git",".saivage"]'],
+    ['--profile', 'classic-typed', '--git-delivery-branch', 'main', '--git-private-ref-namespace', 'refs/saivage/test', '--git-source-roots', '["."]', '--git-excluded-paths', '[".git",".saivage"]'],
     ['--git-delivery-branch', 'main', '--git-private-ref-namespace', 'refs/saivage/test', '--git-source-roots', 'not-json', '--git-excluded-paths', '[".git",".saivage"]'],
     ['--git-delivery-branch', 'HEAD', '--git-private-ref-namespace', 'refs/saivage/test', '--git-source-roots', '["."]', '--git-excluded-paths', '[".git",".saivage"]'],
     ['--git-delivery-branch', 'main', '--git-private-ref-namespace', 'refs/saivage/test', '--git-source-roots', '["src/**"]', '--git-excluded-paths', '[".git",".saivage"]'],

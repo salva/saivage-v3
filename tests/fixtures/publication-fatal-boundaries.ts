@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 import { appendFileSync, closeSync, fstatSync, fsyncSync, mkdtempSync, openSync, renameSync, writeSync } from 'node:fs';
@@ -272,7 +273,7 @@ if (mode === 'action-node-publication' || mode === 'card-hook-publication' || mo
       [outcome, { target: { terminal: 'BLOCKED', promote: 'current', export_records: [] } }]));
     workflow.after_activation_commit = { statuses: ['blocked'], execution: { kind: 'action', action: 'acme.inspect', contract_version: 1, config: {}, inputs: {} } };
   }
-  const compiled = compileProjectWorkflows(config, { operationPlugins: [{ namespace: 'acme', operations: { inspect: {
+  const compiled = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot, operationPlugins: [{ namespace: 'acme', operations: { inspect: {
     id: 'acme.inspect', provider: { kind: 'plugin', name: 'acme' }, contractVersion: 1, bindings: [isHook ? 'after_activation_commit' : 'node'],
     config: z.object({}).strict(), inputs: {}, outcomes: { finished: {} }, retainFields: [],
     output: null, artifacts: () => [],

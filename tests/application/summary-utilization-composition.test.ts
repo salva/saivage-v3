@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -71,7 +72,7 @@ describe('configured summary utilization through production composition', () => 
       },
     };
     const registry = new ProviderRegistry(config);
-    const workflows = bindRuntimeWorkflows(compileProjectWorkflows(config), new ModelRouter(registry), registry,
+    const workflows = bindRuntimeWorkflows(compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }), new ModelRouter(registry), registry,
       config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
     const processes = new ManagedProcessGroupRegistry();
     const freshness = { runtimeChanged: jest.fn(), cardProjectionChanged: jest.fn(), agentMembershipChanged: jest.fn(), conversationChanged: jest.fn(), llmExchangeChanged: jest.fn() };

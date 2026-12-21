@@ -18,17 +18,9 @@ or [workflow changes](#configure-workflows-and-records). After editing,
 
 ## Choose a fresh profile
 
-Bare fresh `init` selects `classic-typed`. To choose another bundle, specify
+Bare fresh `init` selects `lean`. To choose another bundle, specify
 `--profile NAME` at that same step. Only `classic-git` enables native Git.
 
-- **Specialized steps by work type:** keep `classic-typed`. For simpler
-  project/goal planning and review with single-node leaves, choose `classic`.
-- **Different guidance on the same typed graphs:** `paad-typed` adapts
-  [planning and architecture review](../architecture/prompts.md#optional-paad-typed-guidance);
-  `newloop` emphasizes [intent, progressive planning and evidence](../architecture/prompts.md#optional-newloop-guidance)
-  for code or other assets. Both use the unextended typed base.
-- **Explicit challenge, acceptance and debt decisions:** [newloop2](../spec/system-specification.md#newloop2-explicit-review-loop)
-  changes the graph, including a goal-only return for incorporation.
 - **Separate design and delivery reviews with fewer prescribed leaf steps:**
   [lean](../spec/system-specification.md#lean-design-and-delivery) gives each project
   and goal four sessions: Planner writes `plan.md`, Design Reviewer checks the
@@ -36,21 +28,18 @@ Bare fresh `init` selects `classic-typed`. To choose another bundle, specify
   assesses delivery. Each leaf has a single Executor. With Analyst and Oversight
   that's seven agents on five routes: `manager` shares `planner` and
   `design-reviewer` shares `reviewer`.
-- **Native source ownership on classic graphs:** `classic-git` needs
+- **Specialized steps by work type:** `classic-typed` stages work such as
+  code repair and test verification. Native Git stays off.
+- **Native source ownership with single-node execution leaves:** `classic-git` needs
   [separate commissioning](#commission-native-git), not the trial's default init.
 
 All include nine types: project, goal, architecture, code, test, doc, data, research
-and ops. Root review returns to Planner assessment except in `newloop2`
-(Reviewer debt decision) and `lean` (Acceptance Reviewer decides). The
+and ops. In Lean the Acceptance Reviewer decides whether delivery meets
+the objective. In both alternatives approved root review returns to the Planner. The
 [exact graph table](../spec/system-specification.md#shipped-project-completion-and-profile-graphs)
 shows the outcomes rather than relying on role names.
 
 ### What changes besides the graph?
-
-Using [Curtis Poe's PAAD](https://curtispoe.org/paad/) to challenge an
-early specification outside Saivage doesn't require or select `paad-typed`.
-The shipped `newloop` and `paad-typed` profiles change instructions. Neither comes with evidence of a
-measured improvement in model quality. Newloop enables no optional quality tools.
 
 After fresh init and before first launch, compare the selected
 [project guidance hooks](../architecture/prompts.md#project-specific-guidance-hooks)
@@ -58,7 +47,7 @@ with your development rules. The [trial's four fragments](getting-started.md#tar
 illustrate the fresh default only. Preserve existing customizations; later
 changes need [stopped adoption](../runbook/state-adoption.md#selected-configuration-and-prompts).
 
-Only the default (Planner, Executor, Reviewer) and Lean (all five card agents)
+Only Lean (all five card agents) and `classic-typed` (Planner, Executor, Reviewer)
 grant `resolve_workspace_url` out of the box. Both set `agents.reviewer.project_descendant_delivery: on_demand`
 for root review instead of sending a detailed descendant inventory.
 This changes the automatic message, not review scope, access or acceptance.
@@ -70,12 +59,12 @@ still get the inventory. For existing projects, see
 With YAML absent, init compiles against selected prompts and existing overrides,
 copies missing prompts without overwriting existing destinations, writes the
 marker and publishes YAML last. Omitting `card_types` selects the complete
-bundled classic-typed type map, not a merge with a partial custom map. Supply a complete
+bundled Lean type map, not a merge with a partial custom map. Supply a complete
 closed map when defining it yourself. Verify the compiled result in **System →
 Installed workflows** after an authorized fresh start, not merely saved YAML.
-Hand-authored inputs relying on omitted maps or bundled prompt fallback can resolve
-differently or fail under a new release; a changed source default does not establish
-safe adoption of retained state.
+Omission won't supply matching agents or grants. Missing local hosts and
+includes fall back individually to Lean (native: `classic-git`), even with a
+typed marker. That can change the instructions or fail compilation.
 
 ## Wire provider, routes and summary
 
@@ -148,7 +137,9 @@ happen at request setup. Startup checks local declarations, not remote access.
 
 Keep generated routes and compaction and populate providers instead. Project
 and goal Planner use `candidates: [gpt-6.3-astra]`, `temperature: 0.7`,
-`max_tokens: 4096`. Planner needs tools and exclusive choice, not images.
+`max_tokens: 4096`. In Lean the Manager shares this route. Both need tools
+and exclusive choice, not images. Both Lean reviewers share `reviewer` and
+need image input while they have `view_image`.
 Only Oversight uses `planning` (prefers `gpt-5.6`). Analyst and Executor
 select `gpt-6.2-sol` directly; Reviewer uses `review`, preferring that same ID.
 List each exact model at provider level and on any intended restricted account.
@@ -202,8 +193,10 @@ and profiles. Saving alone doesn't rebind agents.
 ## Select agents, tools and skills
 
 Start from the generated agent declaration; edit its exact capability grants rather
-than adding a broad global grant. This reduced Planner declaration illustrates the
-singular grammar, not the complete shipped tool inventory:
+than adding a broad global grant. This reduced `classic-typed` Planner example
+illustrates the grammar, not a complete inventory. Don't copy it to Lean:
+the Manager controls children and writes status and child briefs there,
+and neither Planner nor Manager can write workspace files or save fetches.
 
 ```yaml
 planner:
@@ -415,7 +408,7 @@ cd -- "/absolute/path/to/fresh-delivery" &&
 
 Supply all four values once. Partial, duplicate or
 OFF-profile options fail. Supplied values must match any preserved complete
-ON policy exactly. The classic builder supplies squash, preservation and
+ON policy exactly. The `classic-git` builder supplies squash, preservation and
 review/correction bindings. Compilation alone does not commission a repository:
 the lifecycle-held initializer does, leaving the delivery checkout selected
 without a Run. See [native Git ownership](../architecture/system-architecture.md#native-git-dependent-implementation-boundary)

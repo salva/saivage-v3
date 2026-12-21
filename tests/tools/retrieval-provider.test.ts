@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { afterEach, describe, expect, it } from '@jest/globals';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -121,7 +122,7 @@ describe('configured observed source tool surfaces', () => {
   it('preserves a narrowed executor grant through actual compiled card nodes and leaves Oversight unchanged', () => {
     const config=structuredClone(TEST_SAIVAGE_CONFIG);
     config.agents.executor!.capabilities.grants = config.agents.executor!.capabilities.grants.map((grant) => ({ ...grant, tools: grant.tools.filter(name=>name!=='query_observed_collections') })).filter((grant) => grant.tools.length > 0);
-    const compiled=compileProjectWorkflows(config);
+    const compiled=compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot });
     let nodes=0;
     for(const workflow of compiled.cardTypes.values()) for(const state of workflow.states.values()) {
       if(state.kind!=='node'||state.execution.kind!=='agent'||state.execution.agent.name!=='executor')continue;

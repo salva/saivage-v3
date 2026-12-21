@@ -8,14 +8,10 @@ import { ordinaryAdmittedExecutionAuthority } from '../../src/contracts/index.js
 import type { CandidateRequestPlan } from '../../src/contracts/index.js';
 import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.js';
 import type { SummarizerProviderPort } from '../../src/runtime/actors/compaction/summarizer.js';
-import { bindRuntimeWorkflows } from '../../src/runtime/card-process/card-process-config.js';
 import type { McpToolInvocationPort } from '../../src/mcp/manager-api.js';
 import { ChildInvocationLease } from '../../src/runtime/actors/child-invocation-wait.js';
 import type { LlmToolInvocationContext, ToolInvocationIdentity } from '../../src/runtime/actors/executing-llm-snapshot.js';
-import { TEST_WORKFLOWS } from './canonical-project.js';
-import { TEST_SAIVAGE_CONFIG } from './test-saivage-config.js';
-import { ProviderRegistry } from '../../src/agents/provider.js';
-import { ModelRouter } from '../../src/agents/model-router.js';
+import { TEST_RUNTIME_WORKFLOWS } from './canonical-project.js';
 
 export const testCompactionPolicy: AutonomousCompactionPolicy = {
   context_utilization_fraction: 0.8,
@@ -145,7 +141,7 @@ export const testAutonomousCompaction = {
   compactionConfig: testCompactionPolicy,
   summarizerProvider: unusedSummarizerProvider,
   mcpToolInvocation: unusedMcpToolInvocation,
-  workflows: (()=>{const registry=new ProviderRegistry(TEST_SAIVAGE_CONFIG);return bindRuntimeWorkflows(TEST_WORKFLOWS,new ModelRouter(registry),registry,TEST_SAIVAGE_CONFIG.compaction.context_utilization_fraction, { internalAnalystEnabled: true });})(),
+  workflows: TEST_RUNTIME_WORKFLOWS,
 };
 
 export function toolsOpts(extra: Partial<LlmCompleteOptions> = {}): LlmCompleteOptions {

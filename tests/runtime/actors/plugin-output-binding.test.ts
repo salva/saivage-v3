@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../../helpers/system-template-config.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { expect, it, jest } from '@jest/globals';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -121,7 +122,7 @@ it.each([0, 3, -1])(
         ]),
       ),
     };
-    const compiled = compileProjectWorkflows(config, {
+    const compiled = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot,
       operationPlugins: [{ namespace: 'fixture', operations: { inspect: source, consume } }],
     });
     const registry = new ProviderRegistry(config);

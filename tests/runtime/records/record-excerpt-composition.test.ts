@@ -1,3 +1,4 @@
+import { templateConfig } from '../../helpers/system-template-config.js';
 import { describe, expect, it } from '@jest/globals';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,11 +22,11 @@ const session = 'agent:planner:project' as const;
 const candidate = { provider: 'test', account: null, model: 'test' } as const;
 
 describe('bundled record excerpt composition', () => {
-  it.each(['classic', 'classic-typed', 'paad-typed', 'newloop'] as const)('uses the selected %s host after zero-tail coverage of an accepted prompt', async name => {
+  it.each(['classic-typed','classic-git'] as const)('uses the selected %s host after zero-tail coverage of an accepted prompt', async name => {
     const root = mkdtempSync(join(tmpdir(), 'record-accepted-coverage-'));
     try {
       const template = resolveSystemTemplate(name);
-      const config = effectiveSaivageConfigSchema.parse(structuredClone(template.config));
+      const config = effectiveSaivageConfigSchema.parse(templateConfig(template));
       const workflows = compileProjectWorkflows(config, { projectRoot: root, defaultPromptRoot: template.promptRoot });
       const files = initProjectTree(root, workflows);
       const node = workflows.cardTypes.get('project')!.states.get('node:plan')!;
@@ -83,17 +84,17 @@ describe('bundled record excerpt composition', () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
-  it.each(['classic', 'classic-typed', 'paad-typed', 'newloop'] as const)('retains actual %s excerpt and draft facts through summary, zero-tail compaction and re-entry', async name => {
+  it.each(['classic-typed','classic-git'] as const)('retains actual %s excerpt and draft facts through summary, zero-tail compaction and re-entry', async name => {
     const root = mkdtempSync(join(tmpdir(), 'record-excerpt-composition-'));
     try {
-      initProjectTree(root);
       const template = resolveSystemTemplate(name);
-      const config = effectiveSaivageConfigSchema.parse(structuredClone(template.config));
+      const config = effectiveSaivageConfigSchema.parse(templateConfig(template));
       // Exercise the existing protected-prompt contract, not a new retention policy.
       config.card_types.project!.workflow.nodes.plan!.record_prompts!.forEach(input => {
         input.prompt.compactable = false;
       });
       const workflows = compileProjectWorkflows(config, { projectRoot: root, defaultPromptRoot: template.promptRoot });
+      initProjectTree(root, workflows);
       const node = workflows.cardTypes.get('project')!.states.get('node:plan')!;
       if (node.kind !== 'node') throw new Error('Missing plan node.');
       const store = new CardService(root, workflows);

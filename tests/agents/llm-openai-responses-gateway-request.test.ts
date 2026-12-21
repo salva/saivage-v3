@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.js';
 import { responsesProducerAccountId } from '../../src/agents/llm-openai-responses-account.js';
@@ -16,7 +17,7 @@ const ADAPTER = selectLlmProtocolAdapter('openai-responses');
 const CAPABILITIES = { transportProtocol: 'openai-responses' as const, imageInput: false, toolsMode: 'native' as const, exclusiveToolChoiceSupport: 'native' as const, responsesReasoning: { effort: 'medium' as const }, quirks: [] };
 const MSG: AgentMessage = { id: 'm1', session_id: 'agent:analyst:global', role: 'user', kind: 'text', content: 'hi', context_policy: { kind: 'content', storage: 'durable', replacement: { kind: 'retain' }, audience: 'primary_and_summarizer', evidence: { kind: 'none' }, compactable: true }, round_id: 'r-user-00000000000000000000000000000000', message_index: 0, block_index: 0, timestamp: '2026-01-01T00:00:00.000Z' };
 const TOOL: ToolDefinition = { type: 'function', function: { name: 'read_file', description: 'read', parameters: { type: 'object', properties: { path: { type: 'string' } } } } };
-const PROCESS = compileProjectWorkflows(structuredClone(TEST_SAIVAGE_CONFIG)).cardTypes.get('project')!;
+const PROCESS = compileProjectWorkflows(structuredClone(TEST_SAIVAGE_CONFIG), { defaultPromptRoot: typedPromptRoot }).cardTypes.get('project')!;
 const TERMINAL_TOOL = nodeResultToolDefinition(PROCESS, 'node:plan');
 
 afterEach(() => { jest.restoreAllMocks(); });

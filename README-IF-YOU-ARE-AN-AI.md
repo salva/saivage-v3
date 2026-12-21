@@ -122,12 +122,10 @@ mapping, guest sudo, exact mounts/modes and runtime-user probe result.
 ## Stage 4 — Initialize and configure without state loss
 
 Only a fresh target follows this path. [Choose the profile](docs/guides/configuration.md#choose-a-fresh-profile)
-**before init**. Bare `init` selects `classic-typed` with native Git off.
-For simpler graphs append `--profile classic` to the init command instead.
-Other OFF choices use `--profile NAME`: `paad-typed` and `newloop` change
-guidance on the typed graphs; `newloop2` and `lean` change the graphs.
-Newloop covers code or other assets; source qualification is not evidence of model
-compliance or improved quality.
+**before init**. Bare `init` and `init --profile lean` select Lean: separate
+planning, design review, management and acceptance, with single-step execution
+leaves. For staged specialist work append `--profile classic-typed` to the
+command below instead. Both leave native Git off.
 
 For `classic-git`, follow the [separate provisioning and commissioning rules](docs/guides/configuration.md#commission-native-git)
 instead of the default command. Require specific native-Git authority and all
@@ -141,13 +139,23 @@ cd -- "<TARGET_GUEST_PATH>" &&
   node "<SAIVAGE_GUEST_PATH>/bin/saivage.js" init
 ```
 
-Require exit 0, `Project layout initialized at` with the expected canonical
-target path and `Configuration materialized from template` with the chosen
-profile. Stop on failure, mismatch or unexpected existing inputs. Init may
-already have written files; don't clean up or blindly retry.
+Require exit 0 and both lines, substituting the canonical guest target path
+and the exact selected name (`lean` for the command above):
+
+```text
+Project layout initialized at <TARGET_GUEST_PATH>
+Configuration materialized from template <PROFILE>
+```
+
+Check `.saivage/config/template.json` for that `template` and the release's
+`saivage_version`. Before customization compare the fresh YAML and entire
+local prompt tree with the chosen materialization. Init copies only missing
+prompt files. Stop on failure, mismatch or unexpected existing inputs. Init
+may already have written files; don't clean up or blindly retry.
 
 Existing-config init preserves YAML, prompts and marker; an explicit profile must
-match retained template metadata. It does not switch profiles. Later changes use
+still be registered and match retained template metadata. Neither the marker
+nor retained init pins fallback prompts or switches workflows. Later changes use
 [authorized stopped reconciliation](docs/runbook/state-adoption.md#selected-configuration-and-prompts).
 Preserve configuration, identity, credentials and
 generated state. Report pre-existing versus newly published configuration,
@@ -169,7 +177,9 @@ and [adoption decision](docs/runbook/state-adoption.md#choose-the-operation), no
 setup shortcut. A backup's existence is not proof that it completed successfully.
 
 Ask now for authorized provider/model and spending constraints. Keep the complete
-generated topology; configure every required named route and one exact enabled
+generated topology. In Lean, wire all five routes for seven agents: Manager
+shares `planner`, Design Reviewer shares `reviewer`, and Analyst, Oversight
+and Executor each have their own route. Configure every required route and one exact enabled
 compaction `summarizer_candidate` (provider, nullable account, model). Choose a
 strong tool-capable model with the actual selected transport/image capabilities,
 not an invented capability declaration. Follow the
@@ -376,8 +386,15 @@ actual result; otherwise leave that decision to the owner.
 
 ## Stage 7 — Hand off and separate later operations
 
-Leave a secret-free handoff: actual profile (`classic-typed` for bare fresh init,
-`classic` only by explicit selection), URL/access boundary, exact container/unit/release,
+Explain who owns the next decision in the selected workflow. In Lean the
+Planner proposes a plan and the Design Reviewer challenges it. Manager checks
+design approval even on direct re-entry, dispatches children and coordinates
+repairs. The acceptance Reviewer judges combined delivery against the brief;
+check `review.md` and actual completion, since pending notifications can
+return approval to Manager.
+
+Leave a secret-free handoff: actual profile and native Git status, verified
+marker and effective inputs, URL/access boundary, exact container/unit/release,
 runtime user, both mappings, provider/model names, credential location, health/log/
 rebuild commands, verification evidence, unresolved items and whether execution is
 stopped or separately authorized Run actually occurred. Link the installed `/docs/`

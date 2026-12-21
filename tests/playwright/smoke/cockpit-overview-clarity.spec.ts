@@ -1,3 +1,4 @@
+import { TYPED_CONFIG, typedPromptRoot } from '../../helpers/system-template-config.js';
 import { expect, test, type Locator, type Page, type Route, type TestInfo } from '@playwright/test';
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
 import type { WorkflowPresentation } from '../../../src/contracts/operator-api-workflows.js';
@@ -369,6 +370,7 @@ async function inspectRow(row: Locator, page: Page, info: TestInfo, name: string
 for (const scenario of [
   { type: 'code', nodeId: 'green', width: 1920, height: 1080 },
   { type: 'goal', nodeId: 'review', width: 900, height: 700 },
+  { type: 'goal', nodeId: 'manage', width: 900, height: 720 },
   { type: 'action', nodeId: 'node-01', width: 900, height: 700 },
   { type: 'action', nodeId: 'node-01', width: 1920, height: 1080 },
 ] as const) {
@@ -377,9 +379,9 @@ for (const scenario of [
   const name = `workflow-${type}-${width}x${height}${zoom ? '-text150' : ''}`;
   test(`${name}: read configured routes in the keyboard scrollport`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
-    expect(DEFAULT_SYSTEM_TEMPLATE).toBe('classic-typed');
+    expect(DEFAULT_SYSTEM_TEMPLATE).toBe('lean');
     const sample = type === 'action' ? actionSample() : {
-      graph: projectWorkflowPresentation(compileProjectWorkflows(DEFAULT_SAIVAGE_CONFIG).cardTypes.get(type)!),
+      graph: projectWorkflowPresentation((type === 'code' ? compileProjectWorkflows(TYPED_CONFIG, { defaultPromptRoot: typedPromptRoot }) : compileProjectWorkflows(DEFAULT_SAIVAGE_CONFIG)).cardTypes.get(type)!),
       nodeId,
     };
     const { fixture, base } = await setup(page, sample);
@@ -422,12 +424,14 @@ for (const scenario of [
       const back = map.locator('[data-node-id="refactor"] li').filter({ hasText: 'regressed' });
       await expect(back.locator('.route-target')).toHaveText('to node green');
       await inspectRow(back, page, info, `${name}-return`);
+    } else if (nodeId === 'manage') {
+      await inspectRow(items.filter({ hasText: 'ready_for_review' }), page, info, `${name}-review`);
     } else if (type === 'goal') {
       const approved = items.filter({ has: page.getByText('approved', { exact: true }) });
       await expect(approved.locator('.route-facts')).toHaveText([
         'approved · default', 'approved · route approved:pending-notifications · pending_notifications',
       ]);
-      await expect(approved.locator('.route-target')).toHaveText(['to terminal DONE', 'to node handle-notifications']);
+      await expect(approved.locator('.route-target')).toHaveText(['to terminal DONE', 'to node manage']);
       await inspectRow(approved.first(), page, info, `${name}-approved`);
       await inspectRow(approved.last(), page, info, `${name}-pending`);
     } else {
@@ -441,7 +445,7 @@ for (const scenario of [
     await header.evaluate(element => { element.scrollTop = element.scrollHeight; });
     const records = map.locator('.flow-labels').last().locator('li');
     await expect(records).toHaveText(sample.graph.records.map(record => record.name + (record.bootstrap ? ' (bootstrap)' : '')));
-    if (type === 'goal') await expect(records.filter({ hasText: 'review.md' })).toHaveCount(1);
+    if (type === 'goal') await expect(records.filter({ hasText: /^review\.md$/ })).toHaveCount(1);
     await expect(records.last()).toBeInViewport({ ratio: 1 });
     const end = await header.evaluate(element => element.scrollTop);
     await overview.evaluate(element => { element.scrollTop = element.scrollHeight; });

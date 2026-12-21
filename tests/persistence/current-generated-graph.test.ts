@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { afterEach, describe, expect, it } from '@jest/globals';
 import {
@@ -572,14 +573,14 @@ function renamedCardAgentWorkflows(): CompiledProjectWorkflows {
   value.agents['executor-v2'] = { ...value.agents.executor! };
   value.card_types.code!.workflow.notification_recipient = 'executor-v2';
   for (const node of Object.values(value.card_types.code!.workflow.nodes)) agentExecution(node).agent = 'executor-v2';
-  return compileProjectWorkflows(value);
+  return compileProjectWorkflows(value, { defaultPromptRoot: typedPromptRoot });
 }
 function renamedAnalystWorkflows(): CompiledProjectWorkflows {
   const value = config();
   value.agents['analyst-v2'] = { ...value.agents.analyst! };
   value.agents.analyst!.capabilities.grants = value.agents.analyst!.capabilities.grants.map((grant) => ({ ...grant, tools: grant.tools.filter(tool => tool !== 'queue_notification') })).filter((grant) => grant.tools.length > 0);
   value.analyst_agent = 'analyst-v2';
-  return compileProjectWorkflows(value);
+  return compileProjectWorkflows(value, { defaultPromptRoot: typedPromptRoot });
 }
 function optionalStream(root: string): string {
   return cardRecordHeadFile(root, 'project', testRecordDefinition('status.md', 'project'));

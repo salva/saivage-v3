@@ -39,7 +39,7 @@ const call = (name: string, args: object): Call => ({ name, args });
 const write = (card: string, record: string, content: string) => call('write', { path: `record:///${record}?card=${card}`, content });
 const emit = (outcome: string) => call('emit_result', { outcome, summary: `Bounded fixture ${outcome}` });
 const activate = () => call('activate_card', { card_id: 'card-a', instructions: 'Use the current accepted assignment and retain actual evidence.' });
-const create = () => call('create_card', { type: 'code', title: 'Same child', bootstrap_content: 'Original bounded requirement' });
+const create = () => call('create_card', { type: 'doc', title: 'Same child', bootstrap_content: 'Original bounded requirement' });
 
 // Commission the actual selected bundle and dispatch every model call through its
 // admitted tool/actor surface. No handcrafted accepted result or native-source port.
@@ -48,7 +48,7 @@ async function run(native: boolean, configure: (config: EffectiveSaivageConfig) 
   options: { resumeStopped?: boolean; observe?: (supervisor: ReturnType<typeof createSupervisorRuntimeApi>, cards: CardService, root: string) => () => void } = {}) {
   const root = publicNativeProject();
   stage('project-created', { root });
-  const init = publicNativeCli(root, 'init', ...(native ? nativeOptions : ['--profile', 'classic']));
+  const init = publicNativeCli(root, 'init', ...(native ? nativeOptions : ['--profile', 'classic-typed']));
   stage('cli-init-returned', { status: init.status, error: init.error?.message });
   if (init.status !== 0) throw new Error(init.stderr);
   const config = effectiveSaivageConfigSchema.parse(parse(readFileSync(join(root, '.saivage/saivage.yaml'), 'utf8')));
@@ -189,6 +189,7 @@ async function review(mode: string, record: string) {
     let brief: unknown, source: unknown;
     let sawViolation = false;
     const result = await run(mode === 'on', config => {
+      if (mode === 'off') delete config.agents.reviewer!.project_descendant_delivery;
       config.agents.planner!.capabilities.grants.find(grant => grant.tools.includes('write'))!.resources!.push({ kind: 'record', scopes: ['children'], patterns: [record] });
       if (record !== 'status.md') {
         for (const type of Object.values(config.card_types)) type.records[record] = { ...type.records['status.md']!, initialization: undefined };
@@ -299,7 +300,7 @@ async function boundary(detail: string) {
         if (fresh.kind !== 'found') throw new Error('Missing root tree');
         expect(fresh.value[0]!.ordinary).toEqual(old.value[0]!.ordinary);
         expect(fresh.value[0]!.headId).not.toBe(old.value[0]!.headId);
-      } else if (detail === 'verify-membership') addedChild = cards.create({ parent: 'project', type: 'code', title: 'New reached child', bootstrap_content: 'New bounded assignment', created_by: 'planner', bootstrap_author: { kind: 'card-agent', agent: 'planner', card_id: 'project' } }).id;
+      } else if (detail === 'verify-membership') addedChild = cards.create({ parent: 'project', type: 'doc', title: 'New reached child', bootstrap_content: 'New bounded assignment', created_by: 'planner', bootstrap_author: { kind: 'card-agent', agent: 'planner', card_id: 'project' } }).id;
       else if (detail === 'verify-same-text') {
         const before = accepted(cards, 'card-a', 'evidence.md');
         cards.acceptRecord('card-a', 'evidence.md', 'Intervening evidence', { kind: 'agent', agent: 'analyst' });

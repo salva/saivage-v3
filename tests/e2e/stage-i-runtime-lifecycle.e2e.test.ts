@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CardService, testAutonomousCompaction } from '../helpers/classic-project.js';
+import { CardService } from '../helpers/canonical-project.js';
+import { testAutonomousCompaction } from '../helpers/llm-test-helpers.js';
 import { workflowResult } from '../helpers/workflow-result.js';
 import { ManagedProcessGroupRegistry } from '../../src/runtime/managed-process-group-registry.js';
 import { ProcessRunner } from '../../src/runtime/process-runner.js';
@@ -16,7 +17,7 @@ import type { LlmCompleteResult, ProviderTurnCompletion } from '../../src/contra
 import { appendConversationBatch, readConversation } from '../../src/persistence/conversation-file.js';
 import { EXPECTED_RECOVERY_PRESENTATION } from '../helpers/recovery-presentation.js';
 import { type AgentMessage, MODEL_RECOVERY_NOTICE_TEXT } from '../../src/schemas/index.js';
-import { initProjectTree } from '../helpers/classic-project.js';
+import { initProjectTree } from '../helpers/canonical-project.js';
 import { scriptedAdmissionProvider } from '../helpers/llm-test-helpers.js';
 import { RuntimeGate } from '../../src/runtime/runtime-gate.js';
 import { ACTIVITY_ROW_POLICY, TEXT_ROW_POLICY, toolRowPolicies } from '../helpers/row-policy-fixtures.js';
@@ -99,7 +100,7 @@ describe('Stage-I runtime lifecycle E2E', () => {
     roots.push(projectRoot);
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
-    const child = cards.create({ type: 'code', parent: 'project', title: 'Child', bootstrap_content: 'Execute', created_by: 'planner' });
+    const child = cards.create({ type: 'doc', parent: 'project', title: 'Child', bootstrap_content: 'Execute', created_by: 'planner' });
     cards.setStatus('project', 'running');
     cards.setStatus(child.id, 'running');
     const inputs: LlmInvocationInput[] = [];
@@ -157,7 +158,7 @@ describe('Stage-I runtime lifecycle E2E', () => {
     roots.push(projectRoot);
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
-    const active = cards.create({ type: 'code', parent: 'project', title: 'Active', bootstrap_content: 'Execute', created_by: 'planner' });
+    const active = cards.create({ type: 'doc', parent: 'project', title: 'Active', bootstrap_content: 'Execute', created_by: 'planner' });
     const done = cards.create({ type: 'test', parent: 'project', title: 'Done', bootstrap_content: 'Done', created_by: 'planner' });
     cards.setStatus(done.id, 'running');
     cards.commitActivationOutcome(done.id, { status: 'done', summary: 'kept', result: workflowResult('DONE','kept') }, '2026-07-16T00:00:00.000Z');
@@ -194,7 +195,7 @@ describe('Stage-I runtime lifecycle E2E', () => {
     roots.push(projectRoot);
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
-    const leaf = cards.create({ type: 'code', parent: 'project', title: 'Interrupted leaf', bootstrap_content: 'Execute', created_by: 'planner' });
+    const leaf = cards.create({ type: 'doc', parent: 'project', title: 'Interrupted leaf', bootstrap_content: 'Execute', created_by: 'planner' });
     cards.setStatus('project', 'running');
     cards.setStatus(leaf.id, 'running');
     appendOpenMatchedRound(projectRoot, leaf.id);
@@ -224,7 +225,7 @@ describe('Stage-I runtime lifecycle E2E', () => {
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
     const goal = cards.create({ type: 'goal', parent: 'project', title: 'Stopped gap', bootstrap_content: 'Plan', created_by: 'planner' });
-    const leaf = cards.create({ type: 'code', parent: goal.id, title: 'Ownerless running leaf', bootstrap_content: 'Execute', created_by: 'planner' });
+    const leaf = cards.create({ type: 'doc', parent: goal.id, title: 'Ownerless running leaf', bootstrap_content: 'Execute', created_by: 'planner' });
     cards.setStatus('project', 'running');
     cards.setStatus(leaf.id, 'running');
     const versions = new Map(cards.list().map((card) => [card.id, card.version_seq]));
@@ -247,7 +248,7 @@ describe('Stage-I runtime lifecycle E2E', () => {
     initProjectTree(projectRoot);
     const cards = new CardService(projectRoot);
     const goal = cards.create({ type: 'goal', parent: 'project', title: 'Stopped gap', bootstrap_content: 'Plan', created_by: 'planner' });
-    const leaf = cards.create({ type: 'code', parent: goal.id, title: 'Ownerless running leaf', bootstrap_content: 'Execute', created_by: 'planner' });
+    const leaf = cards.create({ type: 'doc', parent: goal.id, title: 'Ownerless running leaf', bootstrap_content: 'Execute', created_by: 'planner' });
     const runtime = supervisor(projectRoot, cards, scriptedAdmissionProvider(jest.fn(async () => { throw new Error('Provider is unused.'); })));
     await runtime.start();
     cards.setStatus('project', 'running');

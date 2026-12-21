@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../../helpers/system-template-config.js';
 import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { decodeTransition, isTransitionRow } from '../../helpers/transition-presentation.js';
@@ -114,7 +115,7 @@ function fixture(values: OperationValues = raw, route: 'entry' | 'agent' | 'acti
     config.card_types.goal!.workflow = structuredClone(workflow);
     workflow.nodes.plan!.execution = { ...original.execution };
   }
-  const compiled = compileProjectWorkflows(config, { projectRoot: root, operationPlugins: route === 'action' ? [{ namespace: 'acme', operations: { inspect: definition } }] : [] });
+  const compiled = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot, projectRoot: root, operationPlugins: route === 'action' ? [{ namespace: 'acme', operations: { inspect: definition } }] : [] });
   const registry = new ProviderRegistry(config);
   const workflows = bindRuntimeWorkflows(compiled, new ModelRouter(registry), registry, config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
   initProjectTree(root);

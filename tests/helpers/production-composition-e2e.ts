@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
 
 import { startApp, type App } from '../../src/boot/app.js';
-import { DEFAULT_SAIVAGE_CONFIG } from '../../src/config/system-templates/registry.js';
+import { TYPED_CONFIG, installTypedPrompts } from './system-template-config.js';
 import { effectiveSaivageConfigSchema, type SaivageConfig } from '../../src/schemas/saivage-config.js';
 
 const CLI = join(process.cwd(), 'src', 'cli.ts');
@@ -21,7 +21,8 @@ export type ChatCompletionRequest = {
 export function initializeProject(projectRoot: string): void {
   const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'test', LOG_LEVEL: 'silent' };
   delete env.SAIVAGE_API_TOKEN;
-  const result = spawnSync(process.execPath, [TSX, CLI, 'init'], {
+  const fresh = !existsSync(join(projectRoot, '.saivage/saivage.yaml'));
+  const result = spawnSync(process.execPath, [TSX, CLI, 'init', ...(fresh ? ['--profile', 'classic-typed'] : [])], {
     cwd: projectRoot,
     encoding: 'utf8',
     env,
@@ -30,7 +31,7 @@ export function initializeProject(projectRoot: string): void {
 }
 
 export function productionTestConfig(providerPort: number, customize?: (config: SaivageConfig) => void): SaivageConfig {
-  const config = structuredClone(DEFAULT_SAIVAGE_CONFIG);
+  const config = structuredClone(TYPED_CONFIG);
   // This fixture deliberately exercises text-only Chat; image E2E uses native routes.
   for (const agent of Object.values(config.agents)) agent.capabilities.grants = agent.capabilities.grants.map((grant) => ({ ...grant, tools: grant.tools.filter(tool => tool !== 'view_image') })).filter((grant) => grant.tools.length > 0);
   config.server = { host: '127.0.0.1', port: 8080 };
@@ -61,11 +62,12 @@ export function productionTestConfig(providerPort: number, customize?: (config: 
   return effectiveSaivageConfigSchema.parse(config);
 }
 
-export function writeProductionConfig(projectRoot: string, config: SaivageConfig): void {
+export function writeProductionConfig(projectRoot: string, config: SaivageConfig, prompts: 'typed' | 'project' = 'typed'): void {
   // The config must be writable before `initializeProject` so that `init` compiles
   // the intended workflows and publishes matching root-card conversations; startup
   // no longer creates missing configured session indexes.
   mkdirSync(join(projectRoot, '.saivage'), { recursive: true });
+  if (prompts === 'typed') installTypedPrompts(projectRoot);
   writeFileSync(join(projectRoot, '.saivage', 'saivage.yaml'), stringify(config));
 }
 

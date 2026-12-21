@@ -1,9 +1,10 @@
+import { typedPromptRoot } from '../../helpers/system-template-config.js';
 import { agentExecution, directEdge } from '../../helpers/workflow-execution.js';
 import { describe, expect, it } from '@jest/globals';
 import { ProviderRegistry } from '../../../src/agents/provider.js';
 import { ModelRouter } from '../../../src/agents/model-router.js';
 import { createTestConfigAuthority } from '../../helpers/project-config.js';
-import { TEST_SAIVAGE_CONFIG } from '../../helpers/test-saivage-config.js';
+import { TEST_SAIVAGE_CONFIG, textChatConfig } from '../../helpers/test-saivage-config.js';
 import { bindRuntimeWorkflows } from '../../../src/runtime/card-process/card-process-config.js';
 import { projectCompiledGraphs } from '../../../src/runtime/card-process/compiled-graphs-projection.js';
 import { DebugGraphsResponseSchema } from '../../../src/contracts/index.js';
@@ -12,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compileProjectWorkflows } from '../../../src/runtime/card-process/card-process-config.js';
 import { specializedCardTypes, specializedConfig } from '../../helpers/specialized-config.js';
-import { resolveSystemTemplate } from '../../../src/config/system-templates/registry.js';
+import { DEFAULT_SAIVAGE_CONFIG, resolveSystemTemplate } from '../../../src/config/system-templates/registry.js';
 import { effectiveSaivageConfigSchema } from '../../../src/schemas/saivage-config.js';
 
 function bindConfigured(workflows: Parameters<typeof bindRuntimeWorkflows>[0], config: typeof TEST_SAIVAGE_CONFIG) {
@@ -25,7 +26,7 @@ describe('compiled Debug graph projection', () => {
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
     config.models.routes.analyst!.reasoning_effort = 'max';
     const registry = new ProviderRegistry(config);
-    const graphs = projectCompiledGraphs(bindRuntimeWorkflows(compileProjectWorkflows(config),
+    const graphs = projectCompiledGraphs(bindRuntimeWorkflows(compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }),
       new ModelRouter(registry), registry, 0.8, { internalAnalystEnabled: false }));
     const analyst = graphs.global_agents.find(agent => agent.agent_name === 'analyst')!;
     expect(analyst.model).toMatchObject({ candidates: [], reasoning_effort: 'max' });
@@ -176,8 +177,9 @@ describe('compiled Debug graph projection', () => {
     }
   });
 
-  it('keeps omitted-default projection byte-identical to the explicit historical default',()=>{
-    const explicit=bindConfigured(compileProjectWorkflows(TEST_SAIVAGE_CONFIG),TEST_SAIVAGE_CONFIG);
-    const root=mkdtempSync(join(tmpdir(),'saivage-selected-standard-'));try{const globals=structuredClone(TEST_SAIVAGE_CONFIG) as Record<string,unknown>;delete globals.card_types;const omitted=createTestConfigAuthority(root,{config:globals}).loadEffective();const omittedBound=bindConfigured(omitted.workflows,omitted.config);expect(projectCompiledGraphs(omittedBound)).toEqual(projectCompiledGraphs(explicit));}finally{rmSync(root,{recursive:true,force:true});}
+  it('keeps omitted-default projection byte-identical to the explicit Lean default',()=>{
+    const lean = textChatConfig(DEFAULT_SAIVAGE_CONFIG);
+    const explicit=bindConfigured(compileProjectWorkflows(lean),lean);
+    const root=mkdtempSync(join(tmpdir(),'saivage-selected-standard-'));try{const globals=structuredClone(lean) as Record<string,unknown>;delete globals.card_types;const omitted=createTestConfigAuthority(root,{config:globals,prompts:'project'}).loadEffective();const omittedBound=bindConfigured(omitted.workflows,omitted.config);expect(projectCompiledGraphs(omittedBound)).toEqual(projectCompiledGraphs(explicit));}finally{rmSync(root,{recursive:true,force:true});}
   });
 });

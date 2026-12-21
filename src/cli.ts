@@ -102,7 +102,7 @@ Usage:
       Prepare private native engine/watcher configuration and systemd units only.
       Supply at least one of --native-release and --native-source.
       No source walk, token copy, index creation, network or service action.
-  saivage init [--profile <classic|classic-typed|paad-typed|classic-git|newloop|newloop2|lean>]
+  saivage init [--profile <lean|classic-typed|classic-git>]
       Native provisioning (classic-git only):
       --git-delivery-branch <name> --git-private-ref-namespace <refs/saivage/...>
       --git-source-roots <JSON-array> --git-excluded-paths <JSON-array>

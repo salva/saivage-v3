@@ -1,3 +1,4 @@
+import { installTypedPrompts } from '../helpers/system-template-config.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -65,6 +66,7 @@ function fixture() {
   roots.push(external);
   const root = join(external, 'project');
   initProjectTree(root);
+  installTypedPrompts(root);
   fs.writeFileSync(join(root, '.saivage', 'saivage.yaml'), stringify(TEST_SAIVAGE_CONFIG));
   const backup = join(external, 'backup');
   fs.mkdirSync(backup);

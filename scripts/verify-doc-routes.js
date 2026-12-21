@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, readdirSync, mkdtempSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -307,23 +307,18 @@ function stringArray(node, context) {
 const CLASSIC_FACTORY_SOURCE = 'src/config/system-templates/classic-shared.ts';
 const CLASSIC_TYPED_SOURCE = 'src/config/system-templates/classic-typed/template.ts';
 const LEAN_SOURCE = 'src/config/system-templates/lean/template.ts';
-const CLASSIC_TYPED_BASE = 'CLASSIC_TYPED_BASE_CONFIG';
 const WORKSPACE_RESOLVER = 'resolve_workspace_url';
 const WORKSPACE_RESOLVER_ROLES = ['planner', 'executor', 'reviewer'];
 const OVERSIGHT_POLICY_SOURCE = 'src/contracts/oversight-tool-policy.ts';
 const SHIPPED_TEMPLATE_SOURCES = [
-  'src/config/system-templates/newloop2/template.ts',
-  'src/config/system-templates/classic-git/template.ts',
-  CLASSIC_TYPED_SOURCE,
-  'src/config/system-templates/classic/template.ts',
-  'src/config/system-templates/paad-typed/template.ts',
-  'src/config/system-templates/newloop/template.ts',
-  LEAN_SOURCE,
+  { name: 'lean', identifier: 'LEAN_TEMPLATE', path: LEAN_SOURCE },
+  { name: 'classic-typed', identifier: 'CLASSIC_TYPED_TEMPLATE', path: CLASSIC_TYPED_SOURCE },
+  { name: 'classic-git', identifier: 'CLASSIC_GIT_TEMPLATE', path: 'src/config/system-templates/classic-git/template.ts' },
 ];
 
 // Selected semantic/structural owners, not an inventory of the compiler import closure.
 const SHIPPED_TOOL_SOURCE_PATHS = [
-  ...SHIPPED_TEMPLATE_SOURCES, CLASSIC_FACTORY_SOURCE,
+  ...SHIPPED_TEMPLATE_SOURCES.map(owner => owner.path), CLASSIC_FACTORY_SOURCE,
   'src/config/system-templates/registry.ts', 'src/contracts/index.ts', OVERSIGHT_POLICY_SOURCE,
   'src/schemas/saivage-config.ts',
 ].sort();
@@ -1091,7 +1086,7 @@ function leanFactoryInput(ast, initializers, config) {
   requireLiteralMembers(agents.initializer, LEAN_SOURCE);
   return requiredInitializer(initializers, identifierText(base.expression, LEAN_SOURCE), LEAN_SOURCE);
 }
-function inspectTemplateStructure(projectRoot, path, templateName) {
+function inspectTemplateStructure(projectRoot, { path, identifier: templateName, name: expectedName }) {
   const { ast } = sourceAst(projectRoot, path);
   requireExportedConst(ast, path, templateName);
   const initializers = constInitializers(ast);
@@ -1101,61 +1096,42 @@ function inspectTemplateStructure(projectRoot, path, templateName) {
   if (!ts.isObjectLiteralExpression(template)) throw new Error(`${path} ${templateName} must freeze an object literal`);
   requireLiteralMembers(template, `${path} ${templateName}`);
   const name = stringLiteralText(propertyAssignment(template, 'name', `${path} ${templateName}`), `${path} ${templateName}.name`);
-  if (path === LEAN_SOURCE && (templateName !== 'LEAN_TEMPLATE' || name !== 'lean')) {
-    throw new Error(`${path} must export LEAN_TEMPLATE as lean`);
-  }
+  if (name !== expectedName) throw new Error(`${path} must export ${templateName} as ${expectedName}`);
   const native = name === 'classic-git';
-  const configExpression = native ? null : unwrapExpression(propertyAssignment(template, 'config', `${path} ${templateName}`));
+  if (template.properties.length !== (native ? 4 : 3)) throw new Error(`${path} unexpected template fields`);
+  requireNamedImport(ast, '../classic-shared.js', 'createClassicConfig');
+  const cardTypes = requiredInitializer(initializers, 'cardTypes', path);
+  if (!ts.isObjectLiteralExpression(cardTypes)) throw new Error(`${path} cardTypes must be an object literal`);
   if (native) {
     if (stringLiteralText(unwrapExpression(propertyAssignment(template, 'provisioning', path)), path) !== 'native-git'
       || identifierText(propertyAssignment(template, 'materialize', path), path) !== 'createClassicGitConfig') throw new Error('Native template must require its direct provisioned builder');
     const builder = ast.statements.find(statement => ts.isFunctionDeclaration(statement) && statement.name?.text === 'createClassicGitConfig');
     if (!builder?.body) throw new Error(`${path} must define createClassicGitConfig`);
-    requireNamedImport(ast, '../classic-shared.js', 'createClassicConfig');
-    requireNamedImport(ast, '../classic/template.js', 'CLASSIC_TEMPLATE');
-    const factories = descendants(builder, node => ts.isCallExpression(node)
-      && ts.isIdentifier(node.expression) && node.expression.text === 'createClassicConfig');
-    if (factories.length !== 1 || factories[0].arguments.length !== 1
-      || !descendants(factories[0].arguments[0], node => ts.isPropertyAccessExpression(node)
-        && node.getText(ast).replace(/\s+/gu, '') === 'CLASSIC_TEMPLATE.config.card_types').length) {
-      throw new Error(`${path} native builder must use createClassicConfig with CLASSIC_TEMPLATE.config.card_types`);
+    const result = builder.body.statements.find(ts.isReturnStatement);
+    const parse = result?.expression && callNamed(result.expression, 'saivageConfigSchema', 'parse');
+    if (!parse || parse.arguments.length !== 1) throw new Error(`${path} must parse the native configuration`);
+    const local = identifierText(parse.arguments[0], path);
+    const clone = directIdentifierCall(requiredInitializer(constInitializers(builder.body), local, path), 'structuredClone', path);
+    if (clone.arguments.length !== 1) throw new Error(`${path} must clone the direct factory output`);
+    const factory = directIdentifierCall(clone.arguments[0], 'createClassicConfig', path);
+    if (factory.arguments.length !== 1 || identifierText(factory.arguments[0], path) !== 'cardTypes') {
+      throw new Error(`${path} native builder must use createClassicConfig(cardTypes)`);
     }
-  } else if (path === 'src/config/system-templates/paad-typed/template.ts' || path === 'src/config/system-templates/newloop/template.ts') {
-    requireNamedImport(ast, '../classic-typed/template.js', CLASSIC_TYPED_BASE);
-    if (name !== (path.includes('/newloop/') ? 'newloop' : 'paad-typed')
-      || !ts.isIdentifier(configExpression) || configExpression.text !== CLASSIC_TYPED_BASE) {
-      throw new Error(`${path} must directly reuse ${CLASSIC_TYPED_BASE}`);
-    }
-    inspectTemplateStructure(projectRoot, CLASSIC_TYPED_SOURCE, 'CLASSIC_TYPED_TEMPLATE');
   } else {
-    requireNamedImport(ast, '../classic-shared.js', 'createClassicConfig');
+    const configExpression = propertyAssignment(template, 'config', path);
     const configName = identifierText(configExpression, `${path} ${templateName}.config`);
     const config = requiredInitializer(initializers, configName, path);
     const factory = path === LEAN_SOURCE ? leanFactoryInput(ast, initializers, config) : config;
     const configCall = directIdentifierCall(factory, 'createClassicConfig', `${path} ${configName}`);
-    if (path === CLASSIC_TYPED_SOURCE) {
-      if (name !== 'classic-typed') throw new Error(`${path} must declare the classic-typed profile`);
-      requireExportedConst(ast, path, CLASSIC_TYPED_BASE);
-      const base = directIdentifierCall(requiredInitializer(initializers, CLASSIC_TYPED_BASE, path), 'createClassicConfig', `${path} ${CLASSIC_TYPED_BASE}`);
-      if (base.arguments.length !== 1 || identifierText(base.arguments[0], `${path} base argument`) !== 'cardTypes') {
-        throw new Error(`${path} ${CLASSIC_TYPED_BASE} must call createClassicConfig(cardTypes)`);
-      }
+    const options = configCall.arguments[1] && unwrapExpression(configCall.arguments[1]);
+    const required = path === LEAN_SOURCE ? ['resolveWorkspaceUrl'] : ['resolveWorkspaceUrl', 'projectReviewerOnDemand'];
+    if (configCall.arguments.length !== 2 || identifierText(configCall.arguments[0], `${path} ${configName} argument`) !== 'cardTypes'
+      || !options || !ts.isObjectLiteralExpression(options) || options.properties.length !== required.length
+      || !options.properties.every((option, index) => ts.isPropertyAssignment(option)
+        && propertyName(option.name) === required[index]
+        && unwrapExpression(option.initializer).kind === ts.SyntaxKind.TrueKeyword)) {
+      throw new Error(`${path} ${configName} must call createClassicConfig(cardTypes, { ${required.map(key => `${key}: true`).join(', ')} })`);
     }
-    if (path === CLASSIC_TYPED_SOURCE || path === LEAN_SOURCE) {
-      const options = configCall.arguments[1] && unwrapExpression(configCall.arguments[1]);
-      const required = path === LEAN_SOURCE ? ['resolveWorkspaceUrl'] : ['resolveWorkspaceUrl', 'projectReviewerOnDemand'];
-      if (configCall.arguments.length !== 2 || identifierText(configCall.arguments[0], `${path} ${configName} argument`) !== 'cardTypes'
-        || !options || !ts.isObjectLiteralExpression(options) || options.properties.length !== required.length
-        || !options.properties.every((option, index) => ts.isPropertyAssignment(option)
-          && propertyName(option.name) === required[index]
-          && unwrapExpression(option.initializer).kind === ts.SyntaxKind.TrueKeyword)) {
-        throw new Error(`${path} ${configName} must call createClassicConfig(cardTypes, { ${required.map(key => `${key}: true`).join(', ')} })`);
-      }
-    } else if (configCall.arguments.length !== 1 || identifierText(configCall.arguments[0], `${path} ${configName} argument`) !== 'cardTypes') {
-      throw new Error(`${path} ${configName} must call createClassicConfig(cardTypes)`);
-    }
-    const cardTypes = requiredInitializer(initializers, 'cardTypes', path);
-    if (!ts.isObjectLiteralExpression(cardTypes)) throw new Error(`${path} cardTypes must be an object literal`);
   }
   requireNamedImport(ast, 'node:url', 'fileURLToPath');
   const promptRoot = directIdentifierCall(propertyAssignment(template, 'promptRoot', `${path} ${templateName}`), 'fileURLToPath', `${path} ${templateName}.promptRoot`);
@@ -1170,23 +1146,17 @@ function inspectTemplateStructure(projectRoot, path, templateName) {
 function registryTemplates(projectRoot) {
   const registryPath = 'src/config/system-templates/registry.ts';
   const { ast } = sourceAst(projectRoot, registryPath);
-  const imports = new Map();
-  for (const statement of ast.statements) {
-    if (!ts.isImportDeclaration(statement) || !statement.importClause?.namedBindings || !ts.isNamedImports(statement.importClause.namedBindings) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-    for (const element of statement.importClause.namedBindings.elements) imports.set(element.name.text, statement.moduleSpecifier.text);
-  }
   const freeze = callNamed(requiredInitializer(constInitializers(ast), 'SYSTEM_TEMPLATES', registryPath), 'Object', 'freeze');
   if (!freeze || freeze.arguments.length !== 1) throw new Error(`${registryPath} SYSTEM_TEMPLATES must use Object.freeze`);
   const entries = unwrapExpression(freeze.arguments[0]);
   if (!ts.isArrayLiteralExpression(entries)) throw new Error(`${registryPath} SYSTEM_TEMPLATES must freeze a direct array`);
-  return entries.elements.map((element) => {
-    const identifier = identifierText(element, `${registryPath} SYSTEM_TEMPLATES member`);
-    const module = imports.get(identifier);
-    if (!module) throw new Error(`${registryPath} ${identifier} must be a named import`);
-    const absolute = resolve(dirname(join(projectRoot, registryPath)), module.replace(/\.js$/u, '.ts'));
-    const path = relative(projectRoot, absolute);
-    if (!SHIPPED_TEMPLATE_SOURCES.includes(path)) throw new Error(`${registryPath} ${identifier} resolves outside the exact shipped-template paths`);
-    return inspectTemplateStructure(projectRoot, path, identifier);
+  if (entries.elements.length !== SHIPPED_TEMPLATE_SOURCES.length) throw new Error('Unexpected shipped template count');
+  return SHIPPED_TEMPLATE_SOURCES.map((owner, index) => {
+    if (identifierText(entries.elements[index], registryPath) !== owner.identifier) {
+      throw new Error(`${registryPath} expected ${owner.identifier} at index ${index}`);
+    }
+    requireNamedImport(ast, `./${owner.name}/template.js`, owner.identifier);
+    return inspectTemplateStructure(projectRoot, owner);
   });
 }
 function registeredInventories(projectRoot) {
@@ -1200,16 +1170,18 @@ function registeredInventories(projectRoot) {
     const oversight = template.agents.find(agent => agent.name === 'oversight');
     if (!oversight || !sameArray(oversight.tools, policy)) throw new Error('Observed Oversight grants differ from public policy');
   }
-  const baseline = observation.templates.find(template => template.name === 'classic' && !template.provisioningRequired);
-  if (!baseline || observation.defaultTemplate !== 'classic-typed') throw new Error('Expected unextended classic and default classic-typed inventories');
-  if (baseline.agents.some(agent => agent.tools.includes(WORKSPACE_RESOLVER))) throw new Error(`Classic must not select ${WORKSPACE_RESOLVER}`);
-  const extended = baseline.agents.map(agent => {
-    if (!WORKSPACE_RESOLVER_ROLES.includes(agent.name)) return agent;
-    const read = agent.tools.indexOf('read');
-    if (read < 0) throw new Error(`Classic ${agent.name} must select read before workspace resolution`);
-    return { name: agent.name, tools: agent.tools.toSpliced(read + 1, 0, WORKSPACE_RESOLVER) };
-  });
-  const { analyst, oversight, planner, reviewer, executor } = Object.fromEntries(extended.map(agent => [agent.name, agent]));
+  if (observation.defaultTemplate !== 'lean') throw new Error('Expected default lean inventory');
+  const [leanTemplate, typed, native] = observation.templates;
+  if (!sameArray(typed.agents.map(agent => agent.name), ['analyst', 'oversight', 'planner', 'reviewer', 'executor'])) {
+    throw new Error('Unexpected classic-typed roles');
+  }
+  for (const { name, tools } of typed.agents) {
+    const read = tools.indexOf('read');
+    if (WORKSPACE_RESOLVER_ROLES.includes(name)
+      ? read < 0 || tools[read + 1] !== WORKSPACE_RESOLVER
+      : tools.includes(WORKSPACE_RESOLVER)) throw new Error(`Shipped classic-typed role/tool inventory delta differs for ${name}`);
+  }
+  const { analyst, oversight, planner, reviewer, executor } = Object.fromEntries(typed.agents.map(agent => [agent.name, agent]));
   const controls = ['create_card', 'edit_card', 'cancel_card', 'activate_card', 'reopen_card'];
   const lean = [
     analyst, oversight,
@@ -1218,19 +1190,14 @@ function registeredInventories(projectRoot) {
     { name: 'manager', tools: planner.tools },
     reviewer, executor,
   ];
-  for (const template of observation.templates.filter(template => !template.provisioningRequired)) {
-    const expected = template.name === 'lean' ? lean : template.name === 'classic-typed' ? extended : baseline.agents;
-    if (canonicalJson(template.agents) !== canonicalJson(expected)) throw new Error(`Shipped ${template.name} role/tool inventory delta differs`);
-  }
+  if (canonicalJson(leanTemplate.agents) !== canonicalJson(lean)) throw new Error('Shipped lean role/tool inventory delta differs');
   const exclusions = ['run_command', 'wait_process', 'kill_process', 'mcp_tool_call', 'mcp_server_control', 'mcp_tools'];
-  for (const template of observation.templates.filter(template => template.provisioningRequired)) {
-    if (!sameArray(template.agents.map(agent => agent.name), baseline.agents.map(agent => agent.name))) throw new Error('Native roles differ');
-    for (const agent of template.agents) {
-      const original = baseline.agents.find(candidate => candidate.name === agent.name).tools;
-      const expected = agent.name === 'analyst' ? original.filter(tool => !exclusions.includes(tool))
-        : agent.name === 'executor' ? [...original, 'checkpoint_source'] : original;
-      if (!sameArray(agent.tools, expected)) throw new Error(`Native ${agent.name} tool delta differs`);
-    }
+  if (!sameArray(native.agents.map(agent => agent.name), typed.agents.map(agent => agent.name))) throw new Error('Native roles differ');
+  for (const [index, agent] of native.agents.entries()) {
+    const expected = typed.agents[index].tools.filter(tool => tool !== WORKSPACE_RESOLVER
+      && !(agent.name === 'analyst' && exclusions.includes(tool)));
+    if (agent.name === 'executor') expected.push('checkpoint_source');
+    if (!sameArray(agent.tools, expected)) throw new Error(`Native ${agent.name} tool delta differs`);
   }
   return observation;
 }

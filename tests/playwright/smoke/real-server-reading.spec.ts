@@ -536,10 +536,10 @@ test('rejected workspace request has public location bytes in Request, safe-orig
 test.beforeAll(async () => {
   const port = await listen(sink);
   root = mkdtempSync(join(tmpdir(), 'reading-real-server-'));
-  const classic=resolveSystemTemplate('classic');
+  const lean=resolveSystemTemplate('lean');
   const config = productionTestConfig(port, config => {
-    config.card_types=effectiveSaivageConfigSchema.parse(structuredClone(classic.config)).card_types;
-    for (const [name, agent] of Object.entries(config.agents)) agent.capabilities = structuredClone(DEFAULT_SAIVAGE_CONFIG.agents[name]!.capabilities);
+    config.card_types=effectiveSaivageConfigSchema.parse(structuredClone(lean.config)).card_types;
+    config.agents = structuredClone(DEFAULT_SAIVAGE_CONFIG.agents);
     config.providers.fixture!.capabilities = { ...config.providers.fixture!.capabilities, transportProtocol: 'openai-responses', imageInput: true };
     config.oversight.enabled = false;
     config.mcpServers = {};
@@ -548,19 +548,19 @@ test.beforeAll(async () => {
     const nodes = config.card_types.code!.workflow.nodes;
     nodes.verify = structuredClone(nodes.execute!);
     directEdge(nodes.execute!.edges.done!).target = { node: 'verify' };
-    directEdge(nodes.execute!.edges.done!).prompt = { reference: 'plan-to-review', compactable: true };
+    directEdge(nodes.execute!.edges.done!).prompt = { reference: 'approval-to-manager', compactable: true };
   });
-  writeProductionConfig(root, config);
+  writeProductionConfig(root, config, 'project');
   // Preserve actual bundled image guidance and compose an explicit fragment seam.
   const promptRoot = join(root, '.saivage/config/prompts');
-  cpSync(classic.promptRoot,promptRoot,{recursive:true});
+  cpSync(lean.promptRoot,promptRoot,{recursive:true});
   mkdirSync(join(promptRoot, 'agents/_shared'), { recursive: true });
   mkdirSync(join(promptRoot, 'fragments/_shared'), { recursive: true });
   mkdirSync(join(promptRoot, 'process/_shared'), { recursive: true });
-  writeFileSync(join(promptRoot, 'process/_shared/execute.md'), `${readFileSync(join(process.cwd(), 'src/config/system-templates/classic/prompts/process/_shared/execute.md'), 'utf8')}\nSynthetic node source sentinel token=node-egress-canary\nfinal-recorded-node-Z`);
+  writeFileSync(join(promptRoot, 'process/code/execute.md'), `${readFileSync(join(process.cwd(), 'src/config/system-templates/lean/prompts/process/code/execute.md'), 'utf8')}\nSynthetic node source sentinel token=node-egress-canary\nfinal-recorded-node-Z`);
   writeFileSync(join(promptRoot, 'fragments/_shared/reader-canary.md'), 'api_key=fragment-canary\nsk-');
   for (const name of ['executor', 'analyst']) {
-    const bundled = readFileSync(join(process.cwd(), `src/config/system-templates/classic/prompts/agents/_shared/${name}.md`), 'utf8');
+    const bundled = readFileSync(join(process.cwd(), `src/config/system-templates/lean/prompts/agents/_shared/${name}.md`), 'utf8');
     writeFileSync(join(promptRoot, `agents/_shared/${name}.md`), `${bundled}\n{{> reader-canary}}seam-canary\n${longText}\nfinal-loaded-instructions-Z`);
   }
   initializeProject(root);

@@ -183,7 +183,7 @@ function expectPlannerMutationSchemas(node: CompiledNodeContract, tools: readonl
 }
 
 describe('shipped project Planner semantic composition', () => {
-  it.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2'].flatMap(
+  it.each(['classic-typed', 'classic-git'].flatMap(
     profile => (['project', 'goal'] as const).map(cardType => ({ profile, cardType })),
   ))('prepares actual $profile/$cardType Planner entry and corrective continuation at a synthetic activation boundary', async ({ profile, cardType }) => {
     const template = resolveSystemTemplate(profile);
@@ -347,7 +347,7 @@ describe('shipped project Planner semantic composition', () => {
     }
   });
 
-  it.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2', 'lean'])(
+  it.each(['lean', 'classic-typed', 'classic-git'])(
     'captures static rendered %s bindings through the selected compiler and binder',
     (profile) => {
       const template = resolveSystemTemplate(profile);
@@ -501,13 +501,12 @@ describe('shipped project Planner semantic composition', () => {
   // These are scripted choices, not prompt-compliance or runtime promotion tests.
   const childVerdict = 'record:///review.md?card=card-a-a&v=3';
   it.each<{
-    profile: 'classic-typed' | 'newloop' | 'newloop2';
+    profile: 'classic-typed';
     cardType: PlanningType;
     scenario: string;
     visits: readonly ScriptedVisit[];
   }>([
-    { profile: 'newloop', cardType: 'goal', scenario: 'revision loop', visits: [['plan', 'admit_review'], ['review', 'revision_required'], ['plan', 'admit_review'], ['review', 'approved']] },
-    { profile: 'newloop2', cardType: 'project', scenario: 'explicit review loop', visits: [['frame-plan', 'ready'], ['alignment', 'aligned'], ['deliver', 'candidate_ready'], ['objective-assessment', 'candidate_ready'], ['integrated-acceptance', 'accepted'], ['debt-assessment', 'clear']] },
+    { profile: 'classic-typed', cardType: 'goal', scenario: 'revision loop', visits: [['plan', 'admit_review', 'First proposal.'], ['review', 'revision_required', 'Missing evidence.'], ['plan', 'admit_review', 'Evidence supplied.'], ['review', 'approved', 'Verified.']] },
     {
       profile: 'classic-typed', cardType: 'goal', scenario: 'sufficient direct evidence despite children',
       visits: [['plan', 'complete_direct', 'The delivered child inventory and checked totals satisfy the brief. No independent verdict was required.']],
@@ -556,11 +555,9 @@ describe('shipped project Planner semantic composition', () => {
     } as CardActivationInput;
     const histories = new Map<string, AgentMessage[]>();
     const contracts = new Map<string, string>();
-    const classicTyped = profile === 'classic-typed';
     const recordVersions = new Map<string, number>();
     let previous: NodeTransition | undefined;
-    if (classicTyped)
-      expect(process.states.get('entry:BACKLOG')?.on.get('entry:route')?.targetStateId).toBe(`node:${visits[0]![0]}`);
+    expect(process.states.get('entry:BACKLOG')?.on.get('entry:route')?.targetStateId).toBe(`node:${visits[0]![0]}`);
     for (const [index, [nodeId, outcome, summary, pendingNotifications]] of visits.entries()) {
       const node = requireNode(process, nodeId);
       const agent = agentExecution(node).agent.name;
@@ -600,7 +597,7 @@ describe('shipped project Planner semantic composition', () => {
           urls: incoming.acceptedRecords.map(record => record.url),
         });
       }
-      if (classicTyped) {
+      {
         const nodePromptPaths: Record<string, string> = {
           plan: `${cardType === 'project' ? 'project' : '_shared'}/specialized-plan`,
           review: '_shared/specialized-review',
@@ -641,7 +638,7 @@ describe('shipped project Planner semantic composition', () => {
       if (next) {
         expect(route.targetStateId).toBe(`node:${next[0]}`);
         let result = accepted(node, outcome, cardId);
-        if (classicTyped) {
+        {
           result = {
             ...result, nodeOrdinal: index, event, summary: summary!,
             acceptedRecords: result.acceptedRecords.map(({ name }) => {
@@ -657,7 +654,7 @@ describe('shipped project Planner semantic composition', () => {
         } as NodeTransition;
       } else {
         expect(route.targetStateId).toBe('terminal:DONE');
-        if (classicTyped) expect(route.semantic).toMatchObject({
+        expect(route.semantic).toMatchObject({
           kind: 'configured-outcome',
           terminalBehavior: {
             promotion: outcome === 'complete_reviewed' ? { kind: 'latest-node', nodeId: 'review' } : { kind: 'current' },
@@ -670,7 +667,7 @@ describe('shipped project Planner semantic composition', () => {
   });
 
   it('selects each bundled shared role with one generated node contract independently', () => {
-    for (const templateName of ['classic', 'classic-typed'] as const) {
+    for (const templateName of ['classic-typed'] as const) {
       const template = resolveSystemTemplate(templateName);
       const compiled = compile(template);
       for (const role of ['planner', 'executor', 'reviewer'] as const) {
@@ -686,7 +683,7 @@ describe('shipped project Planner semantic composition', () => {
     }
   });
 
-  it.each(['classic', 'classic-typed'] as const)('keeps one shared strategic Planner instruction for project and goal in %s', (templateName) => {
+  it.each(['classic-typed'] as const)('keeps one shared strategic Planner instruction for project and goal in %s', (templateName) => {
       const template = resolveSystemTemplate(templateName);
       const compiled = compile(template);
     const rendered = (['project', 'goal'] as const).map((cardType) => renderedNode(template, compiled, cardType, 'plan'));
@@ -698,7 +695,7 @@ describe('shipped project Planner semantic composition', () => {
     expect(new Set(rendered.map(({ instruction, contract }) => instruction.replace(contract, 'GENERATED CONTRACT'))).size).toBe(1);
   });
 
-  it.each(['classic', 'classic-typed', 'paad-typed', 'newloop'] as const)('compiles explicit project-planner plan/recover selection while preserving configured omission in %s', (templateName) => {
+  it.each(['classic-typed'] as const)('compiles explicit project-planner plan/recover selection while preserving configured omission in %s', (templateName) => {
     const template = resolveSystemTemplate(templateName);
     const config = effectiveSaivageConfigSchema.parse(structuredClone(template.config));
     const projectPlanner = structuredClone(config.agents.planner!);
@@ -728,7 +725,7 @@ describe('shipped project Planner semantic composition', () => {
     for (const nodeId of ['plan', 'recover']) expect(agentExecution(requireNode(goal, nodeId)).agent.tools.map(({ name }) => name)).not.toContain('reopen_card');
   });
 
-  it.each(['classic', 'classic-typed', 'paad-typed', 'newloop'] as const)('preserves source-derived %s project/goal process composition and transition values', (templateName) => {
+  it.each(['classic-typed'] as const)('preserves source-derived %s project/goal process composition and transition values', (templateName) => {
     const template = resolveSystemTemplate(templateName);
     const compiled = compile(template);
     const compositions = (['project', 'goal'] as const).map((cardType) => {
@@ -780,7 +777,7 @@ describe('shipped project Planner semantic composition', () => {
       } else {
         expect(process.states.has('node:handle-notifications')).toBe(false);
       }
-      const revisionHost = templateName === 'classic' ? 'review-to-plan.md' : 'specialized-review-to-plan.md';
+      const revisionHost = 'specialized-review-to-plan.md';
       expect(routePrompt(process, 'node:review', 'result:revision_required')).toBe(
         readFileSync(join(template.promptRoot, 'process', '_shared', revisionHost), 'utf8').replaceAll('{{cardType}}', cardType),
       );

@@ -1,3 +1,4 @@
+import { installTypedPrompts } from '../helpers/system-template-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,6 +60,7 @@ afterEach(() => {
 describe('CLI reset generated-root boundary', () => {
   it('removes the four generated roots wholesale, republishes the root card, and preserves everything outside them', async () => {
     const root = createInitializedProject('saivage-reset-cli-');
+    installTypedPrompts(root);
     const markers = seedGeneratedMarkers(root);
     const preserved = new Map<string, string>([
       ['.saivage/saivage.yaml', stringify(TEST_SAIVAGE_CONFIG)],

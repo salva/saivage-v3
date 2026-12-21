@@ -1,3 +1,4 @@
+import { installTypedPrompts } from '../helpers/system-template-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +14,7 @@ const roots: string[] = [];
 function rootWithConfig(host = 'config.example', port = 8123): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'saivage-start-inputs-')));
   roots.push(root);
+  installTypedPrompts(root);
   replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), {
     ...structuredClone(TEST_SAIVAGE_CONFIG), server: { host, port },
   });

@@ -78,10 +78,13 @@ identity and some generated state behind. Stop rather than repeating it.
 
 For the default with native Git off, run `saivage init`. Expect exit 0,
 `Project layout initialized at` the intended root and `Configuration
-materialized from template classic-typed`. An existing-layout or preserved
+materialized from template lean`. Check `.saivage/config/template.json` for
+`template: lean` and the matching `saivage_version`. An existing-layout or preserved
 configuration message means this wasn't the fresh setup you expected.
 
-For `saivage init --profile lean`, omit native Git options. Check the effective
+Explicit `saivage init --profile lean` selects the same bundle. For staged
+work use `saivage init --profile classic-typed` instead and expect that name
+in the output and marker. Omit native Git options for both. In Lean check the effective
 graph and selected prompts together: Manager, not Planner, controls children.
 Five routes serve seven identities; sharing a route does not merge sessions.
 

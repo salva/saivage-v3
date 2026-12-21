@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
@@ -64,7 +65,7 @@ describe('custom card type execution admission', () => {
     const task = structuredClone(config.card_types.doc!);
     task.permitted_child_types = [];
     config.card_types = { project, initiative, task };
-    const structural = compileProjectWorkflows(config);
+    const structural = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot });
     const providerRegistry = new ProviderRegistry(config);
     const workflows = bindRuntimeWorkflows(
       structural,

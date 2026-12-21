@@ -32,13 +32,16 @@ containment. External authentication and outbound secret non-disclosure remain
 mandatory boundaries. Persistence is loss-tolerant, including authoritative state;
 no UI, log, backup or readiness observation promises losslessness or complete effects.
 
-Default roles are configured responsibilities, not a hard-coded privilege system:
+Default Lean roles are configured responsibilities, not a hard-coded privilege system:
 
 | Default agent | Card tools and scope | Record write scopes | Creation |
 | --- | --- | --- | --- |
 | Analyst | `create_card`, `reopen_card`, `cancel_card`, `delete_card`: all; root `start_project`; no `activate_card`/`edit_card` | all: `brief.md` | selected parent + type permissions |
-| Planner | create: self; edit/cancel/activate/reopen: children; no delete | self: `status.md`; children: `brief.md` | selected self + type permissions |
-| Reviewer | No card lifecycle/structure tools | self: `review.md`, `review-*.md` | unavailable |
+| Oversight | Observation and advice; no lifecycle/structure tools | none | unavailable |
+| Planner | No card lifecycle/structure tools | self: `plan.md` | unavailable |
+| Design Reviewer | No card lifecycle/structure tools | self: `design-review.md` | unavailable |
+| Manager | create: self; edit/cancel/activate/reopen: children; no delete | self: `status.md`; children: `brief.md` | selected self + type permissions |
+| Acceptance Reviewer | No card lifecycle/structure tools | self: `review.md` | unavailable |
 | Executor | No card lifecycle/structure tools | self: `status.md` | unavailable |
 
 The compiled `create_card` grant intersects the parent's permitted types;
@@ -1373,7 +1376,7 @@ before any additional protected history or record content is read. A denied reac
 refuses without that read. Missing, unlinked and below-tombstone targets are absent, not
 denied. Card version history, version and diff reads support an authorized reached terminal
 tombstone as their target, while still selecting the requested version or diff pivots;
-live record reads treat that tombstone as unavailable after the grant check. Default Planner owns self
+live record reads treat that tombstone as unavailable after the grant check. Default Manager owns self
 status and immediate-child briefs; child assignment-change proposals return BLOCKED for parent acceptance or
 rejection on that same inactive child. Parent amendments cannot weaken upstream
 obligations; root decisions reach Analyst/operator. Deliberate custom grants,
@@ -1458,7 +1461,7 @@ At selected node entry, initialization precedes ordinary requirement preparation
 | `continue` requirement | Preserve current state; opening is not implicit. |
 | Explicit `clean` requirement | Discard an open draft; open from an existing baseline as draft0/target1, otherwise empty draft for accepted n+1 (or 1). Preserve accepted backing; never rerender. |
 
-Creation, startup, reads, free writes and configuration replacement never initialize automatically. Complete card-type definitions select their own initializers without per-field overlay; compilation freezes templates and fragment closure for the process. Replacement affects only future absent-head entries. Existing-YAML init does not upgrade definitions. Lean selects a neutral unassessed starter for each node's own required record. The other profiles select brief-relative status starters at responsible work nodes and neutral, unassessed review starters at review nodes, including both architecture reviews in the typed profiles. Bootstrap briefs are excluded. Starters do not satisfy authored completion or acceptance; review still requires a fresh assessment. There are no mandatory headings or engine-special record behaviors. Configurable record initialization is delivered at selected node entry, not by a card-creation hook.
+Creation, startup, reads, free writes and configuration replacement never initialize automatically. Complete card-type definitions select their own initializers without per-field overlay; compilation freezes templates and fragment closure for the process. Replacement affects only future absent-head entries. Existing-YAML init does not upgrade definitions. Lean selects a neutral unassessed starter for each node's own required record. The other profiles select brief-relative status starters at responsible work nodes and neutral, unassessed review starters at review nodes, including both architecture reviews in `classic-typed`. Bootstrap briefs are excluded. Starters do not satisfy authored completion or acceptance; review still requires a fresh assessment. There are no mandatory headings or engine-special record behaviors. Configurable record initialization is delivered at selected node entry, not by a card-creation hook.
 
 Record heads use strict `format_version:3`, including previous slots. A nullable baseline contains `version:0,created_at,content,content_sha256` and cannot coexist with a draft or acceptance. Opening consumes it into draft `version:0,target_version:1`; an ordinary changed nonempty edit advances the draft to its target. Untemplated drafts start directly at 1; clean after accepted n targets n+1. Integrity hashes remain, but no seed fingerprint or `unfilled` flag exists. Accepted artifacts use format 6 with discriminated author and consecutive document numbering independent of head revisions: first acceptance 1, next 2 regardless of intervening opens, edits or discards. Direct Analyst acceptance of changed baseline content creates accepted1; bootstrap and repair supplied content remain factual accepted1, never v0. A bound completed output-capable action may accept equal baseline or accepted text as new factual output, without relaxing agent no-op rejection.
 
@@ -1878,7 +1881,7 @@ the current task state for Supervisor-owned runtime halt.
 
 ### Compiled graph and named participants
 
-Configuration requires global `agents`, `analyst_agent`, and named `models.routes`, plus the card-type source form: a complete `card_types` map or omission for the bundled `classic-typed` definitions.
+Configuration requires global `agents`, `analyst_agent`, and named `models.routes`, plus the card-type source form: a complete `card_types` map or omission for the bundled `lean` definitions.
 
 In values eligible for [environment expansion](../reference/configuration.md#owners-and-selected-input),
 missing `${ENV_VAR}` references substitute an empty string and produce advisory
@@ -2616,7 +2619,7 @@ After successful strict startup recovery from a dirty shutdown—a process error
 Malformed canonical input or failed publication may prevent server availability, and file persistence offers no guarantee against data loss.
 For example, a child may be DONE while its parent's last account still says it is waiting. Recovery does not reactivate that child. Conversely, an interrupted invocation may have had effects even if its evidence never reached disk. Repetition can duplicate those effects, and missed work may never be caught up.
 
-For interrupted project work, the default Planner can verify current results within its authority as useful, credit established work and pursue only the safe, authorized remainder. It reports unresolved effects and withholds unsafe dependent work rather than blindly replaying the invocation. STOPPED needs no reopening and proves neither failure nor safety. An outcome-unknown Saivage publication is different: it is fatal in the affected process before **any** follow-up, including inspection, reporting or cleanup.
+For interrupted project work, the Manager in Lean or Planner in the alternatives can verify current results within its authority as useful, credit established work and pursue only the safe, authorized remainder. It reports unresolved effects and withholds unsafe dependent work rather than blindly replaying the invocation. STOPPED needs no reopening and proves neither failure nor safety. An outcome-unknown Saivage publication is different: it is fatal in the affected process before **any** follow-up, including inspection, reporting or cleanup.
 
 Startup first consumes the canonical linked current-card projection and requires a nonempty project-rooted authority. Every reached head/selected ordinary document is strict; card/record documents have no torn-suffix repair. Reached tombstones are strictly consumed and terminate traversal without descendant access. Admission does not open old card predecessors: missing or malformed unconsumed card history does not block startup, but any historical request that reaches that data fails strictly. Broken current selections still block startup; successful startup is not historical certification.
 Traversal admits only active cards through workflow and parent/type admission: a reached retained tombstone terminates startup traversal before workflow lookup, record validation, conversation initialization, or conversation truncation for that card, and its descendants are not read.
@@ -2637,7 +2640,7 @@ After these bounded global operations, Supervisor startup strictly selects the c
 Startup and explicit Run use the same Supervisor selection across all canonical linked membership, proving that every linked `running` card belongs to one unique project-rooted chain; missing links, malformed parent identity, branching, and a running card below a non-running ancestor fail before card recovery correction writes. Earlier boot admission may already have consumed the app log or truncated a permitted tail, and fresh-startup global mates may already have committed.
 Every selected card is then processed as one leaf-to-root unit.
 Its distinct configured agent sessions stabilize in graph order, skipping action nodes; immediately after all of that card's sessions stabilize, that card is published stopped before recovery advances to its ancestor. Execution logs are not recovery inputs.
-Planner/Reviewer/Executor are the default named agents, not runtime roles.
+Lean projects and goals select `planner`, `design-reviewer`, `manager` and `reviewer`; leaves select `executor`. These are configured names, not runtime roles.
 The Supervisor alone recovers the card chain at startup or explicit Run after same-process Stop. It accepts only configured card-scoped sessions and consumes canonical `ValidatedConversation` call facts before applying card policy. Separate actual-use and configured-global startup settlement covers only the exact session's outstanding suffix, without chain selection, state classification, notice, old continuation or session scan. Ordinary reads, Stop, repair, confirmed restart and live Oversight checks do not authorize settlement.
 Recovery makes an explicit local visibility decision for every current message kind before classification and rejects an unsupported runtime kind before filtering or state derivation.
 `activity` and `provider_private` are ignored when deriving implicit state; every other current kind is recovery-visible.
@@ -2762,8 +2765,7 @@ Urgent submission selects exact committed ancestors and captures the nearest eli
 A nonrecipient nonterminal edge accepts without inspecting or delivering the queue. At a nonrecipient DONE edge, all ordinary acceptance gates run first; the final synchronous queue decision either claims the ordinary terminal route when empty or follows the required conditional edge while retaining accepted evidence when nonempty. The recipient handler owns later append-before-remove delivery and must traverse its configured path to a terminal.
 
 On project and goal cards, pending context diverts `lean` approval to Manager
-`manage` and `newloop2` debt clearance to Planner `resume-assess`. In the other
-five profiles, goals route accepted review with pending context through Planner
+`manage`. In `classic-typed` and `classic-git`, goals route accepted review with pending context through Planner
 `handle-notifications` and then review again; approved project review proceeds
 nonterminally to Planner `assess-completion`, whose recipient admission handles
 pending context. Classic-typed architecture routes accepted system review to
@@ -5844,10 +5846,13 @@ source-version chronology belongs only to the durable format reference.
 
 ### Configuration selection and prompt closure
 
-The selected strict YAML chooses card-type definitions through exactly one source form: a complete `card_types` map, or omission of `card_types`, which selects the bundled `classic-typed` definitions.
+The selected strict YAML chooses card-type definitions through exactly one source form: a complete `card_types` map, or omission of `card_types`, which selects the complete `lean` map even under native Git. This supplies no agents, routes or grants. Explicit custom maps are authoritative; invalid maps fail without merging.
 The deleted `card_type_set` selector key fails strict source validation as an unknown key; it never defaults, falls back, or merges with an explicit map.
-`saivage init [--profile <classic|classic-typed|paad-typed|classic-git|newloop|newloop2|lean>]` materializes the complete selected system template on a config-absent project: the template's missing prompt files into `.saivage/config/prompts`, a provenance marker into `.saivage/config/template.json`, and the complete config YAML—containing its explicit `card_types` map—published last as the single configuration-materialization completion commit. `classic-git` additionally requires all four explicit native provisioning options and clean-repository commissioning; the other profiles remain OFF. This input publication is separate from generated-state admission and does not make retained generated work compatible with the materialized identities.
-An existing `.saivage/saivage.yaml` gates the whole template/config materialization: `init` preserves the prompt tree, marker, and YAML. Omitted `--profile` preserves selection; an explicit profile must match retained template metadata, and supplied provisioning must match the selected native policy. Init never switches profiles.
+`saivage init [--profile <lean|classic-typed|classic-git>]` materializes a template only when `.saivage/saivage.yaml` is absent. Omission selects `lean`. Both OFF choices reject native options. Fresh `classic-git` requires explicit selection, all four provisioning options and clean-repository commissioning.
+
+Init validates the candidate against the selected bundle and project overrides, copies missing files into `.saivage/config/prompts` without overwriting existing destinations, writes `{template,saivage_version}` to `.saivage/config/template.json`, then publishes complete YAML with explicit `card_types` last. Canonical reload, identity, bootstrap and strict admission follow. Failure can leave inputs or earlier effects in place without rollback or success output.
+
+With YAML present, `init` preserves YAML, prompts and marker. Omission needs no marker and tolerates retired provenance. Explicit selection must resolve in the current registry and match strict retained metadata. Supplied provisioning must match the selected native policy exactly even without `--profile`. Init never switches profiles or restores missing inputs.
 After successful init the instance's selected inputs are runtime authority; omitted `card_types` and non-native bundled prompt fallback still use the release's registry default. Template provenance is not authority for the effective identities that produced retained generated work.
 `ResolvedConfigAuthority` resolves the source once to a complete effective `card_types` map before structural compilation.
 All compiler, runtime, REST config, `show_config`, and selected-config Files consumers receive only that singular effective map.
@@ -5855,9 +5860,9 @@ All compiler, runtime, REST config, `show_config`, and selected-config Files con
 The selected strict YAML is structurally compiled before any generated card publication.
 Structural compilation validates every configured card-type workflow, exact named-agent/model/skill/session references, resolves every ordered operational tool through the exact global/card catalog scope, and freezes each route/profile plus array-form equivalence and direct-failover expansion as `orderedModelIds`; it also validates child narrowing, record/bootstrap definitions, local source-node terminal exports, graph reachability, `latest_node` existence/path, and every selected agent/process prompt.
 Prompt roots mirror `agents|process|fragments/<card-type|_shared>/<reference>.md`; project card-specific, project shared, bundled card-specific, then bundled shared is the exact root-major order, and only exact absence advances.
-Agent filenames use the configured prompt reference; the global Analyst uses shared scope only.
+Hosts and includes resolve independently. An explicit compile root takes precedence for the bundled tiers; otherwise native Git uses `classic-git`, non-native uses `lean`. Missing files can change guidance even when compilation succeeds. A broken selected file fails. Agent filenames use the configured prompt reference; both globals use shared scope only.
 Direct `&#123;&#123;> fragment-id&#125;&#125;` inclusion is one level, uses the host card type, and is validated under the host policy.
-Each shipped Planner, Executor, Reviewer, and Analyst agent prompt directly includes `project-guidance-common` and its matching role fragment. These hooks compose only when that selected prompt contains them: custom prompt references and full overrides are not automatically modified or required to include them, and the Analyst remains shared-scope only.
+Each shipped role prompt directly includes `project-guidance-common` and its matching role fragment. These hooks compose only when that selected prompt contains them: custom prompt references and full overrides are not automatically modified or required to include them.
 Workflow-agent system prompts require `&#123;&#123;contractDescription&#125;&#125;` exactly once after composition; process prompts allow only `&#123;&#123;cardType&#125;&#125;`, render eagerly, and are frozen as final text.
 After optional initial publication and canonical admission, startup binds the
 [capacity participant set](#capacity-arithmetic-and-frozen-preparation) and installs
@@ -5878,11 +5883,11 @@ Mapping/object forms and malformed members fail selected-YAML validation as a co
 
 ### Shipped project completion and profile graphs
 
-The seven registered system templates are `classic`, `classic-typed`, `paad-typed`, `classic-git`, `newloop`, `newloop2` and `lean`; `classic-typed` is the registry default for omitted `card_types` and the non-native bundled prompt root. Each template is materialized whole by fresh `saivage init --profile <name>`, or the default when the profile is omitted; `classic-git` alone requires explicit provisioning and commissioning rather than supplying a default effective config. Hand-authored inputs relying on omission or fallback can resolve differently or fail under a new release; this does not certify retained-state adoption. Newloop2 owns a different explicit review loop from the other three typed profiles.
+The registry lists [Lean](#lean-design-and-delivery) (`lean`, default), `classic-typed` and `classic-git`. Only Lean completes projects through Acceptance Reviewer approval. The alternatives use Planner assessment.
 All are complete definitions containing `project`, `goal`, `architecture`, `code`, `test`, `doc`, `data`, `research`, and `ops`, in that declaration order.
-`paad-typed` and `newloop` directly reuse the frozen unextended `CLASSIC_TYPED_BASE_CONFIG`. The default `classic-typed` adds a standalone workspace-only `resolve_workspace_url` grant immediately after `read` for Planner, Executor and Reviewer. Lean selects it for all five card agents. `read` does not imply it, and there is no global binding. Graphs, outcomes, route order, record initialization and prompt declarations/retention are unchanged by this grant split. Existing-config init preserves YAML, prompts and marker, never upgrading or switching profiles. Later adoption requires separately authorized stopped reconciliation and independent identity/format compatibility assessment.
+Lean selects a standalone workspace-only `resolve_workspace_url` grant immediately after `read` for all five card agents. `classic-typed` selects it for Planner, Executor and Reviewer; `classic-git` omits it. `read` does not imply it, and there is no global binding.
 
-In all seven fresh configurations, `project` and delegated `goal` Planner nodes
+In all three fresh configurations, `project` and delegated `goal` Planner nodes
 select the same `planner` agent. Its sole direct candidate is `gpt-6.3-astra`
 (`temperature: 0.7`, `max_tokens: 4096`), with no alternate model. Binding
 requires native tools including terminal `emit_result` and exclusive tool
@@ -5904,13 +5909,8 @@ Where permitted, the parent requests `activate_card` separately and waits for
 the actual return before deciding what follows. That is role guidance, not a
 requirement that the tool be the only call in a valid turn.
 
-The independent `paad-typed` tree adapts PAAD pushback, bidirectional alignment, bounded structural review and anti-degradation discipline through existing role and architecture-review owners, without new gates, BLOCKED reasons, roles, records or runtime selection. This is optional instruction guidance, not measured model quality; see [delivery and attribution](../architecture/prompts.md#optional-paad-typed-guidance). The independent `newloop` tree introduces guidance in the three card roles, shared/project specialized plan/recover, and shared specialized review. These original adaptations are not an exhaustive comparison with the current default.
+In `classic-git`, `project` uses `plan`, `review`, `recover` and project-only Planner `assess-completion`; every root DONE edge originates at assessment. `goal` retains direct completion from plan/recover and a conditional Planner `handle-notifications` node after accepted review when recipient context is pending. The other seven types each use one `execute` node. Planner is the planning-card recipient and Executor is each leaf recipient.
 
-Newloop's operating policy connects critical interpretation of accepted intent, appropriate design, progressive planning, delivery and evidence-grounded assessment for code **or other assets**. These are existing-node responsibilities, not mandatory stages/documents. Planner examines relevant facts and premises, resolves ordinary choices autonomously, details the next coherent slice while retaining the full remainder, and executes the plan through direct children—not delivery edits/builds/tests. Architecture or research children may inform implementation when useful. Meaningful returns distinguish execution mistakes, plan gaps, design faults and requirement decisions; correction goes to the actual owner and revisits a faulty premise rather than reopening unchanged work. Necessary out-of-authority decisions use truthful BLOCKED with evidence, impact, options and the decision needed. Parent direction cannot amend a child's accepted brief; requirement changes reach the actual requirement owner through supported operations. A failed tactic is not automatic objective failure, but conclusive failure and evidenced exhaustion remain honest boundaries; uncertain effects never justify replay, and [refusal recovery](#provider-refusal-and-replacement) cannot circumvent security or admission limits.
-
-Planner/Reviewer assess intent against analysis/design, intent/design against plan, design/plan against actual output, and useful delivery against authorized need—even when all artifacts agree on a mistaken premise. Evidence follows the asset: behavior/integration for code, credible method/sources/limits for research, factual consistency and audience/task usability for documentation, meaning/provenance and required validation for data, system fit/feasibility for designs and authorized observed effects for operations. Independent assessment is substantive when warranted; required review remains binding and legitimate low-risk direct-evidence completion remains available. Relevant introduced/exposed structural debt may require in-scope correction; sound structure merits no change and unrelated cleanup is not a completion gate. These are instruction policies, not stronger enforced guarantees, new records or measured quality improvement. [Prompt handling](../architecture/prompts.md#optional-newloop-guidance) records ownership, PAAD conceptual input and source-versus-model evidence limits; installed adoption remains separately authorized stopped reconciliation with identity/format assessment.
-
-Classic `project` uses `plan`, `review`, `recover` and project-only Planner `assess-completion`; every root DONE edge originates at assessment. `goal` retains direct completion from plan/recover and a conditional Planner `handle-notifications` node after accepted review when recipient context is pending. The other seven types each use one `execute` node. Planner is the planning-card recipient and Executor is each leaf recipient.
 A template is one complete TypeScript-owned config plus its exact prompt closure; its config contains the card types, workflows, and record declarations and does not own or override global agents, `analyst_agent`, model routes, providers, compaction, server, or MCP configuration beyond publishing the template's complete values for them at init.
 The resolved effective configuration owns the actual complete map.
 A card-type name matches `[a-z][a-z0-9-]{0,63}`; `project` is the sole reserved name, is required as the fixed root entry, and cannot be a child.
@@ -5920,13 +5920,13 @@ There is no planning/terminal family or autonomous role classifier.
 Nodes reference card-scoped named agents; the configured global Analyst uses one global named session plus explicit parent/card targets.
 Creation authority is the named agent's compiled `create_card` grant on the existing parent intersected with that parent's `permitted_child_types`; activation separately requires its own selected `activate_card` grant and functional immediate-parent admission.
 See the [source-derived agent tool inventories](../architecture/system-architecture.md#agent-tools) for exact shipped selections.
-Analyst/Executor select `mcp_server_control`, `mcp_tools` and `mcp_tool_call` as independent permissions; explicitly configured Reviewer may select them, but Oversight admits none. Annotations are descriptive only.
+In both OFF profiles Analyst and Executor select `mcp_server_control`, `mcp_tools` and `mcp_tool_call` as independent permissions; explicitly configured Reviewer may select them, but Oversight admits none. Native Analyst omits all three. Annotations are descriptive only.
 Default Reviewer omits MCP, while default Analyst and Executor list unrestricted configured `mcp_tool_call`.
 
-In `classic-typed`, `paad-typed` and `newloop`, `project` and `goal` permit all eight non-root types in declaration order; every other type is a leaf.
+In `classic-typed`, `project` and `goal` permit all eight non-root types in declaration order; every other type is a leaf.
 `project`, `goal`, and `architecture` declare `brief.md`, `status.md`, and `review.md`; all other types declare `brief.md` and `status.md`.
 `brief.md` is always the sole bootstrap record.
-The classic-typed, paad-typed and newloop configured graphs are identical (newloop2 is separate below):
+The `classic-typed` graphs are:
 
 | Type | Exact configured flow |
 | --- | --- |
@@ -5941,13 +5941,13 @@ The classic-typed, paad-typed and newloop configured graphs are identical (newlo
 
 Typed research submits `evidence_ready` once exploration and its required records are ready for bounded assessment, including reasonably exhausted or inconclusive investigation; it does not await the assessment or report, and readiness implies neither support nor exhaustive coverage. A return to exploration requires concrete obtainable evidence or materially different useful analysis capable of changing a named assessment or decision; status names that discriminator, the change it could support, and the next work. When the bounded question remains uncertain, successive recorded hypotheses have been refuted without convergence, and no useful discriminator remains, assessment submits an honest bounded-inconclusive classification to report; a conclusively refuted question remains refuted.
 
-In the default `classic-typed` profile, the accepted classification records what the evidence warranted at `assess`. The `report` prompt calls for the current answer within the accepted brief. The report identifies the accepted assessment, cites its versioned evidence and explains why investigation ended if the assessment was inconclusive. The Executor investigates material doubt; an assertion alone does not overturn a finding. If newly available verified evidence changes the answer, the report corrects it without rewriting the assessment, cites the new evidence and explains why the inference changed and what still holds. Current `status.md` distinguishes the accepted assessment from the current conclusion and records the report location, final evidence and any delivery gaps. Self-correction cannot satisfy a requirement for independent reassessment of this deliverable. If the Executor cannot proceed without that input, it identifies the precise need and responsible owner in `status.md` and submits `blocked`.
+In `classic-typed`, the accepted classification records what the evidence warranted at `assess`. The `report` prompt calls for the current answer within the accepted brief. The report identifies the accepted assessment, cites its versioned evidence and explains why investigation ended if the assessment was inconclusive. The Executor investigates material doubt; an assertion alone does not overturn a finding. If newly available verified evidence changes the answer, the report corrects it without rewriting the assessment, cites the new evidence and explains why the inference changed and what still holds. Current `status.md` distinguishes the accepted assessment from the current conclusion and records the report location, final evidence and any delivery gaps. Self-correction cannot satisfy a requirement for independent reassessment of this deliverable. If the Executor cannot proceed without that input, it identifies the precise need and responsible owner in `status.md` and submits `blocked`.
 
-Typed research calls `emit_result` with `done` once the bounded report, status and required gates are satisfied, rather than repeatedly stating readiness or waiting for downstream independent approval not required by this node. Unresolved questions, limits, required exhaustive follow-up and actionable handoffs remain explicit; evidence promotion, policy approval and parent/project acceptance remain their respective owners' decisions. There is no typed research review node. An accepted brief remains authoritative; a required deliverable that cannot proceed without specific scope, input or decision uses the existing blocked route rather than being silently narrowed. Classic research retains its one-node `execute` path.
+Typed research calls `emit_result` with `done` once the bounded report, status and required gates are satisfied, rather than repeatedly stating readiness or waiting for downstream independent approval not required by this node. Unresolved questions, limits, required exhaustive follow-up and actionable handoffs remain explicit; evidence promotion, policy approval and parent/project acceptance remain their respective owners' decisions. There is no typed research review node. An accepted brief remains authoritative; a required deliverable that cannot proceed without specific scope, input or decision uses the existing blocked route rather than being silently narrowed. Research in Lean and `classic-git` uses one `execute` node.
 
-Typed data validation distinguishes correct rejection of invalid samples from a schema defect and technical acceptance from owner or policy approval. Only an actually mandatory missing decision or input blocks; ordinary engineering and accepted graph nodes require no new human signoff. In the six non-Lean templates, shared Executor guidance compares the affected path branch-by-branch with the applicable reference or specification—including state transitions, ordering, and error behavior—and repairs the owning primitive within the brief rather than accumulating symptom patches. It preserves earlier failed or unresolved checks despite a later successful tool call and reuses evidence only while relevant inputs remain unchanged and the evidence applies. Required validation is never waived. In `classic-typed`, the Executor runs focused checks where changes affect coverage or results, questions remain open or applicability is unresolved, and completes every outstanding mandatory check, including expressly fresh runs. A candidate change alone does not require repeating an unaffected check. Other templates retain their execution guidance for changed checks, currently required checks and unresolved verification questions.
+Typed data validation distinguishes correct rejection of invalid samples from a schema defect and technical acceptance from owner or policy approval. Only an actually mandatory missing decision or input blocks; ordinary engineering and accepted graph nodes require no new human signoff. In `classic-typed` and `classic-git`, shared Executor guidance compares the affected path branch-by-branch with the applicable reference or specification—including state transitions, ordering, and error behavior—and repairs the owning primitive within the brief rather than accumulating symptom patches. It preserves earlier failed or unresolved checks despite a later successful tool call and reuses evidence only while relevant inputs remain unchanged and the evidence applies. Required validation is never waived. In `classic-typed`, the Executor runs focused checks where changes affect coverage or results, questions remain open or applicability is unresolved, and completes every outstanding mandatory check, including expressly fresh runs. A candidate change alone does not require repeating an unaffected check. Other templates retain their execution guidance for changed checks, currently required checks and unresolved verification questions.
 
-Typed code red classifies relevant branch and boundary behavior without beginning repair; green owns the complete coherent primitive repair and runs the focused reproducer with affected-path regression coverage. In `classic-typed`, red requires actual reproduction for `red_confirmed`; for `already_green`, an adequate reviewed result on unchanged inputs can establish the candidate, check, covered boundaries and applicable result without its disposable transcript. Uncertain applicability requires investigation and a needed focused check. Its refactor node can explain no cleanup with applicable evidence on unchanged inputs, running currently required checks; actual cleanup and regressions require relevant checks. Other typed profiles retain their existing recency wording.
+Typed code red classifies relevant branch and boundary behavior without beginning repair; green owns the complete coherent primitive repair and runs the focused reproducer with affected-path regression coverage. In `classic-typed`, red requires actual reproduction for `red_confirmed`; for `already_green`, an adequate reviewed result on unchanged inputs can establish the candidate, check, covered boundaries and applicable result without its disposable transcript. Uncertain applicability requires investigation and a needed focused check. Its refactor node can explain no cleanup with applicable evidence on unchanged inputs, running currently required checks; actual cleanup and regressions require relevant checks.
 
 In bundled `classic-typed`, `green` runs the focused reproducer for the **current** gap after repair. If refactoring broke B while the original A still passes, green requires fixing and checking B, supporting A with applicable evidence and running affected checks. Neither A alone nor a blanket rerun of historical checks is the rule.
 
@@ -5959,7 +5959,7 @@ In `classic-typed`, diagnosis uses focused inspection or execution. Even on a ne
 
 In `classic-typed`, `verify` assesses the complete, stable combined candidate on the designated base, as specified by the accepted brief, current criteria and applicable parent direction. Pre-landing verification can finish on a private candidate without waiting for landing. Approval neither proves nor authorizes landing. If the assignment requires the landed result, `verify` identifies and assesses what actually landed; a private candidate cannot substitute for it. Adjudication alone assigns no integration work. Separately assigned integration and delivery duties still apply.
 
-In `classic-typed`, `verify` uses applicable results from the handoff or earlier work by reference. Crossing an edge, re-entering or losing a disposable log alone does not require a rerun. On the assigned candidate, `verify` examines affected dependencies, completes the required suite and integration checks, assesses coverage and finishes assigned source/control/caller review and remaining acceptance work. Current `status.md` explains which criteria are met and where gaps remain, identifying the exact input and provenance, relevant commands and results, what was reused and why. Neither references nor summaries replace required primary evidence. Other typed profiles retain their existing same-card wording for Verify.
+In `classic-typed`, `verify` uses applicable results from the handoff or earlier work by reference. Crossing an edge, re-entering or losing a disposable log alone does not require a rerun. On the assigned candidate, `verify` examines affected dependencies, completes the required suite and integration checks, assesses coverage and finishes assigned source/control/caller review and remaining acceptance work. Current `status.md` explains which criteria are met and where gaps remain, identifying the exact input and provenance, relevant commands and results, what was reused and why. Neither references nor summaries replace required primary evidence.
 
 Unfinished assigned source/control/caller investigation and acceptance reconciliation remain verification work, not missing coverage. Against the agreed fixed input, verify resolves the brief's required items with supported acceptance, a concrete defect, or a precise evidence limit; an evidence limit cannot waive a mandatory check, and a generic whole-product qualification cannot enlarge the brief's non-goals. Re-adjudication examines affected changes on the actual repaired input, preserves exact provenance and applicable settled dispositions, and reconciles findings with the repairs incorporated into that input. An obsolete failing target plus a separate proposed fix is not the repaired input. An unresolved input decision is named, not silently substituted. In `classic-typed`, `verify` also identifies whose decision is needed.
 
@@ -5969,13 +5969,13 @@ Only the four typed test nodes extend their local `blocked` guidance to genuinel
 
 The existing retry outcomes at typed code green, test repair, and data implement require materially changed diagnosis or implementation evidence supporting a concrete useful next attempt. Their existing `failed` outcomes apply when the bounded task remains unsatisfied after materially distinct reasonable attempts with named hypotheses and observed failures, no diagnosis or implementation is converging, and no justified useful next attempt remains, or when evidence establishes that the task cannot succeed within its accepted constraints. Existing status records the attempts, exhausted hypotheses, residual uncertainty, and remaining work without claiming global impossibility. Code green and data implement retain `blocked` for a specifically identified genuinely unavailable required input, access, or decision; test repair additionally has the typed-test-local assignment/owner returns above. Ordinary uncertainty or difficult engineering is not a blocker. This is prompt policy at the current outcome owners; it adds no retry counter, state, preflight, or engine mechanism and does not redefine Planner strategy exhaustion or bounded-inconclusive research.
 
-Shipped typed-test diagnose/verify guidance conditionally permits useful trustworthy independent discovery within the already-assigned finite boundary on an exact stable input and unchanged criteria before an original-owner repair handoff. Diagnosis remains classification. Verify separates rejection of acceptance from cancellation: a safe, useful, within-budget ongoing independent command may finish on unchanged relevant inputs in the same node before result emission; unsafe, invalid, masked/dependent, budget-conflicting or explicitly curtailed work is reported honestly, not forced to completion. Node-scope process cleanup is unchanged. Findings are consolidated by original semantic owner; Planner coordinates scoped corrections and shared-file ordering through direct children, uses focused/combined checks while input changes, then establishes actual stable combined input for independent non-author adjudication and every required full gate. Applicable settled evidence is reused without stale acceptance. This is prepared operating guidance, not a first-finding runtime transition, batching guarantee, new legal outcome, mandatory Reviewer-role gate or acceptance waiver. Classic retains its one-node Executor outcomes; PAAD retains its intentional additions. Existing materialized/custom prompts require deliberate authorized stopped reconciliation and a fresh process, not an init upgrade.
+Shipped typed-test diagnose/verify guidance conditionally permits useful trustworthy independent discovery within the already-assigned finite boundary on an exact stable input and unchanged criteria before an original-owner repair handoff. Diagnosis remains classification. Verify separates rejection of acceptance from cancellation: a safe, useful, within-budget ongoing independent command may finish on unchanged relevant inputs in the same node before result emission; unsafe, invalid, masked/dependent, budget-conflicting or explicitly curtailed work is reported honestly, not forced to completion. Node-scope process cleanup is unchanged. Findings are consolidated by original semantic owner; Planner coordinates scoped corrections and shared-file ordering through direct children, uses focused/combined checks while input changes, then establishes actual stable combined input for independent non-author adjudication and every required full gate. Applicable settled evidence is reused without stale acceptance. This is prepared operating guidance, not a first-finding runtime transition, batching guarantee, new legal outcome, mandatory Reviewer-role gate or acceptance waiver. Existing materialized/custom prompts require deliberate authorized stopped reconciliation and a fresh process, not an init upgrade.
 
-All classic-typed, paad-typed and newloop non-planning entries begin at the first node shown; STOPPED adds `stopped-recovery`.
+All `classic-typed` non-planning entries begin at the first node shown; STOPPED adds `stopped-recovery`.
 
 ### Lean design and delivery
 
-`saivage init --profile lean` selects a fresh native-Git OFF workflow. Five
+Fresh `saivage init` or `saivage init --profile lean` selects a native-Git OFF workflow. Five
 routes serve seven identities: global Analyst and Oversight, four persistent
 `agent:<name>:<card-id>` sessions per project or goal, and only Executor on
 each leaf. Manager shares the `planner` route; Design Reviewer shares the
@@ -6070,154 +6070,16 @@ can start a fresh activation. Ordinary Supervisor and exact-session settlement
 still apply. Missing results do not authorize replay or establish effects.
 Uncertain Saivage publication is fatal before any follow-up.
 
-### newloop2 explicit review loop
+### Retained workflow identities
 
-Fresh opt-in `newloop2` owns a standalone deeply frozen nine-type declaration and
-complete physical prompt closure, using unchanged shared capabilities, native-Git
-OFF policy and workflow7 compiler/runtime. Existing profiles remain unchanged.
-Extra goal handoffs provide explicit review opportunities, not measured model
-insight/compliance or improved delivery quality. Original local wording draws
-conceptual input from [PAAD v2.1.0](https://curtispoe.org/paad/) (read November 10,
-2026), without mandatory human approval, specialist counts, coverage quotas or Git rituals.
+Compare every reached non-tombstoned card, including DONE and FAILED:
+type relationships, nodes and states, named agents and scopes, record definitions
+and retained evidence. Include the selected globals. Initial publication creates
+required session indexes; admission does not backfill missing ones. The selected
+Analyst is required, Oversight lazy until established. Startup cannot detect
+every change, such as a different node using the same agent. Recovery and work
+GC use the configured sessions, not a profile marker.
 
-Project/goal use one named Planner and one distinct named Reviewer session, reused
-across nodes rather than fresh independent reviewers per examination. BACKLOG
-enters frame-plan; CHANGED/BLOCKED/STOPPED enter resume-assess, with stopped-recovery
-on STOPPED. FAILED requires supported reopen to CHANGED before separate activation.
-Every node also has blocked→BLOCKED and failed→FAILED, promoting/exporting its
-current required record. There are no other terminals or direct planning DONE.
-
-| Node | Agent | Shared nonfailure outcomes → destinations | `goal` only | `project` only |
-| --- | --- | --- | --- | --- |
-| `resume-assess` | `planner` | `frame` → `frame-plan`; `align` → `alignment`; `deliver` → `deliver`; `accept` → `integrated-acceptance`; `assess_debt` → `debt-assessment` | — | `reconcile` → `objective-assessment` |
-| `frame-plan` | `planner` | `ready` → `alignment` | — | — |
-| `alignment` | `reviewer` | `aligned` → `deliver`; `revise` → `frame-plan` | — | — |
-| `deliver` | `planner` | `replan` → `frame-plan` | `candidate_ready` → `integrated-acceptance` | `candidate_ready` → `objective-assessment` |
-| `objective-assessment` | `planner` | — | Node absent | `replan` → `frame-plan`; `candidate_ready` → `integrated-acceptance` |
-| `integrated-acceptance` | `reviewer` | `accepted` → `debt-assessment`; `repair` → `deliver`; `replan` → `frame-plan` | — | — |
-| `debt-assessment` | `reviewer` | `clear` → DONE (subject to pending-notification diversion); `refactor` → `frame-plan`; `reassess` → `resume-assess` | `ready_to_incorporate` → `deliver` | — |
-
-Framing authors reviewable expanded functional analysis separately from its brief:
-need/scope, facts/assumptions, constraints/acceptance, approach/design, useful next
-slice and full remainder in status, without a compulsory new document/schema.
-Alignment independently challenges premises and bidirectional intent/plan coverage
-against actual facts, verifies/deduplicates findings and separates defect from
-remedy. A bounded exploratory slice can align while implementation remains
-undecided. Planner commissions production children, not source delivery/builds/tests;
-newly detailed implementation after exploration returns via replan for alignment.
-Same-approach correction stays delivery; material changes revisit framing/alignment.
-Partial slices and child DONE are not full-goal acceptance.
-
-For applicable new or continuing development, the input is the latest approved,
-actually incorporated base or project equivalent and usable authorized source,
-including incorporated prerequisites. A review verdict or branch name alone is
-not that base. If the base changes, preparation preserves parked, staged and
-unrelated work and checks affected interactions. The result must be inspectable
-by the Reviewer, with evidence tied to the exact combined inputs and output;
-material sufficient for review is not necessarily usable source for incorporation.
-
-Root reconciliation addresses the whole objective and continuing obligations, not
-a milestone. The guidance routes remaining work back through `replan` rather
-than dispatching children from `objective-assessment`. Integrated acceptance
-independently inspects combined output against intent/design; isolated green
-checks or consistent prose alone are insufficient. Reviewer has no command tool and is instructed not
-to repair judged assets despite unchanged workspace-write capability. Needed
-independently executed checks return through Planner and a suitable child.
-Debt is a subsequent explicit decision on structure introduced or exposed by
-this delivery. No structural change is required when the result is sound.
-Necessary scoped refactoring returns through alignment, delivery, acceptance and
-debt with affected validation.
-Unrelated cleanup is deferred. Non-code work needs usable structure, consistency,
-provenance/method, not compulsory code edits. Missing prerequisites or invalidated
-prior examination uses reassess, not fictitious refactoring or clearance.
-
-Only `goal` has the generated nonterminal result `ready_to_incorporate`. The
-guidance uses it when the exact candidate has passed independent functional and
-structural examination and the only outstanding obligation is incorporation
-into a project-designated accepted line or other versioned destination required
-by the assignment. That includes a report whose versioned delivery was expressly
-required. The accepted review and handoff identify the approved work, its
-destination and the exact applicable evidence. A rejected
-candidate returns for correction, not incorporation. Only the returning goal
-uses its own intermediate judgment to commission a direct `ops` child for
-outstanding authorized incorporation. Its parent pursues unfinished delivery
-through that goal, not a sibling writer.
-The writer needs the usable approved work, the intended destination, the expected
-base and a current authorized turn through settlement, with effective exclusion
-or an expected-base condition that protects the actual write. A prior verdict
-does not grant a turn. A changed base requires reassessment of the affected work
-and judgments; changed authority stops the old assignment even at the same base.
-
-After the operation, `candidate_ready` brings evidence of actual authorized
-incorporation in `main` or the project's designated accepted equivalent back to
-integrated acceptance and debt. The evidence binds the observed result to the
-exact approved work; a successful command alone does not establish that effect.
-Applicable earlier judgments can be reused. A missing safe operation or required
-evidence can block delivery. An outstanding or uncertain attempt does not
-authorize a successor or replay, and does not give the Planner usable evidence
-for dispatching a consumer of the incorporated work. Authorized verification
-can inspect the destination itself; observed inclusion does not prove writer
-release. Already incorporated
-work, including a containing goal with no remaining delta, needs assessment of
-the combined result, not a second write. Nonversioned delivery and non-code
-results without an incorporation obligation are judged on their usable output
-and applicable evidence. When a separately authorized check uses a reviewed
-architecture design, the architecture `review.md` export identifies the exact
-design and applicable component judgment. The `ops` export of `status.md`
-supplies the observed result; design approval is not execution evidence.
-
-Assessment selects the earliest materially affected obligation from current inputs
-and exact earlier evidence, not an encoded cursor or automatic restart. Domain
-answers may resume design, supplied data delivery, verification acceptance and
-debt-only resolutions debt. Changed criteria revisit affected obligations; sound
-examinations may be reused, checked for applicability by the receiving reviewer.
-Only current debt clearance finishes project/goal. The guidance calls for
-applicable alignment and functional acceptance, verified incorporation when
-required, and whole-objective reconciliation for `project`. The engine does not
-certify those relationships, project effects or substantive judgment.
-On DONE, `clear` promotes and exports current `review.md`; pending notifications
-instead divert to `resume-assess` with `verdict-to-assessment`, retaining the
-historical verdict without terminal export. For work that needs this delivery,
-the Planner relies on actual DONE and its applicable export, including usable
-incorporated input where required. This is a sequencing decision, not a Supervisor
-prerequisite gate.
-Agent-wide Planner capabilities allow framing to activate children: graph order
-does not prohibit all production effects before alignment.
-
-Every type has bootstrap `brief.md` and declares `status.md`;
-`project`, `goal` and `architecture` also declare `review.md`.
-Planner/Executor require status continue/updated; Reviewer review clean/updated.
-Only the required record is initialized; scaffolds/unchanged drafts do not pass.
-Every node feeds required accepted brief, optional effective status, optional
-accepted review where declared and, on review nodes, optional effective review.
-Full bootstrap is independently supplied every logical operation. Clean draft
-does not erase history: preserve useful immutable citations before replacing review
-and read exact earlier versions as needed. Optional absence is not approval;
-conditional suppression/excerpts and compaction do not guarantee body recall.
-All three project/goal reviews fence consumed descendant status/bootstrap selections,
-not workspace or automatic own-record tuples. Own feeds require substantive
-applicability assessment of changes. Architecture has no descendant context.
-
-Typed leaf production edges remain as above, except architecture final review
-promotes current rather than latest draft. Code/research/data/architecture add
-Executor resume-assess for CHANGED/BLOCKED/STOPPED; BACKLOG keeps first production.
-Their nonfailure routes are respectively red/green/refactor; explore/assess/report;
-schema/validate/implement; draft/component_review/system_review (underscore outcomes
-target hyphenated component-review/system-review nodes). Assessment cannot DONE.
-Test enters diagnose for all eligible statuses and retains verify-owned closure;
-doc/ops enter distinct execute hosts for factual task usability versus authorized
-observable operations/uncertainty. STOPPED always adds recovery context. Architecture
-pending final notifications return to Executor assessment, not unconditional
-redrafting; review-only reentry needs applicable draft/component evidence, not a
-fabricated current-activation draft result. All leaves remain childless; local DONE
-does not replace parent integrated acceptance.
-
-Existing grants allow parent acceptance of eligible inactive immediate-child briefs;
-default self/grandchild brief edits, active targets and open nonself drafts refuse.
-Accepted amendment changes BLOCKED to CHANGED, not running. Metadata/direction do
-not amend requirements or weaken upstream obligations. Root/settled ancestors need
-separately admitted outer Run. STOPPED uses existing Supervisor/session uncertainty
-settlement unchanged, never uncertain-call replay or an invented saved approval.
 Profile selection through init is for fresh inputs; neither YAML replacement nor
 init switches retained node or participant identities. Before using retained
 state, follow the [separately authorized stopped comparison](../runbook/state-adoption.md#selected-configuration-and-prompts)
@@ -6257,7 +6119,7 @@ throughput remain binding. Stronger guarantees or weaker requirements need
 the requirement owner's decision.
 
 Oversight can advise reconsideration during evidenced non-progress diagnosis.
-Default `classic-typed` also covers unnecessary agent-added work noticed in
+The `classic-typed` profile also covers unnecessary agent-added work noticed in
 ordinary inspection while delivery progresses. It uses normal advice, not a
 complexity patrol, separate audit or transfer of strategy.
 
@@ -6295,14 +6157,14 @@ authorize evidence deletion or change acceptance.
 
 #### Deciding what a check proves
 
-Default `classic-typed` Planner, Executor and Reviewer rely on ordinary OS
+In `classic-typed`, Planner, Executor and Reviewer rely on ordinary OS
 and tool contracts from first use unless a binding requirement, concrete
 trust boundary or malfunction evidence calls a guarantee into question.
 Across nodes, activations and candidate changes they reuse each result by
 reference only for claims still supported on matching relevant inputs and
 criteria. Material doubt or contrary evidence calls for investigation.
 
-The default Executor verifies actual delivery. Even with unchanged
+The `classic-typed` Executor verifies actual delivery. Even with unchanged
 implementation, changed callers, fixtures or oracle can need focused checks.
 Mandatory checks, including explicit fresh runs, remain due. Git object IDs
 establish identity and the diff shows changes; ordinary reads and transfers
@@ -6395,10 +6257,10 @@ work. Fresh direction can replace conflicting agent-added direction within
 the author's authority, not accepted constraints or independent assessment.
 Changing requirements still needs their authorized owner.
 
-The combined Planner duties below describe the six non-Lean profiles. Lean
+The combined Planner duties below describe `classic-typed` and `classic-git`. Lean
 splits design from dispatch and status as specified [above](#lean-design-and-delivery).
 
-The default `classic-typed` Planner asks whether the requested outcome would still be needed after correct, complete delivery under the requirements that applied to the assignment. If so, it is distinct even on the same asset. The Planner scopes bounded work under the appropriate parent only if delegation is needed and no assignment already covers it. Omissions and tests needed to establish the original delivery stay with that child regardless of status. Defects and regressions go back to the child whose work caused them, even if the evidence is new. Other shipped profiles distinguish materially different deliverables from corrections to existing work.
+The `classic-typed` Planner asks whether the requested outcome would still be needed after correct, complete delivery under the requirements that applied to the assignment. If so, it is distinct even on the same asset. The Planner scopes bounded work under the appropriate parent only if delegation is needed and no assignment already covers it. Omissions and tests needed to establish the original delivery stay with that child regardless of status. Defects and regressions go back to the child whose work caused them, even if the evidence is new. Other shipped profiles distinguish materially different deliverables from corrections to existing work.
 
 Applicable findings and artifacts carry forward as evidence, not inherited acceptance. Activation directions, metadata and cumulative status cannot silently amend the accepted brief. This is instruction policy, not a runtime-enforced scope guarantee; legitimate same-assignment reuse and anti-cloning remain autonomous defaults, subject to the [scoped local-guidance override rule](#scoped-operator-overrides-of-local-guidance).
 Planner may activate BACKLOG, CHANGED, BLOCKED, or STOPPED children through their matching entries with explicit `instructions`; only configured globals produce public notifications.
@@ -6407,7 +6269,7 @@ An owning Planner with the configured card-scoped `reopen_card` capability may r
 An actionable BLOCKED child normally needs only explicit Planner activation direction. CANCELLED never reopens.
 The distinct global Analyst operation retains `reopen_card({cardId:"<id>"})`: while intervention-ready it may target BLOCKED, DONE, or FAILED work and applies the existing target-to-ancestor changed propagation and notifications. The two scoped contracts share a tool name but are not aliases or interchangeable authority.
 
-For default `classic-typed`, a misassigned or omitted in-scope requirement
+For `classic-typed`, a misassigned or omitted in-scope requirement
 calls for authorized `write` or `edit` acceptance at the same inactive child's
 current `brief.md` URL, after admitted reopening for DONE or FAILED and
 before separate activation. `written:true` with
@@ -6423,9 +6285,9 @@ not automatic widening, source switching to evade refusal, conflict overwrite
 or bypass of denial. Unchanged content doesn't meet an update requirement.
 Neither reopening nor direction bypasses record, result or acceptance gates.
 
-#### Project and goal decisions in the six combined profiles
+#### Project and goal decisions when Planner also dispatches
 
-These six templates use one shared Planner instruction per template for `project` and `goal`, interpreted against the frozen card-type context supplied at invocation. At `project`, Planner owns the coherent strategy for carrying the owner's complete objective to evidenced acceptance: it maintains coverage, assumptions, risks, dependencies, integration, progress, remaining work, and acceptance evidence through the existing `brief.md` and `status.md` records. The owner's outcome and acceptance remain stable unless the owner changes them. At `goal`, Planner owns local decomposition, ordering, coordination, and repair within the delegated outcome and reports evidence and genuinely cross-scope implications upward; routine local choices do not require root approval.
+`classic-typed` and `classic-git` use one shared Planner instruction per template for `project` and `goal`, interpreted against the frozen card-type context supplied at invocation. At `project`, Planner owns the coherent strategy for carrying the owner's complete objective to evidenced acceptance: it maintains coverage, assumptions, risks, dependencies, integration, progress, remaining work, and acceptance evidence through the existing `brief.md` and `status.md` records. The owner's outcome and acceptance remain stable unless the owner changes them. At `goal`, Planner owns local decomposition, ordering, coordination, and repair within the delegated outcome and reports evidence and genuinely cross-scope implications upward; routine local choices do not require root approval.
 
 Goals may add planning value for uncertain or evolving work, several coordinated deliverables, or decisions that should remain outside root context, including serial workstreams; independent review and parallelism are benefits rather than admission requirements. A bounded defect with implementation and regression coverage can remain one terminal assignment, and a small project or isolated bounded crosscutting assignment may use direct root leaves. Even with workspace tools, the Planner's role is coordination, investigation through selected readers, evidence assessment and permitted record work. Delivery edits, commands, builds and tests belong to executing children.
 
@@ -6462,7 +6324,7 @@ or safely evidenced absence of an admissible path can justify stopping;
 proportionate investigation requires neither exhaustive search nor forced
 success. Each profile retains its own review obligations, not self-approval.
 
-In default `classic-typed`, after an ordinary failed or inconclusive step
+In `classic-typed`, after an ordinary failed or inconclusive step
 each active ancestor reassesses its own obligations. Planner pursues the unmet
 requirement, not necessarily the failed method. A failed tactic or BLOCKED
 label alone does not justify switching. Clearing obstacles, arranging inputs
@@ -6559,16 +6421,16 @@ can revise unnecessary agent-added constraints and planning assumptions within
 its authority. Direction replaces superseded direction; accepted briefs bind
 until properly amended. Correcting the means neither passes failed checks nor
 waives another owner's requirements, concrete controls, required evidence or
-independent acceptance. This default guidance adds no runtime gate.
+independent acceptance. This guidance adds no runtime gate.
 
-The default Planner and Executor continue and update `status.md` after preparation
+The `classic-typed` Planner and Executor continue and update `status.md` after preparation
 even on adverse outcomes. Status describes the current result without relying on
 an earlier handoff and cites the immutable verdict URLs on which it relies.
 Once the node's work and gates are met, `emit_result` carries the outcome,
 decisive evidence and qualifications rather than repeating the record. A draft
 edit or statement of readiness is not submission or acceptance.
 
-For child handbacks in the bundled default `classic-typed` roles, permitted
+For child handbacks in the bundled `classic-typed` roles, permitted
 record text can carry substantive findings but cannot replace required primary
 bytes. Current `status.md` carries the exact established locator and purpose of a
 still-needed card-work dependency, not the file it names. When the parent
@@ -6584,7 +6446,7 @@ node outcome without crediting delivery. Missing optional scratch does not by
 itself block progress or reopen settled work. This is bundled prompt
 guidance, not a new runtime gate or a claim about installed prompts.
 
-The default Executor keeps disposable output in work. A [qualifying current
+The `classic-typed` Executor keeps disposable output in work. A [qualifying current
 reference](../runbook/work-gc.md#record-a-concrete-dependency) can protect
 an exact concrete card-work dependency from collection; global stash and
 capture citations confer no advisory protection. A required lasting product
@@ -6594,7 +6456,7 @@ access and doesn't require copying or committing a product.
 
 #### Recovery and dispatch
 
-Shared Planner owns generic project/goal responsibility, strategy and remedy judgment, complete direct-child inspection and reuse, lifecycle repair order, metadata boundaries, blocker materiality, configured capability limits, and operation-result handling. Typed plan and recover prompts are current-node deltas: plan assesses the current brief, status, children, records, delivered context, and review evidence before choosing a current outcome. In the other typed profiles, recover rebuilds that assessment from durable facts without reconstructing a discarded graph position.
+In `classic-typed` the shared Planner owns generic project/goal responsibility, strategy and remedy judgment, complete direct-child inspection and reuse, lifecycle repair order, metadata boundaries, blocker materiality, configured capability limits, and operation-result handling. Typed plan and recover prompts are current-node deltas: plan assesses the current brief, status, children, records, delivered context, and review evidence before choosing a current outcome.
 
 In `classic-typed`, project and goal Planners in `recover` assess the current accepted brief against durable facts, applicable evidence and delivered context. The shared role supplies the `status.md` update requirement; each task distinguishes its own outcomes. The task for a given card type is the same on fresh STOPPED entry and urgent interruption. The `AgentExecutor` transition preludes, not the tasks, distinguish the two: the fresh STOPPED prelude describes the discarded prior graph position; the urgent interruption prelude describes the interrupted node and preserved activation. Selecting `recover` on interruption does not start a new activation. The node prompts do not repeat or replace the shared child-management policy.
 
@@ -6606,17 +6468,17 @@ The bundled `classic-typed` shared Planner role guides selection with or without
 
 Only among eligible new starts with order open does the `classic-typed` Planner favor resolving material structural uncertainty, unlocking dependent work or avoiding likely downstream rework over closing many easy items. A small decisive check can outweigh a difficult isolated task. This guidance neither sets runtime order nor guarantees what prompts are installed. Existing node and tool admission still apply.
 
-In `classic` and `classic-git`, a `test` child uses `execute`. Unfinished independent assessment stays separate from authorized repair. Neither the typed test handback for another owner's correction or reassignment nor the `diagnose` → `verify` route applies. In typed test workflows, the configured re-entry, retry limits, owner handbacks and verification gates still govern.
+In `classic-git`, a `test` child uses `execute`. Unfinished independent assessment stays separate from authorized repair. Neither the typed test handback for another owner's correction or reassignment nor the `diagnose` → `verify` route applies. In typed test workflows, the configured re-entry, retry limits, owner handbacks and verification gates still govern.
 
-Classic goal plan likewise coordinates remaining work against current evidence before direct completion or review; child count alone does not choose the outcome. Project plan/recover instead request assessment or review before closure. Classic execute satisfies the scoped brief with relevant verification and evidence, permitting a justified no-change result rather than manufactured edits. The typed code refactor handoff carries accepted green or already-green evidence into the existing conditional verification policy; it imposes no unconditional rerun. Correction guidance repairs the diagnosed result or required-record violations using the supplied remaining attempts, without automatically repeating otherwise valid delivery.
+In `classic-git`, goal plan likewise coordinates remaining work against current evidence before direct completion or review; child count alone does not choose the outcome. Project plan/recover instead request assessment or review before closure. The `execute` node satisfies the scoped brief with relevant verification and evidence, permitting a justified no-change result rather than manufactured edits. The typed code refactor handoff carries accepted green or already-green evidence into the existing conditional verification policy; it imposes no unconditional rerun. Correction guidance repairs the diagnosed result or required-record violations using the supplied remaining attempts, without automatically repeating otherwise valid delivery.
 
 #### Assessing the whole objective
 
-In the classic/classic-typed/paad-typed/classic-git/newloop family, Main Planner at `assess-completion` reconciles the current accepted owner brief, remaining plan/status, direct-child delivery, applicable accepted review and underlying evidence, and delivered owner context. Bounded report/inventory, child or milestone acceptance is not necessarily project-objective acceptance; a bounded request does not silently replace the objective.
+In `classic-typed` and `classic-git`, Main Planner at `assess-completion` reconciles the current accepted owner brief, remaining plan/status, direct-child delivery, applicable accepted review and underlying evidence, and delivered owner context. Bounded report/inventory, child or milestone acceptance is not necessarily project-objective acceptance; a bounded request does not silently replace the objective.
 
 Assessment updates `status.md` (`continue/updated`) with actual fulfillment/acceptance, evidence and applicability, meaningful authorized work remaining and the next scope or precise blocker. It neither implements nor activates children. If actionable authorized work remains under the current objective, including work explicitly required beyond an accepted milestone, the Planner submits `replan` as soon as `status.md` reflects that assessment. No further readiness edits or additional review are needed merely to return to planning.
 
-In `classic`, `paad-typed`, `classic-git` and `newloop`, assessment calls for `admit_review` when the objective appears fulfilled but necessary independent acceptance is absent or no longer applicable; the bundled `classic-typed` decision is described below. Legitimate direct-evidence completion remains available, never as a bypass of required review or outstanding findings. A fulfilled finite objective with no continuing obligation can finish. If a material conflict or unclear continuing scope needs an owner decision and prevents further admissible progress, the Planner returns BLOCKED with that exact decision and known accomplishments rather than inventing goals or cycling indefinitely. Incidental tension alone does not block useful work. This is a configured assessment responsibility, not a deterministic product-quality guarantee. Newloop2 instead uses the separate objective-assessment and current final debt contract above.
+In `classic-git`, assessment calls for `admit_review` when the objective appears fulfilled but necessary independent acceptance is absent or no longer applicable; the bundled `classic-typed` decision is described below. Legitimate direct-evidence completion remains available, never as a bypass of required review or outstanding findings. A fulfilled finite objective with no continuing obligation can finish. If a material conflict or unclear continuing scope needs an owner decision and prevents further admissible progress, the Planner returns BLOCKED with that exact decision and known accomplishments rather than inventing goals or cycling indefinitely. Incidental tension alone does not block useful work. This is a configured assessment responsibility, not a deterministic product-quality guarantee.
 
 `complete_reviewed` requires applicable review accepted in this activation and promotes the real Reviewer's executor/node/outcome/summary through `latest_node: review`, while terminal exports come from assessment's accepted Planner `status.md`, citing the immutable review. Reviewer alone authors/accepts `review.md`; no verdict is copied or reaccepted by Planner. Direct/blocked/failed assessment results remain Planner-attributed. Changed work/input needs replanning or fresh review. Historical review cannot supply latest-node promotion after STOPPED re-entry; urgent interruption still enters `recover`, not the removed project handler.
 
@@ -6643,13 +6505,13 @@ For a `classic-typed` goal or project, `revision_required` returns to `plan` wit
 
 The notification label identifies the channel, not the sender. Neither the quoted body, its position, an interruption nor a correction diagnostic authenticates authorship or establishes operator authority. An independently established owner decision retains its actual scope. Notifications and peer context carry only the provenance actually established and cannot override the current role, node, generated contract or applicable owner requirements.
 
-In the five profiles with `assess-completion`, the durable `review-to-notifications` handoff for accepted goal review with pending recipient context owns only historical framing: accepted summary and immutable versioned review URL remain evidence, not a rejection. The separately prepared goal `handle-notifications` node owns current action: assess delivered context against accepted evidence and unchanged owner authority, coordinate justified work, mandatorily update current-node status, and return through `admit_review` or an existing justified terminal route. In bundled `classic-typed`, renewed `admit_review` is required on the goal's path back to completion even if the delivered context warrants no change. An `approved` project review instead returns to `assess-completion` through ordinary accepted-edge context rather than entering the goal's `handle-notifications` node; `revision_required` returns to `plan`, and `blocked` and `failed` are terminal. Neither the goal notification handoff nor the project approval edge infers hidden queue state or completion.
+In both profiles with `assess-completion`, the durable `review-to-notifications` handoff for accepted goal review with pending recipient context owns only historical framing: accepted summary and immutable versioned review URL remain evidence, not a rejection. The separately prepared goal `handle-notifications` node owns current action: assess delivered context against accepted evidence and unchanged owner authority, coordinate justified work, mandatorily update current-node status, and return through `admit_review` or an existing justified terminal route. In bundled `classic-typed`, renewed `admit_review` is required on the goal's path back to completion even if the delivered context warrants no change. An `approved` project review instead returns to `assess-completion` through ordinary accepted-edge context rather than entering the goal's `handle-notifications` node; `revision_required` returns to `plan`, and `blocked` and `failed` are terminal. Neither the goal notification handoff nor the project approval edge infers hidden queue state or completion.
 
-The shared Reviewer independently assesses relevant implementation, tests, records, and artifacts rather than accepting author status; for family criteria it assesses representative members and boundary cases without waiving expressly exhaustive criteria. In `classic`, `classic-git`, `paad-typed` and `newloop`, the Reviewer traces load-bearing claims to the underlying work and verifies them directly. In bundled `classic-typed`, the Reviewer inspects substantive evidence as needed and credits each result only for the portion still established, without reconstructing history or demanding disposable logs. The Reviewer records a complete independent assessment with citations in current `review.md` against every assigned criterion, including changed inputs, combined delivery and sibling interactions, and any broader or expressly exhaustive requirements. The responsible executing owner runs needed checks. Old verdicts cannot substitute for a required fresh decision. Executor verification, validation or assessment, author checks, child DONE, and a promoted architecture `draft` result are not first independent approval; the separately exported accepted system review is the architecture verdict evidence. Specialized planning review applies the profile's method to the brief and subtree, treating descendant status as evidence pointers rather than acceptance by itself. Reviewer has no command-execution authority and this prompt policy adds none.
+The shared Reviewer independently assesses relevant implementation, tests, records, and artifacts rather than accepting author status; for family criteria it assesses representative members and boundary cases without waiving expressly exhaustive criteria. In `classic-git`, the Reviewer traces load-bearing claims to the underlying work and verifies them directly. In bundled `classic-typed`, the Reviewer inspects substantive evidence as needed and credits each result only for the portion still established, without reconstructing history or demanding disposable logs. The Reviewer records a complete independent assessment with citations in current `review.md` against every assigned criterion, including changed inputs, combined delivery and sibling interactions, and any broader or expressly exhaustive requirements. The responsible executing owner runs needed checks. Old verdicts cannot substitute for a required fresh decision. Executor verification, validation or assessment, author checks, child DONE, and a promoted architecture `draft` result are not first independent approval; the separately exported accepted system review is the architecture verdict evidence. Specialized planning review applies the profile's method to the brief and subtree, treating descendant status as evidence pointers rather than acceptance by itself. Reviewer has no command-execution authority and this prompt policy adds none.
 
 ### Review and architecture handoff
 
-This subsection applies only to the bundled default `classic-typed` profile.
+This subsection applies only to the bundled `classic-typed` profile.
 
 Architecture uses the shared Reviewer prompt and one declared `review.md`.
 Both `component-review` and `system-review` start a clean updated cycle of that record.
@@ -6712,8 +6574,7 @@ Selected Oversight remains lazy, outside startup required-index admission. Chang
 
 Bundled prompts live in per-template trees under `src/config/system-templates/<name>/prompts/`.
 Packaging compiles each registered template standalone against its own source prompts root, observes the bundled agent, process, and direct-fragment artifacts actually selected, and requires that template's physical tree to equal its sorted compiled closure exactly.
-Each template's physical prompt tree is locked to its complete compiler-observed source closure. `classic` contains the five shared agent prompts, including both global hosts, six shared project-guidance fragments, project-scoped plan/recover/assessment hosts, and every shared process prompt selected by its goal planning, review, notification-handler, recovery, and execution graph. `classic-typed` retains its typed card-specific process prompts, project-scoped specialized-plan/specialized-recover/assessment hosts, shared goal notification-handler prompts and the architecture notification-return prompt. `paad-typed` includes its adapted role and architecture-review prompts. The full pinned upstream MIT notice travels in the Planner's non-procedural attribution section, not an extra unselected artifact.
-`newloop` includes its original role/plan/recover/review adaptations. No relative prompt byte or path equality is required across profiles. Each copied tree is independently compiled and checked against its own closure; source/output byte fidelity and configuration/tool qualification remain. The provision-required classic-git closure separately includes native source/global guidance and correction hosts; it is not an OFF typed variant.
+Each template's physical prompt tree matches its complete compiler-observed source closure. Lean selects 33 files including seven roles, eight project-guidance fragments and seven type-specific `execute` hosts. `classic-typed` selects 65 files including staged leaf tasks, project-scoped specialized plan, recovery and assessment, shared goal notification handling and architecture notification return. `classic-git` selects 33 files including native source/global guidance and correction hosts. Both alternatives have five roles and six project-guidance fragments. Each copied tree is independently compiled and checked against its own closure and source bytes, not another profile.
 Startup strictly composes the selected direct hooks and freezes the result. Existing materialized prompt trees remain instance-owned and are not upgraded by `init`; no hook is injected into a custom prompt and no automatic reconciliation occurs.
 
 Prompt scope is a discriminator—global agent, workflow agent with card type, or process with card type—not a pseudo card name.
@@ -6799,16 +6660,16 @@ Each scheduled check calls for bounded observation through the available tools *
 
 Observation draws as needed on objectives, linked work, records, conversations, process evidence and source, distinguishing facts from interpretations and uncertainty. When available, the current owner's objective and accepted plan or requirements anchor the comparison; proposals and commentary are not themselves accepted direction. Inspected earlier and current evidence can show movement toward integrated delivery, a bounded remainder and a meaningful completion or handoff boundary, across checks or within available history during one check; another check is not a prerequisite. Local progress is positive evidence, but patches, tests, microtasks or honest incomplete labels alone do not establish that the remainder has shrunk.
 
-When a final response is possible, insufficient current evidence calls for an explanation of what prevented assessment, not an all-clear or a finding of stalled work. In the bundled default, the response briefly identifies the observation, its scope and any actions. If no proportionate alternative resolves a failed, unavailable or inconclusive read, the evidence gap alone warrants no notice. A supported no-intervention response explains why advice would add nothing within the observed scope; it does not certify the project. Either response can settle as `succeeded`. This outcome does not enforce or certify inspection.
+When a final response is possible, insufficient current evidence calls for an explanation of what prevented assessment, not an all-clear or a finding of stalled work. In `classic-typed`, the response briefly identifies the observation, its scope and any actions. Lean calls for observations and actual actions. If no proportionate alternative resolves a failed, unavailable or inconclusive read, the evidence gap alone warrants no notice. A supported no-intervention response explains why advice would add nothing within the observed scope; it does not certify the project. Either response can settle as `succeeded`. This outcome does not enforce or certify inspection.
 Relevant evidence includes a running card accumulating retry or repair executions over a sustained window without substantive delivery, growing prerequisites or disconnected patches and passing checks leaving required integration unresolved, cycles sustaining unnecessary machinery, or repeated unresolved findings directed at a terminal implementation owner that cannot consume or act on them. Successful readiness-only paraphrases without new evidence or decisions may indicate a missing current-node handoff, but must be distinguished from useful work resolving real obligations or actual refusals. Mere status versions, repeated old revision citations and repeated defect restatement establish neither convergence nor futility.
 Reads are non-atomic observations and never authorize a later write; missing, partial, stale, conflicting or failed evidence does not establish an absent baseline or prove absence of progress. Necessary defect discovery and repair, correctness or release gates, research narrowing uncertainty and real refusal or dependency constraints must be distinguished from optional qualification or scope expansion displacing the milestone. Healthy slow work, truthful red cycles and ordinary deep review remain legitimate; accepted requirements cannot be weakened, and refusal recovery follows the check, retry, then cancel-and-recreate policy without bypassing enforced admission or permitting evidently disallowed work. Elapsed time, ordinal magnitude, call volume, difficulty or a red test alone establish no futility. An unchanged remainder calls for consideration, not automatic advice.
 
-During ordinary inspection, the bundled default `classic-typed` guidance also covers agent-added steps that available evidence shows add work without serving an accepted requirement or addressing a concrete risk in scope. Ongoing delivery and passing checks do not establish that a step is necessary. This is not a separate audit.
+During ordinary inspection, the bundled `classic-typed` guidance also covers agent-added steps that available evidence shows add work without serving an accepted requirement or addressing a concrete risk in scope. Ongoing delivery and passing checks do not establish that a step is necessary. This is not a separate audit.
 
-In that default guidance, one concrete, qualified observation can warrant normal advice if it can usefully inform the Planner's decision. Recurrence can strengthen the evidence but is not a prerequisite. A plan that names a concern neither demonstrates corrective work nor gives a reason to notify. The value of advice depends on what it adds to the response already evidenced; duplicating work already under way adds nothing. Lean likewise allows one useful observation, addressed to Manager. The other bundled profiles retain guidance that calls for a concrete recurring gap and a useful next decision.
+In `classic-typed`, one concrete, qualified observation can warrant normal advice if it can usefully inform the Planner's decision. Recurrence can strengthen the evidence but is not a prerequisite. A plan that names a concern neither demonstrates corrective work nor gives a reason to notify. The value of advice depends on what it adds to the response already evidenced; duplicating work already under way adds nothing. Lean likewise allows one useful observation, addressed to Manager. `classic-git` calls for a concrete recurring gap and a useful next decision for Planner.
 
-When advice is warranted and ordinary admission permits it, Oversight submits concise, qualified `normal` advice to the nearest responsible nonterminal card whose workflow reports `planning_target: true`, identifying the observed window, card, relevant progress, concrete concern and any terminal implementation owner. A useful next step or decision, when supported by the evidence, can help clarify a finite remainder from existing records, reuse applicable evidence, reconsider optional expansion, select an integration or handoff boundary, or coordinate correction at the actual owning card. These are examples, not a checklist. The bundled default `classic-typed` guidance calls for explaining what the suggestion could achieve, including any identifiable rework it could avoid. When Oversight advises on an unnecessary step under that guidance, the same single normal notice names the step, the work it adds and a simpler route that preserves requirements and addresses any concrete risk in scope. Oversight does not notify the terminal card, broadcast, prescribe automatic reopening, or claim strategy failure as fact.
-Project guidance supplies context but cannot waive owner scope or acceptance. Planners retain discretion and may reasonably disagree.
+When advice is warranted and ordinary admission permits it, Oversight submits concise, qualified `normal` advice to the nearest responsible nonterminal card whose workflow reports `planning_target: true`, identifying the observed window, card, relevant progress, concrete concern and any terminal implementation owner. A useful next step or decision, when supported by the evidence, can help clarify a finite remainder from existing records, reuse applicable evidence, reconsider optional expansion, select an integration or handoff boundary, or coordinate correction at the actual owning card. These are examples, not a checklist. The bundled `classic-typed` guidance calls for explaining what the suggestion could achieve, including any identifiable rework it could avoid. When Oversight advises on an unnecessary step under that guidance, the same single normal notice names the step, the work it adds and a simpler route that preserves requirements and addresses any concrete risk in scope. Oversight does not notify the terminal card, broadcast, prescribe automatic reopening, or claim strategy failure as fact.
+Project guidance supplies context but cannot waive owner scope or acceptance. The recipient retains discretion and may reasonably disagree.
 Oversight uses ordinary conversation and compacted history, repeats equivalent advice only when new evidence or a stated material reason adds value, and corrects disproved advice. Previously queued advice with no observed handling is neither evidence of delivery or failure nor, by itself, new value warranting repetition or escalation.
 This advice does not interrupt active descendants and may await the designated
 recipient's existing handling opportunity. Enqueue proves neither receipt,
@@ -6820,7 +6681,7 @@ Oversight records unavailable recipients and owner-decision needs in its inspect
 
 Generic designated-recipient notification routing is current behavior and a prerequisite for Oversight. Every card type designates a workflow participant and provides defined opportunities for that participant to handle queued context.
 Oversight targets additionally require that at least one node of the declared recipient has nonempty compiled child-creation and child-activation types. `get_card` exposes this bounded `workflow` policy projection as `planning_target`, together with recipient, permitted child types, and the current process position when available; it exposes no queue state.
-Planner-directed context waits for that designated Planner. A nonrecipient node, especially a same-card Reviewer, must not consume it, skip review, fabricate a result, or jump the workflow graph.
+On projects and goals, context waits for the designated Manager in Lean or Planner in the alternatives. A nonrecipient node, including Lean's Planner and either reviewer, must not consume it, skip review, fabricate a result, or jump the workflow graph.
 Successful ordinary completion provides the generic handling opportunity through recipient arbitration or a configured nonrecipient-DONE conditional edge.
 Current routing reconciles pending context with BLOCKED or failure settlement, cancellation, postclaim denial, and every successful completion route.
 It preserves exceptional terminal clearing, notification-empty terminal states, and append-before-remove duplication/loss limits.

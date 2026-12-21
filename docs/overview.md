@@ -41,8 +41,11 @@ and you want autonomous work to begin,
 
 ## Execution and review
 
-Here's one way the default team could handle attendance. The **Planner**
-creates a child card for the program and tests. Its own brief needs the
+Here's one way the default Lean team could handle attendance. The **Planner**
+proposes counting distinct tickets in `plan.md`. The **Design Reviewer**
+challenges the assumptions: does each person have exactly one ticket?
+Once the design passes, the **Manager** creates a child card for the
+program and tests. Its own brief needs the
 repeat case and applicable development rules. A direction to start work
 doesn't carry the parent's assignment into future steps.
 
@@ -55,17 +58,17 @@ The child's **workflow** says who acts and which step follows each result.
 An **Executor** might write `count.test.mjs`, implement `count.mjs`, run
 the tests and report success in `status.md`. The child finishes.
 
-Now suppose the **Reviewer** checks delivery for the project and finds that
+Now suppose the **Acceptance Reviewer** checks delivery for the project and finds that
 only the empty input and two different tickets were tested. The code counts
 every scan. The tests passed, but the returning attendee counts twice.
 
-The Planner can reopen the child for correction. The Executor adds the
+The Manager can reopen the child for correction. The Executor adds the
 missing test, counts distinct IDs and reruns the tests. The earlier pass
 says nothing about these new files.
 
-In the default project workflow, approved review returns to the Planner.
-The Planner assesses the **whole assignment**, including any remaining
-work. Neither a finished child nor an approved review decides that alone.
+The Manager reports the combined delivery in `status.md`. The Acceptance
+Reviewer checks the **whole assignment** again. Approval can finish the
+project with `review.md`; pending notifications send it back to the Manager.
 There's no prescribed tree or Reviewer on every leaf. Other
 [workflows](guides/configuration.md#choose-a-fresh-profile) can assign the
 [completion decision](spec/system-specification.md#shipped-project-completion-and-profile-graphs)

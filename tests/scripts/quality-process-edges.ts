@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -20,7 +21,7 @@ const root = fatalChild ? process.argv[3]! : mkdtempSync(join(scratch, 'quality-
 const selectedConfigPath = join(root, 'selected.yaml');
 const registry = new ManagedProcessGroupRegistry();
 const runner = new ProcessRunner(root, registry, { publicationOutcomeUnknown(): never { process.exit(73); } });
-const operation = compileProjectWorkflows(TEST_SAIVAGE_CONFIG).operations.get('code-quality.javascript.eslint')!;
+const operation = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot }).operations.get('code-quality.javascript.eslint')!;
 const config = { cwd: 'fixtures', native_config: 'fixtures/slow.mjs', source_paths: ['fixtures/clean.js'], exclusions: [],
   node_binary: process.execPath, eslint_module: 'node_modules/eslint', timeout_ms: 30000, terminate_grace_ms: 100 };
 const invoke = (signal: AbortSignal, timeout: number, observe?: Parameters<typeof executeFiniteOperation>[0]['observe']) => executeFiniteOperation({

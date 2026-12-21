@@ -1,3 +1,4 @@
+import { typedPromptRoot } from './system-template-config.js';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -13,9 +14,9 @@ import { TEST_SAIVAGE_CONFIG } from './test-saivage-config.js';
 import { ModelRouter } from '../../src/agents/model-router.js';
 import { ProviderRegistry } from '../../src/agents/provider.js';
 
-export const TEST_WORKFLOWS=compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+export const TEST_WORKFLOWS=compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot });
 const TEST_PROVIDER_REGISTRY=new ProviderRegistry(TEST_SAIVAGE_CONFIG);
-export const TEST_RUNTIME_WORKFLOWS=bindRuntimeWorkflows(compileProjectWorkflows(TEST_SAIVAGE_CONFIG),new ModelRouter(TEST_PROVIDER_REGISTRY),TEST_PROVIDER_REGISTRY,TEST_SAIVAGE_CONFIG.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
+export const TEST_RUNTIME_WORKFLOWS=bindRuntimeWorkflows(TEST_WORKFLOWS,new ModelRouter(TEST_PROVIDER_REGISTRY),TEST_PROVIDER_REGISTRY,TEST_SAIVAGE_CONFIG.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
 
 export function initProjectTree(projectRoot: string, workflows = TEST_WORKFLOWS): { projectRoot: string } {
   mkdirSync(projectRoot, { recursive: true });

@@ -157,7 +157,7 @@ it('retains both marked correction hosts but delivers one per primary and refine
   }
 });
 
-describe.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop'] as const)('%s ordinary Executor correction composition', profile => {
+describe.each(['classic-typed', 'classic-git'] as const)('%s ordinary Executor correction composition', profile => {
   it('keeps distinct failures and correction policy across continuation, fresh entry and reentry, with separate summary orientation', async () => {
     const template = resolveSystemTemplate(profile);
     const config = materializeSystemTemplate(template, profile === 'classic-git' ? {
@@ -172,7 +172,7 @@ describe.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop
     expect(paths.every(path => path.startsWith(`${resolve(template.promptRoot)}/`))).toBe(true);
     const registry = createPromptTemplateRegistry(workflows);
     const process = workflows.cardTypes.get('code')!;
-    const nodeId = profile === 'classic' || profile === 'classic-git' ? 'execute' : 'green';
+    const nodeId = profile === 'classic-git' ? 'execute' : 'green';
     const node = process.states.get(`node:${nodeId}`);
     if (node?.kind !== 'node') throw new Error(`Missing ${profile}/code/${nodeId}`);
     const execution = agentExecution(node);

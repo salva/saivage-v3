@@ -36,7 +36,7 @@ real boundaries. Ordinary deployments use bearer auth; disabled auth requires
 deployment-owned trusted-origin isolation. Wildcard CORS is not authentication.
 Bearer tokens remain header-only, never URLs; the UI has no token-login surface.
 
-The `classic` and `classic-typed` shared Planner hosts describe project-level
+The `classic-git` and `classic-typed` shared Planner hosts describe project-level
 ordinary decision-making and goal-local coordination and repair within accepted
 scope. Their [effective prompt composition](prompts.md#author-at-the-effective-owner)
 is role guidance, not a new runtime or recovery owner; dispatch, tool admission
@@ -388,7 +388,7 @@ distinguishes the failing boundary.
 `ResolvedConfigAuthority` reads and parses YAML, interpolates its ordinary values
 (preserving [literal data](../reference/configuration.md#owners-and-selected-input)),
 then strictly decodes source config, resolves
-omitted `card_types` to the complete registry-default classic-typed map (no per-key merge), validates the
+omitted `card_types` to the complete registry-default Lean map (no per-key merge), validates the
 required effective map and calls `compileProjectWorkflows`. Deleted selectors and
 old model shapes fail, not normalize. The same decoder serves mutation
 preconditions without compiling current graphs; a correcting candidate is fully
@@ -452,27 +452,18 @@ the override work.
 
 ### Templates and prompt closure
 
-`config/system-templates/registry.ts` explicitly registers classic, classic-typed,
-paad-typed, classic-git, newloop, newloop2 and lean. The six OFF profiles expose complete frozen
-configs; classic-git requires its explicit provisioned builder. There is no
-scan/loader/manifest.
-`createClassicConfig` constructs fresh typed declarations then freezes once;
+`config/system-templates/registry.ts` registers `lean` (default), `classic-typed`
+and `classic-git` in order. The first two expose complete frozen OFF configs.
+`classic-git/template.ts` owns its planning and single-execute leaf declarations.
+Its builder parses explicit provisioning, clones the frozen `createClassicConfig`
+result and applies native policy, grants and correction bindings to the detached copy.
 `OVERSIGHT_ALLOWED_TOOL_NAMES` is the shared contracts-owned allowlist.
-`paad-typed` and `newloop` directly reuse the frozen unextended
-`CLASSIC_TYPED_BASE_CONFIG`, not the default template object or runtime
-inheritance. A separate factory call builds the default from the same
-`cardTypes` with `resolveWorkspaceUrl: true` and `projectReviewerOnDemand: true`.
+`classic-typed/template.ts` calls the factory with its own
+`cardTypes`, `resolveWorkspaceUrl: true` and `projectReviewerOnDemand: true`.
 Before freezing the config, it grants `resolve_workspace_url` to the Planner,
 Executor and Reviewer and sets the project Reviewer's `project_descendant_delivery`
 to `on_demand`.
-Newloop's independent prompt closure includes adaptations in the three shared
-Planner, Executor and Reviewer roles and five process hosts; these are not an exhaustive
-comparison with the current default. Graphs, identities, routes, records and
-other grants are unchanged by the split. The always-prepared roles own the
-reusable method; the five newloop current-node hosts state today's task, products,
-evidence responsibility and outcome routes without restating that method. Compaction
-summary orientation carries node text but not the role, so those hosts must stand alone
-as task orientation. This is source and package closure only.
+
 The bundled prompt closure is complete. Config-absent init copies only missing
 prompt files from the selected bundle, writes the template marker, and publishes
 YAML last. A retry while YAML is still absent also skips existing prompt
@@ -481,14 +472,17 @@ init preserves the inputs. Runtime follows the instance, not the init-profile
 label; see [stopped input comparison](../runbook/state-adoption.md#selected-configuration-and-prompts)
 for checking the selected graph and effective prompts. The default
 non-native bundled prompt root and omitted card-type map derive from the registry's
-`classic-typed` default. Hand-authored omission or fallback inputs may resolve
+`lean` default. Native Git selects `classic-git` for prompts, not for omitted
+types. An explicit compile root takes precedence for prompts. Omission or fallback may resolve
 differently or fail under a new release; this does not certify retained-state adoption.
 
 The compiler exact-selects project-card/project-shared/bundled-card/bundled-shared
 hosts and direct fragments. Global scope uses shared tiers only. It freezes role
 tokens and eagerly renders process text; a typed `global` card is not a global
 host. Packaging compiles each template standalone and checks exact physical
-source and output closure. Separate copier tests check source/output byte fidelity.
+source and output closure. Full packaging also removes stale profile directories
+under `dist/src/config/system-templates/`, leaving shared files intact.
+Separate copier tests check source/output byte fidelity.
 No cross-profile prompt byte or selected-path equality is required.
 Compiled composition runs through build, not routine alone. These checks qualify
 source/package instructions and legal paths, not model compliance or improved
@@ -514,52 +508,10 @@ only Executor. The compiler selects the [Lean prompt closure](prompts.md#lean-co
 independently; neither route sharing nor common tool names select another
 profile's prompts.
 
-Newloop2 is a standalone declaration, not frozen typed-config reuse. A local
-project/goal builder supplies explicit framing/alignment/delivery/acceptance/debt
-nodes and root objective reconciliation; a local context decorator supplies accepted
-brief, effective status, accepted review and review-node effective draft. It uses
-unchanged compiler/runtime/gates, named agent sessions, shared capabilities and
-native-OFF policy. Current final review promotion supports selective fresh reentry
-without inventing activation-local earlier results. Three project/goal Reviewer
-nodes fence consumed descendants, not whole workspace or own record tuples.
-Architecture remains a leaf without descendant context. See the
-[exact newloop2 contract](../spec/system-specification.md#newloop2-explicit-review-loop).
-
-The generated result contract exposes `ready_to_incorporate` at `goal`'s
-`debt-assessment`, not at `project` or any leaf. The nonterminal handoff accepts
-the current review draft and carries exact accepted record references back to
-`deliver`; it neither produces a DONE export nor delegates a write. The selected
-Planner coordinates direct children using its existing grants. The selected Reviewer independently
-examines the combined result and applicable structural quality with its existing
-readers; it has no command or child-dispatch grant. Not repairing the judged
-asset is an instruction, not removal of its workspace-write capability.
-
-For its own outstanding reviewed incorporation, the goal Planner can assign
-the operation to a direct `ops` Executor using the existing command and process
-tools. Its parent instead routes unfinished work back through that goal and
-relies on terminal DONE and the applicable `clear` export of `review.md` for
-dependent work, not the goal's intermediate judgment.
-The project supplies the authorized writer turn, destination, usable
-candidate and effective exclusion or expected-base protection through settlement.
-Saivage supplies no writer grant, version-control adapter or native-managed shell
-bypass. An accepted result or settled process does not independently verify
-incorporation. The handoff back to review uses observed destination evidence
-bound to the approved work. After interruption, authorized verification can
-inspect that same destination. Inclusion does not establish writer release.
-An outstanding writer or unresolved effect holds up successor writes and
-dependent clearance, not observation. Verified incorporation needs no second
-write; a changed base calls for reassessment before any remaining write. Ordinary
-`ops` work can instead consume an exact reviewed
-architecture design under separate authorization, reporting actual observations
-in `status.md`; its design approval is not an execution result.
-
-Packaging independently compiles newloop2, copies its selected prompt files and
-recompiles the copied tree.
-Across these four typed profiles, code `green / still_red → green` and research
+In `classic-typed`, code `green / still_red → green` and research
 `explore / evidence_ready → assess` are promptless authored edges; the three test
-routes into `verify` retain their shared evidence-qualification prompt. The first
-three profiles share the typed graph declarations, while newloop2 declares its own
-matching leaf routes. `AgentExecutor.routeContext` renders the same compact JSON
+routes into `verify` retain their shared evidence-qualification prompt.
+`AgentExecutor.routeContext` renders the same compact JSON
 handoff for agent predecessors with or without an edge prompt. A promptless
 route omits only the prompt message, not the handoff or the destination's
 prepared node instructions. The removed edge hosts are absent from the selected source/package
@@ -773,7 +725,7 @@ is not recovered by discovery. Result promotion (`current`/reachable `latest_nod
 is separate from terminal-source record exports; no prior activation memory is
 recreated on STOPPED.
 
-The classic/classic-typed/paad-typed/classic-git/newloop family's project assessment
+Project assessment in `classic-typed` and `classic-git`
 uses ordinary graph edges and status continue/updated gates: classic-shared specializes project plan/recover/review into
 `assess-completion`, which receives pending recipient context and uses `replan`
 for actionable remaining work rather than dispatching there. The project has no
@@ -1489,7 +1441,7 @@ conflict. Webfetch intersects its own destination and write grants pre-network a
 freshly at publication, never retaining preflight authority. Invalid/historical
 mutation targets return content-free typed rejection.
 Current URLs are reusable mutation targets; immutable accepted URLs are evidence.
-An authorized Planner amendment to an inactive child's `brief.md` uses the current
+An authorized parent amendment (Manager in Lean) to an inactive child's `brief.md` uses the current
 record URL. After direct acceptance publishes, the Supervisor callback changes
 the exact target child to CHANGED if it is BLOCKED. It leaves other eligible
 statuses unchanged and does not change ancestors or send notifications. An
@@ -1977,7 +1929,7 @@ type, eligible entry and nonblank direction. It starts at the configured entry w
 allowance, not at the failed node's former position. Ordinary record and
 result requirements still apply.
 
-In default `classic-typed`, each active project or goal Planner reassesses its
+In `classic-typed`, each active project or goal Planner reassesses its
 own obligations after ordinary failure. Where order is open, started work comes
 first, including efforts to clear its blockers. If no useful safe authorized
 path remains for an item now, independent work can proceed, started before new.
@@ -3458,21 +3410,19 @@ For `runtime.gcWork` and `runtime.gcWorkStatus`, see the
 ### Agent tools
 
 Rows compare alphabetically normalized membership of the registered default
-`classic-typed`, not operational order. The fixed `shipped-role-inventories` claim
-compares ordered inventories in three OFF groups: `classic-typed` adds
-`resolve_workspace_url` after `read` for Planner, Executor and Reviewer;
-`classic`, `newloop`, `newloop2` and `paad-typed` share the unextended inventory.
-`lean` sorts first. Relative to `classic-typed`, it keeps Analyst, Oversight,
+`lean`, not operational order. The fixed `shipped-role-inventories` claim
+compares ordered inventories in two OFF groups: `classic-typed` selects
+`resolve_workspace_url` after `read` for Planner, Executor and Reviewer.
+Relative to `classic-typed`, `lean` keeps Analyst, Oversight,
 Executor and Reviewer, duplicates the Reviewer inventory for Design Reviewer,
 gives Manager the Planner inventory and removes `create_card`, `edit_card`,
 `cancel_card`, `activate_card` and `reopen_card` from Lean Planner. Thus no
 tool is exclusive to the `planner` identity across bundles. Equal tool names
 do not imply equal resource grants.
-The verifier materializes all seven registered templates through a freshly emitted,
+The verifier materializes all three registered templates through a freshly emitted,
 statically linked observer; it supplies synthetic provisioning to `classic-git`,
 not a real project.
-The provision-required `classic-git` builder derives the classic graph; its
-tool inventory is compared against unextended `classic`:
+Compared with `classic-typed`, `classic-git` omits all three resolver grants;
 its Analyst excludes run_command/wait_process/kill_process and the three default
 MCP tools, while Executor adds `checkpoint_source` and optional git-correction.md
 permission on every type. Other role inventories are unchanged. The tool-union and
@@ -3484,9 +3434,11 @@ not default grants. Shared reopen spelling never aliases scoped contracts.
 <!-- saivage:agent-tools:start -->
 | Agent | Tools | Source |
 |---|---|---|
-| `planner` | `activate_card,cancel_card,create_card,diff_card_versions,edit,edit_card,get_card,get_card_version,get_tree,glob,grep,list_card_versions,list_cards,list_observed_collections,query_observed_collections,read,read_record_version,reopen_card,resolve_workspace_url,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:258` |
+| `planner` | `diff_card_versions,edit,get_card,get_card_version,get_tree,glob,grep,list_card_versions,list_cards,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:235` |
+| `design-reviewer` | `diff_card_versions,edit,get_card_version,glob,grep,list_card_versions,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,skill,view_image,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:236` |
+| `manager` | `activate_card,cancel_card,create_card,diff_card_versions,edit,edit_card,get_card,get_card_version,get_tree,glob,grep,list_card_versions,list_cards,list_observed_collections,query_observed_collections,read,read_record_version,reopen_card,resolve_workspace_url,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:237` |
+| `reviewer` | `diff_card_versions,edit,get_card_version,glob,grep,list_card_versions,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,skill,view_image,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:238` |
 | `executor` | `apply_patch,diff_card_versions,edit,get_card_version,glob,grep,kill_process,list_card_versions,list_observed_collections,mcp_server_control,mcp_tool_call,mcp_tools,query_observed_collections,read,read_record_version,resolve_workspace_url,run_command,skill,view_image,wait_process,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:300` |
-| `reviewer` | `diff_card_versions,edit,get_card_version,glob,grep,list_card_versions,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,skill,view_image,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:281` |
 | `analyst` | `apply_patch,cancel_card,create_card,delete_card,diff_card_versions,edit,get_card,get_card_version,get_status,get_tree,glob,grep,kill_process,list_agent_sessions,list_card_versions,list_cards,list_observed_collections,list_processes_tool,mcp_server_control,mcp_tool_call,mcp_tools,navigate_back,navigate_workspace,pause_runtime,query_observed_collections,queue_notification,read,read_agent_session,read_control_actions,read_record_version,read_runtime_errors,read_runtime_events,reconfigure,reopen_card,restart_server,resume_runtime,run_command,show_config,skill,start_project,stop_project,view_image,wait_process,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:177` |
 | `oversight` | `diff_card_versions,get_card,get_card_version,get_status,get_tree,glob,grep,list_agent_sessions,list_card_versions,list_cards,list_processes_tool,queue_notification,read,read_agent_session,read_record_version,read_runtime_errors,read_runtime_events` | `src/contracts/oversight-tool-policy.ts:2` |
 <!-- saivage:agent-tools:end -->
@@ -3495,7 +3447,7 @@ not default grants. Shared reopen spelling never aliases scoped contracts.
 
 The observer parses materialized configurations with the source and effective
 schemas and rejects duplicate ordered grants. Separate structural guards follow
-exact registry and factory ownership, PAAD/newloop unextended base reuse, source prompt
+exact registry and factory ownership, native graph ownership, source prompt
 selection and the frozen Oversight policy; observed Oversight order must match
 that policy. The observer's literal named imports remain visible to the unchanged
 export-consumer guard. Selected source-path evidence identifies semantic and
@@ -3507,7 +3459,7 @@ second executable catalog.
 
 <!-- saivage:value-contract:tool-identities:start -->
 ```text
-tools.shipped-role-inventories = {"groups":[{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"design-reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]},{"name":"executor","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"manager","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["lean"]},{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"executor","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["classic-typed"]},{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"executor","tools":["read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["classic","newloop","newloop2","paad-typed"]}]}
+tools.shipped-role-inventories = {"groups":[{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"design-reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]},{"name":"executor","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"manager","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["lean"]},{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"executor","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["classic-typed"]}]}
 tools.projector-presenter-equality = {"gates":["projectLiveToolInvocation","projectToolInvocation"],"names":["activate_card","apply_patch","cancel_card","checkpoint_source","code_quality_javascript_eslint","code_quality_python_ruff","code_quality_typescript_eslint","create_card","delete_card","diff_card_versions","edit","edit_card","emit_result","get_card","get_card_version","get_status","get_tree","glob","grep","kill_process","list_agent_sessions","list_card_versions","list_cards","list_observed_collections","list_processes_tool","mcp_catalog_refresh","mcp_server_control","mcp_server_register","mcp_server_replace","mcp_server_set_scope","mcp_server_unregister","mcp_servers","mcp_tool_call","mcp_tools","navigate_back","navigate_workspace","pause_runtime","query_observed_collections","queue_notification","read","read_agent_session","read_control_actions","read_record_version","read_runtime_errors","read_runtime_events","reconfigure","reopen_card","resolve_workspace_url","restart_server","resume_runtime","run_command","show_config","skill","start_project","stop_project","view_image","wait_process","webfetch","websearch","write"],"sources":["KNOWN_TOOL_INVOCATION_NAMES","TOOL_PRESENTERS","shipped-role-union-plus-terminal-and-optional-mcp-and-quality"]}
 tools.exclusive-identities = {"analystPresenterOnly":["delete_card","navigate_back","navigate_workspace","pause_runtime","read_control_actions","reconfigure","restart_server","resume_runtime","show_config","start_project","stop_project"],"plannerOnly":[]}
 ```

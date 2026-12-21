@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
@@ -9,7 +9,6 @@ import {
   type ProviderTurnCompletion,
 } from '../../src/contracts/index.js';
 import { LlmRequestError } from '../../src/contracts/llm-failure.js';
-import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
 import { createResolvedConfigAuthority } from '../../src/config/index.js';
 import { CardService } from '../../src/cards/card-service.js';
 import { ModelRouter } from '../../src/agents/model-router.js';
@@ -29,7 +28,6 @@ import { readConversation } from '../../src/persistence/conversation-file.js';
 import { parseActivationOpenPayload } from '../../src/schemas/index.js';
 import { parseConversationSessionId } from '../../src/schemas/conversation-session-id.js';
 import { foldConversation } from '../../src/application/read-models/agent-conversation-read-model.js';
-import { specializedConfig } from './specialized-config.js';
 import { scriptedAdmissionProvider, testAutonomousCompaction } from './llm-test-helpers.js';
 import { testApplicationFatalPort } from './test-application-fatal-port.js';
 import {
@@ -97,18 +95,10 @@ export async function createInstructionFlow(scene: InstructionScene) {
   try {
     const port = await instructionFlowDeadline(listen(sink), 'sink listen');
     const config = productionTestConfig(port, (config) => {
-      config.card_types = specializedConfig().card_types;
       config.oversight.enabled = false;
       config.mcpServers = {};
     });
     writeProductionConfig(root, config);
-    // The real typed template closure, not handcrafted prompt files or classic's
-    // default closure. CLI init and the later read app compile these same inputs.
-    cpSync(
-      resolveSystemTemplate('classic-typed').promptRoot,
-      join(root, '.saivage/config/prompts'),
-      { recursive: true },
-    );
     initializeProject(root);
     const configAuthority = createResolvedConfigAuthority({
       path: join(root, '.saivage/saivage.yaml'),

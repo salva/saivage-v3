@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import sharp from 'sharp';
 import type { App } from '../../../src/boot/app.js';
-import { DEFAULT_SAIVAGE_CONFIG } from '../../../src/config/system-templates/registry.js';
+import { TYPED_CONFIG } from '../../helpers/system-template-config.js';
 import { createResolvedConfigAuthority } from '../../../src/config/index.js';
 import { CardService } from '../../../src/cards/card-service.js';
 import { appendConversationBatch, readCurrentConversationSegment } from '../../../src/persistence/conversation-file.js';
@@ -115,7 +115,7 @@ test.beforeAll(async () => {
   const port = await listen(sink);
   root = mkdtempSync(join(tmpdir(), 'image-browser-'));
   writeProductionConfig(root, productionTestConfig(port, config => {
-    for (const [name, agent] of Object.entries(config.agents)) agent.capabilities = structuredClone(DEFAULT_SAIVAGE_CONFIG.agents[name]!.capabilities);
+    for (const [name, agent] of Object.entries(config.agents)) agent.capabilities = structuredClone(TYPED_CONFIG.agents[name]!.capabilities);
     config.providers.fixture!.capabilities = { ...config.providers.fixture!.capabilities, transportProtocol: 'openai-responses', imageInput: true };
     config.oversight.enabled = false; config.mcpServers = {};
   }));

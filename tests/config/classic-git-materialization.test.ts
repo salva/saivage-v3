@@ -13,10 +13,25 @@ import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 
 const template = resolveSystemTemplate('classic-git');
 describe('provisioned native classic bundle', () => {
+  it('isolates native policies, graphs and grants across materializations', () => {
+    const first = templateConfig(template);
+    const second = materializeSystemTemplate(template, { ...syntheticGitProvisioning, delivery_branch: 'other-delivery' });
+    expect(second.git_workflow).toMatchObject({ delivery_branch: 'other-delivery' });
+    expect(first.git_workflow).toMatchObject({ delivery_branch: syntheticGitProvisioning.delivery_branch });
+    expect(second.card_types).toEqual(first.card_types);
+    expect(second.agents).toEqual(first.agents);
+    first.card_types!.project!.permitted_child_types.pop();
+    first.agents.executor!.capabilities.grants.pop();
+    expect(second.card_types).toEqual(templateConfig(template).card_types);
+    expect(second.agents).toEqual(templateConfig(template).agents);
+    expect(second.card_types!.project!.permitted_child_types).toHaveLength(8);
+    expect(second.agents.executor!.capabilities.grants.at(-1)?.tools).toEqual(['checkpoint_source']);
+  });
+
   it('requires real inputs, preserves OFF, compiles and binds all actual correction participants', () => {
     expect('config' in template).toBe(false);
     expect(() => materializeSystemTemplate(template)).toThrow('all four');
-    expect(() => materializeSystemTemplate(resolveSystemTemplate('classic'), syntheticGitProvisioning)).toThrow('OFF');
+    expect(() => materializeSystemTemplate(resolveSystemTemplate('lean'), syntheticGitProvisioning)).toThrow('OFF');
     const config = effectiveSaivageConfigSchema.parse(templateConfig(template));
     config.models = structuredClone(TEST_SAIVAGE_CONFIG.models);
     config.providers = structuredClone(TEST_SAIVAGE_CONFIG.providers);

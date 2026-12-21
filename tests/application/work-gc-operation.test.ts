@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, utimesSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -83,7 +84,7 @@ it('projects compiled shell hooks once, excludes raw scripts, and preserves lite
     command: join(base, 'mcp-program'), args: [], env: { CONFIG: 'report.md' }, disabled: false, autostart: false,
     policy: { controllerCardId: 'project', exposure: 'card' } } };
   symlinkSync(join(base, 'mcp-env'), join(input.projectRoot, 'report.md'));
-  const workflows = compileProjectWorkflows(config);
+  const workflows = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot });
   loadEffective.mockReturnValue({ config, workflows, warnings: [] });
   const result = await runWorkGcOperation({ ...input, config, workflows });
   expect(result).toMatchObject({ disposition: 'completed', result: {
@@ -98,7 +99,7 @@ it('refuses a required compiled cwd safely before selection, preserving actual r
     statuses: ['done'], execution: { kind: 'action', action: 'shell.run', contract_version: 1,
       config: { script: 'echo fixture', cwd }, inputs: { args: { literal: [] } } },
   };
-  const workflows = compileProjectWorkflows(config);
+  const workflows = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot });
   loadEffective.mockReturnValue({ config, workflows, warnings: [] });
   for (const mode of ['dry_run', 'delete'] as const) {
     const response = await runWorkGcOperation({ ...input, config, workflows, request: { mode } });

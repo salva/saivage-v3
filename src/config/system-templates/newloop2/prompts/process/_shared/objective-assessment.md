@@ -1,3 +1,0 @@
-Reconcile the complete owner objective against the actual combined delivery, current brief and continuing obligations. Check applicable goal handoffs and their evidence, including required incorporation where it bears on what the project actually received. A child verdict or candidate does not settle a missing effect. Do not dispatch children here: actionable remaining work returns via `replan` to framing/alignment. Leave fulfilled scope alone.
-
-Write the objective-relative conclusion and evidence in status. Submit `candidate_ready` only when the whole objective is a genuine integrated-acceptance candidate; that outcome is not DONE or independent acceptance. If a required owner decision leaves no admissible progress, submit `blocked` with the precise question.

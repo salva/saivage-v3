@@ -42,7 +42,7 @@ import { z } from 'zod';
 import { agentExecution } from '../../helpers/workflow-execution.js';
 import { workflowResult } from '../../helpers/workflow-result.js';
 
-const profiles = ['classic', 'classic-typed', 'paad-typed', 'newloop'] as const;
+const profiles = ['classic-typed'] as const;
 type Profile = typeof profiles[number];
 type Step = { node: string; tool: string; args: object; before?: (input: PreparedLlmInvocationInput, signal: AbortSignal) => void | Promise<void> };
 const cleanups: Array<() => Promise<void>> = [];
@@ -391,7 +391,7 @@ describe.each(profiles)('%s actual project objective reconciliation', profile =>
     const leafNodes = { code: ['red', 'green', 'refactor'], test: ['diagnose', 'add-coverage', 'repair', 'verify'], doc: ['execute'], data: ['schema', 'validate', 'implement'], research: ['explore', 'assess', 'report'], ops: ['execute'], architecture: ['draft', 'component-review', 'system-review'] };
     for (const [type, expected] of Object.entries(leafNodes)) {
       const workflow = f.compiled.cardTypes.get(type)!;
-      expect([...workflow.states.values()].flatMap(node => node.kind === 'node' ? [node.nodeId] : [])).toEqual(profile === 'classic' ? ['execute'] : expected);
+      expect([...workflow.states.values()].flatMap(node => node.kind === 'node' ? [node.nodeId] : [])).toEqual(expected);
     }
   });
 

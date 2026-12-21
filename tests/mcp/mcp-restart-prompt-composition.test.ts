@@ -19,7 +19,7 @@ it.each(SYSTEM_TEMPLATES)('renders the complete standalone $name role/generated-
   const root = mkdtempSync(join(tmpdir(), 'mcp-restart-prompt-'));
   const retrieval = createObservedCollections(root);
   try {
-    expect(DEFAULT_SYSTEM_TEMPLATE).toBe('classic-typed');
+    expect(DEFAULT_SYSTEM_TEMPLATE).toBe('lean');
     const baseline = effectiveSaivageConfigSchema.parse(structuredClone(template.config));
     const evidence: unknown[] = [];
     for (const configuredReviewer of [false, true]) {

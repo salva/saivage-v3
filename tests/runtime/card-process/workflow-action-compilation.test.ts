@@ -1,6 +1,6 @@
+import { typedPromptRoot } from '../../helpers/system-template-config.js';
 import { describe, expect, it } from '@jest/globals';
 import { z } from 'zod';
-import { DEFAULT_SAIVAGE_CONFIG } from '../../../src/config/system-templates/registry.js';
 import { effectiveSaivageConfigSchema } from '../../../src/schemas/saivage-config.js';
 import {
   bindRuntimeWorkflows,
@@ -104,7 +104,7 @@ function fixture() {
   return config;
 }
 function compile(config = fixture()) {
-  return compileProjectWorkflows(config, { operationPlugins: [plugin] });
+  return compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot, operationPlugins: [plugin] });
 }
 
 describe('workflow4 typed action compilation', () => {
@@ -180,7 +180,7 @@ describe('workflow4 typed action compilation', () => {
     const definition: OperationDefinition = { ...inspect, output: 'returned-text',
       async run() { return { result: { outcome: 'finished', summary: 'Reported.', values: { status: 'complete', count: 0, paths: [] } }, output: Buffer.from('report') }; },
     };
-    const workflow = compileProjectWorkflows(config, { operationPlugins: [{ namespace: 'acme-analysis', operations: { inspect: definition } }] }).cardTypes.get('code')!;
+    const workflow = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot, operationPlugins: [{ namespace: 'acme-analysis', operations: { inspect: definition } }] }).cardTypes.get('code')!;
     const compiled = workflow.states.get('node:execute')!;
     if (compiled.kind !== 'node') throw new Error('Expected node.');
     expect(compiled.outputRecord?.name).toBe('check-report.md');
@@ -246,7 +246,7 @@ describe('workflow4 typed action compilation', () => {
         finished: { ...inspect.outcomes.finished, status: { type: 'string', workflow: true } },
       },
     };
-    const compiled = compileProjectWorkflows(config, {
+    const compiled = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot,
       operationPlugins: [{ namespace: 'acme-analysis', operations: { inspect: definition } }],
     });
     const workflow = compiled.cardTypes.get('code')!;
@@ -477,7 +477,7 @@ describe('workflow4 typed action compilation', () => {
     const incomplete = structuredClone(complete);
     incomplete.card_types.code!.workflow.after_activation_commit!.execution.inputs = {};
     const parsedIncomplete = effectiveSaivageConfigSchema.parse(incomplete);
-    expect(() => compileProjectWorkflows(parsedIncomplete, { operationPlugins: [plugin] }))
+    expect(() => compileProjectWorkflows(parsedIncomplete, { defaultPromptRoot: typedPromptRoot, operationPlugins: [plugin] }))
       .toThrow("Missing required input 'args'");
     const hook = compile(effectiveSaivageConfigSchema.parse(complete))
       .cardTypes.get('code')!.afterActivationCommit!;
@@ -499,7 +499,7 @@ describe('workflow4 typed action compilation', () => {
         inputs: { status: { source: 'committed_status' } },
       },
     };
-    const hook = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(config), {
+    const hook = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(config), { defaultPromptRoot: typedPromptRoot,
       operationPlugins: [{ namespace: 'acme-analysis', operations: { inspect, observe } }],
     }).cardTypes.get('code')!.afterActivationCommit!;
     expect(resolveExecutionInputs(hook.execution.operation.inputs, hook.execution.inputs, {}, {}, {
@@ -522,7 +522,7 @@ describe('workflow4 typed action compilation', () => {
         finished: { target: { node: 'repair' }, inputs: { findings: { output: 'count' } } },
       },
     };
-    const workflow = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(config), {
+    const workflow = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(config), { defaultPromptRoot: typedPromptRoot,
       operationPlugins: [{ namespace: 'acme-analysis', operations: { inspect, receive } }],
     }).cardTypes.get('code')!;
     const target = workflow.states.get('node:assess')!;
@@ -537,7 +537,7 @@ describe('workflow4 typed action compilation', () => {
     )).toEqual({ findings: 3 });
   });
   it('strictly rejects old source config, unsupported fields and incomplete operation returns', () => {
-    const old = structuredClone(DEFAULT_SAIVAGE_CONFIG) as unknown as {
+    const old = structuredClone(TEST_SAIVAGE_CONFIG) as unknown as {
       card_types: { code: { workflow: Record<string, unknown> } };
     };
     delete old.card_types.code.workflow.format_version;

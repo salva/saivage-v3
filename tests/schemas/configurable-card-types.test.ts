@@ -1,3 +1,4 @@
+import { templateConfig } from '../helpers/system-template-config.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { describe, expect, it } from '@jest/globals';
 import { DEFAULT_SAIVAGE_CONFIG, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
@@ -15,8 +16,8 @@ function projectOnly() {
 
 describe('configuration-owned card types',()=>{
   it('requires workflow7 in every bundled producer and rejects the prior workflow6 contract',()=>{
-    for (const name of ['classic', 'classic-typed', 'paad-typed', 'newloop', 'newloop2', 'lean'] as const) {
-      const config = resolveSystemTemplate(name).config;
+    for (const name of ['lean', 'classic-typed', 'classic-git'] as const) {
+      const config = templateConfig(resolveSystemTemplate(name));
       for (const type of Object.values(config.card_types!)) expect(type.workflow.format_version).toBe(7);
       expect(saivageConfigSchema.safeParse(config).success).toBe(true);
     }
@@ -39,7 +40,7 @@ describe('configuration-owned card types',()=>{
 
   it('parses the complete specialized identifier inventory while node keys remain compiler-strict',()=>{
     const typedCardTypes=resolveSystemTemplate('classic-typed').config.card_types;
-    expect(saivageConfigSchema.parse({ ...structuredClone(DEFAULT_SAIVAGE_CONFIG), card_types: structuredClone(typedCardTypes) }).card_types).toEqual(typedCardTypes);
+    expect(saivageConfigSchema.parse({ ...structuredClone(resolveSystemTemplate('classic-typed').config), card_types: structuredClone(typedCardTypes) }).card_types).toEqual(typedCardTypes);
     for(const id of ['specialized','project','goal','architecture','code','test','doc','data','research','ops','add-coverage','component-review','system-review'])expect(systemTemplateNameSchema.safeParse(id).success).toBe(true);
     for(const id of ['complete_direct','revision_required','ready_for_component_review'])expect(/^[a-z][a-z0-9_-]{0,63}$/u.test(id)).toBe(true);
   });
@@ -71,8 +72,8 @@ describe('configuration-owned card types',()=>{
     delete (agentExecution(omitted.card_types.project!.workflow.nodes.plan!).correction_prompt as {compactable?:boolean}).compactable;
     const parsed=effectiveSaivageConfigSchema.parse(omitted);
     expect(parsed.agents.planner!.prompt).toEqual({reference:'planner',compactable:true});
-    expect(agentExecution(parsed.card_types.project!.workflow.nodes.plan!).prompt).toEqual({reference:'specialized-plan',compactable:true});
-    expect(agentExecution(parsed.card_types.project!.workflow.nodes.plan!).correction_prompt).toEqual({reference:'correct-plan-result',compactable:true});
+    expect(agentExecution(parsed.card_types.project!.workflow.nodes.plan!).prompt).toEqual({reference:'plan',compactable:true});
+    expect(agentExecution(parsed.card_types.project!.workflow.nodes.plan!).correction_prompt).toEqual({reference:'correct-result',compactable:true});
 
     const staticFalse=structuredClone(projectOnly());
     staticFalse.agents.planner!.prompt={reference:'planner',compactable:false};
@@ -95,7 +96,7 @@ describe('configuration-owned card types',()=>{
     nodeKey.card_types.project.workflow.nodes.plan.prompt={reference:'plan',compactable:false,compaction_key:'forbidden'};
     expect(saivageConfigSchema.safeParse(nodeKey).success).toBe(false);
     const compactableKey=structuredClone(projectOnly()) as any;
-    compactableKey.card_types.project.workflow.nodes.plan.correction_prompt={reference:'correct-plan-result',compactable:true,compaction_key:'forbidden'};
+    compactableKey.card_types.project.workflow.nodes.plan.correction_prompt={reference:'correct-result',compactable:true,compaction_key:'forbidden'};
     expect(saivageConfigSchema.safeParse(compactableKey).success).toBe(false);
     const emptyKey=structuredClone(projectOnly()) as any;
     emptyKey.card_types.project.workflow.nodes.plan.correction_prompt={reference:'correct-plan-result',compactable:false,compaction_key:''};

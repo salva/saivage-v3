@@ -1,6 +1,9 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { sha256Hex } from '../../src/schemas/index.js';
+import { workflowResult } from '../helpers/workflow-result.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appendConversationBatch, readConversation } from '../../src/persistence/conversation-file.js';
 import { appendActivationMarker, buildUserContextMessage } from '../../src/runtime/actors/conversation-session.js';
@@ -98,7 +101,7 @@ async function run(steps: Step[], status = 'done') {
 
 it('runs installed Lean through two design challenges, all seven leaf owners and both independent acceptances', async () => {
   const brief = 'Publish the measured sample, its conversion, verification and operating notes.';
-  f = scriptedWorkflowFixture('lean', [], brief, { freshInit: true });
+  f = scriptedWorkflowFixture([], brief, { freshInit: true });
   const goal = 'card-a';
   const assets = [
     ['research', 'source.md', 'Sample A: 2 metres; single observation only.'],
@@ -195,7 +198,7 @@ it('runs installed Lean through two design challenges, all seven leaf owners and
 });
 
 it('repairs in place, redesigns on acceptance and Manager findings, then incorporates only the examined candidate', async () => {
-  f = scriptedWorkflowFixture('lean', [], 'Publish 42 cm in result.txt after independent candidate examination.');
+  f = scriptedWorkflowFixture([], 'Publish 42 cm in result.txt after independent candidate examination.');
   const id = 'card-a';
   const candidate = (value: string) => [
     dispatch(id, `Prepare ${value} in candidate.txt only.`),
@@ -239,8 +242,55 @@ it('repairs in place, redesigns on acceptance and Manager findings, then incorpo
   expect(readFileSync(join(f.root, 'result.txt'), 'utf8')).toBe('42 cm');
 });
 
+it('attributes direct child amendments to Manager and refuses self, grandchild and conflicting draft edits', async () => {
+  f = scriptedWorkflowFixture([], 'Resolve the blocked assignment.');
+  const child = (type: string, parent = 'project') => f.cards.create({
+    type, parent, title: type, bootstrap_content: 'Original assignment.',
+    created_by: 'manager', bootstrap_author: { kind: 'agent', agent: 'manager' },
+  }).id;
+  const goal = child('goal'), nested = child('doc', goal), other = child('doc');
+  f.cards.setStatus(goal, 'running');
+  f.cards.commitActivationOutcome(goal, {
+    status: 'blocked', summary: 'Need requirement decision.',
+    result: workflowResult('BLOCKED', 'Need requirement decision.'),
+  }, new Date().toISOString());
+  f.cards.openRecord(other, 'brief.md');
+  f.cards.editRecord(other, 'brief.md', 'Existing interrupted draft.');
+  const amend = (id: string) => call('manage', 'write', {
+    path: `record:///brief.md?card=${id}`, content: 'Parent accepted revised finite requirements.',
+  });
+  const requests = await run([
+    ...design('Resolve the blocked assignment.'),
+    amend(goal),
+    call('manage', 'edit', { path: `record:///brief.md?card=${goal}`, old_string: 'revised', new_string: 'final' }),
+    { ...amend('project'), before: () => {
+      expect(f.cards.read(goal)!.lifecycle.status).toBe('changed');
+      expect(f.requests.some(input => selectedNode(input).card === goal)).toBe(false);
+      expect(f.record('brief.md', goal)!.accepted).toMatchObject({
+        content: 'Parent accepted final finite requirements.',
+        author: { kind: 'card-agent', agent: 'manager', card_id: 'project' },
+      });
+    } },
+    amend(nested), amend(other),
+    dispatch(goal, 'This direction does not amend the accepted final finite requirements.'),
+    ...decide('manage', 'blocked', 'Need the exact unavailable domain decision under the newly supplied brief.', goal),
+    ...decide('manage', 'blocked', 'Same child proposal remains parent-owned.'),
+  ], 'blocked');
+  for (const index of [5, 6]) expect(receipt(requests[index]!)).toMatchObject({
+    success: true, data: { surface: 'card_acceptance', state: 'closed', propagation: { ok: true } },
+  });
+  for (const index of [7, 8]) expect(receipt(requests[index]!)).toMatchObject({
+    success: false, data: { reason: 'writer_not_authorized' },
+  });
+  expect(receipt(requests[9]!)).toMatchObject({ success: false, data: { code: 'record_open_conflict' } });
+  expect(requests[10]!.providerConversation.messages.find(
+    message => 'block_identity' in message && message.block_identity === `current-bootstrap:${goal}`,
+  )!.content).toContain('Parent accepted final finite requirements.');
+  expect(f.record('brief.md', other)!.draft!.content).toBe('Existing interrupted draft.');
+});
+
 it('rejects unauthorized writes, an untouched starter, unchanged plan and premature completion', async () => {
-  f = scriptedWorkflowFixture('lean', [], 'Produce a bounded source note.');
+  f = scriptedWorkflowFixture([], 'Produce a bounded source note.');
   const requests = await run([
     call('plan', 'write', { path: 'project:///forbidden.txt', content: 'Not authorized.' }),
     verdict('plan', 'ready'),
@@ -265,8 +315,46 @@ it('rejects unauthorized writes, an untouched starter, unchanged plan and premat
   expect(f.record('review.md')!.accepted).toMatchObject({ source_version: 1, content: 'The note is still missing.' });
 });
 
+it.each(['brief.md', 'status.md'])('rejects approval after the selected child %s changes', async record => {
+  f = scriptedWorkflowFixture([], 'Assess the supplied note.');
+  const child = 'card-a';
+  const requests = await run([
+    ...design('Examine the supplied note.'),
+    create('doc', 'Source note.'), dispatch(child, 'Source note.'),
+    ...decide('execute', 'done', 'Original observation.', child),
+    ...ready('Observation available.'),
+    write('review', 'Original observation supports acceptance.'),
+    { ...verdict('review', 'approved'), before: () => {
+      f.cards.acceptRecord(child, record, 'Changed selected descendant evidence.', {
+        kind: 'agent', agent: record === 'brief.md' ? 'manager' : 'executor',
+      });
+    } },
+    ...decide('review', 'blocked', 'Selected child inputs changed; redo affected examination.'),
+  ], 'blocked');
+  const correction = receipt(requests.at(-2)!);
+  expect(correction.success).toBe(false);
+  expect(JSON.stringify(correction)).toContain('changed');
+  expect(f.record('review.md')!.accepted).toMatchObject({
+    source_version: 1, content: 'Selected child inputs changed; redo affected examination.',
+  });
+});
+
+it('feeds current own status without a descendant-style tuple fence on that record', async () => {
+  f = scriptedWorkflowFixture([], 'Assess the supplied sample.');
+  await run([
+    ...design('Examine the sample.'),
+    ...ready('Current observation.'),
+    write('review', 'Current examination includes external own status input.'),
+    { ...verdict('review', 'approved'), before: () => {
+      f.cards.acceptRecord('project', 'status.md', 'External current own status; examiner evaluates applicability.',
+        { kind: 'external-agent', principal: 'fixture' });
+    } },
+  ]);
+  expect(f.record('review.md')!.accepted!.content).toContain('Current examination');
+});
+
 it('rewrites a stale review, accepts the pending diversion, and reassesses through Manager and fresh design', async () => {
-  f = scriptedWorkflowFixture('lean', [], 'Assess whether the supplied sample is conclusive.');
+  f = scriptedWorkflowFixture([], 'Assess whether the supplied sample is conclusive.');
   const notice = 'The second observation contradicts the first.';
   const update = 'Observation B is also in scope.';
   const requests = await run([
@@ -295,7 +383,7 @@ it('rewrites a stale review, accepts the pending diversion, and reassesses throu
 });
 
 it('keeps authored failure distinct from exhausted correction, reopens the same leaf and handles its notice', async () => {
-  f = scriptedWorkflowFixture('lean', [], 'Verify the supplied example.');
+  f = scriptedWorkflowFixture([], 'Verify the supplied example.');
   const id = 'card-a';
   const notice = 'The replacement example is available.';
   const requests = await run([
@@ -328,7 +416,7 @@ it('keeps authored failure distinct from exhausted correction, reopens the same 
 it('resumes a blocked assignment through Manager, then uses accepted evidence after history compaction', async () => {
   const clarified = 'Assess the recorded reading against an inclusive threshold of 42.';
   const summary = 'Earlier measurement history condensed; consult exact accepted records.';
-  f = scriptedWorkflowFixture('lean', [], 'Assess the recorded reading against the required threshold.', {
+  f = scriptedWorkflowFixture([], 'Assess the recorded reading against the required threshold.', {
     summarizerProvider: {
       ...unusedSummarizerProvider,
       serializeSummaryRequest: deterministicSummarySerialization,
@@ -382,7 +470,7 @@ it('interrupts before approval, requests only design review, then stops after an
   const settled = 'card-a';
   const interrupted = 'card-b';
   const notice = 'Verification must cover the actual destination.';
-  f = scriptedWorkflowFixture('lean', [
+  f = scriptedWorkflowFixture([
     ...decide('plan', 'ready', 'Produce a reference and one destination marker; verify both in place.'),
   ], 'Supply a reference and publish exactly one marker.');
   const first = await f.launch();
@@ -428,4 +516,210 @@ it('interrupts before approval, requests only design review, then stops after an
   expect(calls).toEqual([settled, interrupted, interrupted]);
   expect(f.record('plan.md')!.accepted!.source_version).toBe(1);
   expect(f.record('design-review.md')!.accepted!.source_version).toBe(1);
+});
+
+function seedDeliveryWorkspace(root: string, holdVerification: boolean) {
+  const directory = join(root, 'delivery');
+  mkdirSync(directory);
+  const base = { quota: 2, label: 'widget' };
+  writeFileSync(join(directory, 'development.json'), JSON.stringify(base));
+  writeFileSync(join(directory, 'parked.json'), JSON.stringify(base));
+  writeFileSync(join(directory, 'writer-turn'), 'turn-current');
+  if (holdVerification) writeFileSync(join(directory, 'verification-held'), '');
+  writeFileSync(join(directory, 'project.cjs'), `
+const { createHash } = require('node:crypto');
+const { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } = require('node:fs');
+const [op, ...args] = process.argv.slice(2);
+const load = (name) => JSON.parse(readFileSync(name, 'utf8'));
+const save = (name, value) => writeFileSync(name, JSON.stringify(value));
+const id = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const reply = (value) => process.stdout.write(JSON.stringify(value));
+const checkQuota = (value) => value.quota === 3;
+const current = () => load('development.json');
+
+switch (op) {
+  case 'check-base': {
+    const value = current();
+    if (id(value) !== args[0]) throw Error('wrong check base');
+    const passed = checkQuota(value);
+    reply({ base: id(value), passed });
+    process.exitCode = passed ? 0 : 1;
+    break;
+  }
+  case 'prepare': {
+    const [name, expectedBase, label] = args;
+    const source = current();
+    if (id(source) !== expectedBase) throw Error('wrong preparation base');
+    const candidate = { ...source, quota: 3, label };
+    const evidence = { base: expectedBase, identity: id(candidate), candidate, affectedCheck: checkQuota(candidate) };
+    if (!evidence.affectedCheck) throw Error('affected check failed');
+    save(name + '.json', evidence);
+    reply(evidence);
+    break;
+  }
+  case 'submit': {
+    const [name, expectedBase, expectedCandidate, turn] = args;
+    appendFileSync('submit-attempts', turn + '\\n');
+    mkdirSync('writer-held');
+    const release = () => rmdirSync('writer-held');
+    const fail = (reason) => { release(); process.stderr.write(reason); process.exitCode = 1; };
+    if (readFileSync('writer-turn', 'utf8') !== turn) { fail('writer turn is not current'); break; }
+    if (id(current()) !== expectedBase) { fail('development base changed'); break; }
+    const { candidate, base } = load(name + '.json');
+    if (base !== expectedBase || id(candidate) !== expectedCandidate) { fail('reviewed input changed'); break; }
+    save('next-development.json', candidate);
+    renameSync('next-development.json', 'development.json');
+    appendFileSync('writes', expectedCandidate + '\\n');
+    const verify = () => {
+      const value = current();
+      if (id(value) !== expectedCandidate) { fail('destination verification failed'); return; }
+      release();
+      reply({ destination: 'development.json', base, identity: id(value), value });
+    };
+    if (existsSync('verification-held')) {
+      const pending = setInterval(() => {
+        if (existsSync('verification-held')) return;
+        clearInterval(pending);
+        verify();
+      }, 20);
+    } else verify();
+    break;
+  }
+  case 'continue': {
+    const value = current();
+    if (id(value) !== args[0]) throw Error('prerequisite not incorporated');
+    if (id(load('parked.json')) === id(value)) throw Error('fixture must distinguish parked input');
+    const derived = { base: id(value), nextQuota: value.quota + 1 };
+    save('dependent.json', derived);
+    reply(derived);
+    break;
+  }
+  default: throw Error('unknown fixture operation');
+}
+`);
+  return { directory, base };
+}
+
+function statusFromCommand(card: string, expected: object): Step {
+  return {
+    ...write('execute', '', card),
+    args: (input) => {
+      const result = receipt(input);
+      expect(result).toMatchObject({
+        success: true, data: { status: 'exited', exit_code: 0, stdout_complete: true },
+      });
+      expect(JSON.parse(result.data.stdout)).toMatchObject(expected);
+      return { path: `record:///status.md?card=${card}`, content: result.data.stdout };
+    },
+  };
+}
+
+
+it.each([false, true])('binds consumer dispatch to verified incorporation (interrupt writer: %s)', async interrupt => {
+  f = scriptedWorkflowFixture([], 'Deliver quota 3 and its dependent calculation from the designated development line.');
+  const { directory, base } = seedDeliveryWorkspace(f.root, interrupt);
+  const code = 'card-a', writer = 'card-b', dependent = 'card-c';
+  const baseId = sha256Hex(JSON.stringify(base));
+  const replacement = { ...base, quota: 3 };
+  const candidateId = sha256Hex(JSON.stringify(replacement));
+  const target = join(directory, 'development.json');
+  const submit = (turn: string) => `node project.cjs submit replacement ${baseId} ${candidateId} ${turn}`;
+  const delivery = (card: string, command: string) => call('execute', 'run_command', { command, cwd: 'delivery' }, card);
+  const proof = { destination: 'development.json', base: baseId, identity: candidateId, value: replacement };
+  f.script([
+    ...design('Check the quota change and widget label before incorporating and deriving the next quota.'),
+    create('code', 'Produce the quota candidate and affected test, without writing development.'),
+    dispatch(code, `Prepare from approved development ${baseId}; do not submit.`),
+    delivery(code, `node project.cjs check-base ${baseId}`),
+    { ...delivery(code, `node project.cjs prepare initial ${baseId} wrong-label`), before: input => {
+      expect(receipt(input)).toMatchObject({ success: true, data: { status: 'failed', exit_code: 1, stdout: JSON.stringify({ base: baseId, passed: false }) } });
+    } },
+    statusFromCommand(code, { affectedCheck: true, candidate: { label: 'wrong-label' } }), verdict('execute', 'done', code),
+    ...ready('Combined candidate/check: project:///delivery/initial.json.'), read('review', 'delivery/initial.json'),
+    { ...write('review', 'Reject: affected quota check passes but the combined candidate changes the widget label.'), before: input => {
+      expect(receipt(input).data.content.content).toContain('wrong-label');
+    } }, verdict('review', 'repair'),
+    reopen(code), dispatch(code, 'Keep the original approved base and widget label; replace the rejected candidate and rerun the check.'),
+    delivery(code, `node project.cjs prepare replacement ${baseId} widget`),
+    statusFromCommand(code, { affectedCheck: true, identity: candidateId, candidate: replacement }), verdict('execute', 'done', code),
+    ...ready('Replacement is ready for examination, not yet incorporated: project:///delivery/replacement.json.'),
+    read('review', 'delivery/replacement.json'),
+    { ...write('review', `Exact replacement ${candidateId} preserves the widget label and passes the affected quota check.`), before: input => {
+      expect(receipt(input)).toMatchObject(observed(JSON.stringify({ base: baseId, identity: candidateId, candidate: replacement, affectedCheck: true })));
+    } }, verdict('review', 'candidate_approved'),
+    create('ops', 'Submit the exact approved replacement only under the current turn.'),
+    create('ops', 'Derive next quota from the incorporated prerequisite, not parked input.'),
+    dispatch(writer, `Submit ${candidateId} with the current writer turn.`),
+    delivery(writer, submit('turn-old')),
+    { ...delivery(writer, submit('turn-current')), before: input => {
+      expect(receipt(input)).toMatchObject({ success: true, data: { exit_code: 1, stderr: expect.stringContaining('writer turn is not current') } });
+      expect(readFileSync(target, 'utf8')).toBe(JSON.stringify(base));
+    } },
+    ...(!interrupt ? [statusFromCommand(writer, proof), verdict('execute', 'done', writer)] : []),
+  ]);
+  const launch = await f.launch();
+  if (interrupt) {
+    const stopObserving = new AbortController();
+    const observed = (async () => {
+      for (let tries = 0; tries < 400; tries++) {
+        if (existsSync(join(directory, 'writes'))) return;
+        await delay(20, undefined, { signal: stopObserving.signal });
+      }
+      throw new Error('Writer never reached the held verification boundary');
+    })();
+    try {
+      await Promise.race([
+        observed,
+        launch.settlement.promise.then((result) => {
+          throw new Error(`Writer did not reach interruption: ${JSON.stringify(result)}`);
+        }),
+      ]);
+    } finally {
+      stopObserving.abort();
+      await observed.catch(() => undefined);
+    }
+    const executing = readConversation(f.root, `agent:executor:${writer}`).sourceRows
+      .filter((row) => row.kind === 'activity' && JSON.parse(row.content).event === 'activation_open')
+      .at(-1);
+    if (!executing) throw new Error('Missing writer activation');
+    const { instructions } = JSON.parse(executing.content);
+    expect(instructions).toMatchObject({ kind: 'prepared', node: { node_id: 'execute' }, activation_id: expect.any(String) });
+    const ownerId = `${instructions.activation_id}:node:0`;
+    expect(f.childProcesses(writer)).toEqual([
+      expect.objectContaining({
+        card_id: writer, owner_id: ownerId, agent_session_id: ownerId, owner_kind: 'agent',
+        command: submit('turn-current'), cwd: directory, status: 'running',
+      }),
+    ]);
+    expect(readFileSync(target, 'utf8')).toBe(JSON.stringify(replacement));
+  } else {
+    await Promise.race([f.atEnd, launch.settlement.promise.then(() => { throw new Error('Unexpected terminal'); })]);
+    expect(f.cards.read(writer)!.lifecycle).toMatchObject({ status: 'done', result: { records: [{ name: 'status.md', version: 1 }] } });
+    expect(f.record('status.md', writer)!.accepted!.content).toBe(JSON.stringify(proof));
+  }
+  const landed = readFileSync(target, 'utf8');
+  await expect(f.supervisor.stopProject()).resolves.toMatchObject({ status: 'stopped', contained: true });
+  await expect(launch.settlement.promise).rejects.toThrow('stopped');
+  expect(f.childProcesses(writer).some((process) => process.status === 'running')).toBe(false);
+
+  expect(f.cards.read(dependent)!.lifecycle.status).toBe('backlog');
+  const requests = interrupt ? await run([
+    read('manage', 'delivery/development.json'),
+    ...decide('manage', 'blocked', 'Withhold consumer dispatch because there is no verified incorporation receipt.'),
+  ], 'blocked') : await run([
+    call('manage', 'read_record_version', { card_id: writer, record_name: 'status.md', version: 1 }),
+    { ...dispatch(dependent, `Continue using incorporated development ${candidateId}, not parked input.`), before: input => {
+      expect(receipt(input)).toMatchObject(observed(JSON.stringify(proof)));
+    } },
+    delivery(dependent, `node project.cjs continue ${candidateId}`),
+    statusFromCommand(dependent, { base: candidateId, nextQuota: 4 }), verdict('execute', 'done', dependent),
+    ...ready('Prerequisite incorporated and dependent derived from actual destination; no containing delta.'),
+    read('review', 'delivery/dependent.json'),
+    ...approve('Integrated quota and dependent check satisfy containing brief without another submit.'),
+  ]);
+  expect(requests.some(input => selectedNode(input).card === writer)).toBe(false);
+  expect(readFileSync(join(directory, 'submit-attempts'), 'utf8')).toBe('turn-old\nturn-current\n');
+  expect(readFileSync(join(directory, 'writes'), 'utf8')).toBe(`${candidateId}\n`);
+  expect(existsSync(join(directory, 'dependent.json'))).toBe(!interrupt);
+  if (!interrupt) expect(receipt(requests.at(-2)!)).toMatchObject(observed(JSON.stringify({ base: candidateId, nextQuota: 4 })));
 });

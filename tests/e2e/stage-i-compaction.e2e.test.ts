@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { broadInspectionAuthority } from '../helpers/capability-grants.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
@@ -523,7 +524,7 @@ describe('Stage-I versioned compaction', () => {
         'sol-fixture': { models: [sol.model], apiKey: 'synthetic-sol-key', baseUrl: 'https://sol.example.test/v1', capabilities: { transportProtocol: 'openai-chat-completions', toolsMode: 'native', exclusiveToolChoiceSupport: 'native', contextWindowTokens: 120_000, maxOutputTokens: 8_192 } },
       };
       const registry = new ProviderRegistry(registryConfig);
-      const workflows = bindRuntimeWorkflows(compileProjectWorkflows(registryConfig), new ModelRouter(registry), registry, policy.context_utilization_fraction, { internalAnalystEnabled: true });
+      const workflows = bindRuntimeWorkflows(compileProjectWorkflows(registryConfig, { defaultPromptRoot: typedPromptRoot }), new ModelRouter(registry), registry, policy.context_utilization_fraction, { internalAnalystEnabled: true });
       const plannerBinding = runtimeAgentBinding(workflows, 'planner');
       expect(plannerBinding.candidateChain).toEqual([astra]);
       expect(plannerBinding.routeUsableInputTokens).toBe(835_904);

@@ -274,8 +274,9 @@ request to hand-edit a running installation):
 #### Can this participant use the connection?
 
 Check each operation against the named role's grants.
-In the classic shared OFF defaults Analyst and Executor have lifecycle control,
-discovery and invocation; Reviewer requires selection and Oversight has none.
+In `lean` (default) and `classic-typed`, Analyst and Executor have lifecycle
+control, discovery and invocation. No other shipped role in those profiles
+has these grants. Reviewer needs explicit selection; Oversight admits none.
 `classic-git` explicitly removes `mcp_tools`, `mcp_tool_call` and
 `mcp_server_control` from Analyst. Executor grants cannot override the native
 Git policy. Check each custom participant.

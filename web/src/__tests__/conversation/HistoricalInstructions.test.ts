@@ -103,9 +103,9 @@ describe('shared historical instruction presentation from source compiler/public
     expect(() => mount(ConversationTimeline, { props: { timeline: entriesToTimeline([{ ...prepared, content: '{' }]), expandedIds: new Set<string>() } })).toThrow('Malformed activation_open');
   });
   it('renders compiled role text and explicit absence without current templates, and marked text/repair once at source positions', async () => {
-      const promptRoot = join(process.cwd(), '../src/config/system-templates/classic/prompts');
+      const promptRoot = join(process.cwd(), '../src/config/system-templates/lean/prompts');
       const compile = (host: PromptHost, name: string, family: string) => {
-        const path = join(promptRoot, family, '_shared', `${name}.md`);
+        const path = join(promptRoot, family, host.kind === 'process' ? host.cardType : '_shared', `${name}.md`);
         return compilePromptTemplate({ host, name, path, text: readFileSync(path, 'utf8'), resolveFragment: id => {
           const path = join(promptRoot, 'fragments/_shared', `${id}.md`);
           return { path, text: readFileSync(path, 'utf8') };

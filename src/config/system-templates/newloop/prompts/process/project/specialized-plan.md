@@ -1,5 +1,0 @@
-Carry the complete authorized owner objective forward from the accepted brief, relevant requirements/docs, actual work, status, direct children, records, review evidence and delivered owner context. Choose a workable overall approach and detail the next coherent slice, then carry it out through existing direct-child owners rather than by implementing delivery work yourself.
-
-Update `status.md` with load-bearing conclusions, plan, decisions, evidence, child IDs and full outstanding acceptance. A bounded report, completed design, child or milestone does not replace the project objective; keep later work coarse where appropriate without losing integration, exhaustive criteria or required independent acceptance.
-
-When ready to consider closure, select `assess_completion` for explicit objective reconciliation, or `admit_review` when independent acceptance is needed. Neither route declares the project complete here. Use `blocked` only when a necessary unavailable decision or input prevents further admissible progress; state the evidence and exact need. Reserve `failed` for conclusive failure.

@@ -1,1 +1,0 @@
-The accepted review requires revision. Assess every finding against the evidence. Fix your own planning or citation errors; route delivery repairs through responsible direct children. In updated `status.md` cite the immutable versioned `review.md` URL and explain rejected findings or remedies. Choose the next outcome from current evidence, obtaining renewed review where required.

@@ -23,7 +23,7 @@ jest.setTimeout(240_000);
 const CARD_ERROR_PATHS = ['src/application/read-models/cards-read-model.ts', 'src/cards/card-service.ts', 'src/contracts/historical-version-not-found.ts', 'src/contracts/operator-api-runtime-cards.ts', 'src/persistence/card-files.ts', 'src/server/routes/operator-runtime-card-handlers.ts'];
 const PROCESS_PATHS = ['src/application/external-analyst-operations.ts', 'src/application/runtime-composition.ts', 'src/mcp/mcp-manager.ts', 'src/mcp/server-runtime.ts', 'src/runtime/actors/supervisor-runtime-api.ts', 'src/runtime/managed-process-group-registry.ts', 'src/tools/process-provider.ts'];
 const LEAN_SOURCE = 'src/config/system-templates/lean/template.ts';
-const SHIPPED_TOOL_PATHS = ['src/config/system-templates/classic-git/template.ts', 'src/config/system-templates/classic-shared.ts', 'src/config/system-templates/classic-typed/template.ts', 'src/config/system-templates/classic/template.ts', LEAN_SOURCE, 'src/config/system-templates/newloop/template.ts', 'src/config/system-templates/newloop2/template.ts', 'src/config/system-templates/paad-typed/template.ts', 'src/config/system-templates/registry.ts', 'src/contracts/index.ts', 'src/contracts/oversight-tool-policy.ts', 'src/schemas/saivage-config.ts'];
+const SHIPPED_TOOL_PATHS = ['src/config/system-templates/classic-git/template.ts', 'src/config/system-templates/classic-shared.ts', 'src/config/system-templates/classic-typed/template.ts', LEAN_SOURCE, 'src/config/system-templates/registry.ts', 'src/contracts/index.ts', 'src/contracts/oversight-tool-policy.ts', 'src/schemas/saivage-config.ts'];
 const TOOL_RELATION_PATHS = [...SHIPPED_TOOL_PATHS, 'src/contracts/result-envelope.ts', 'src/schemas/index.ts', 'src/schemas/quality-operation-config.ts', 'src/tools/mcp-provider.ts', 'src/tools/quality-provider.ts', 'src/tools/tool-invocation-outbound.ts', 'web/src/utils/tool-presenters/presenters.ts'].sort();
 const EXPECTED_CATALOG = {
   'constant.analyst-orientation-max-bytes': ['constants', ['src/application/read-models/analyst-orientation.ts']],
@@ -373,12 +373,14 @@ const SOURCE_MUTATIONS = [
   ['logged-event route pass-through', verifyClosedVocabularyDocs, 'src/server/routes/operator-events-handlers.ts', 'readModel.queryEvents(query)'],
   ['logged-event tool vocabulary', verifyClosedVocabularyDocs, 'src/tools/global-observation-tools.ts', 'eventKindValues'],
   ['logged-event tool query', verifyClosedVocabularyDocs, 'src/tools/global-observation-tools.ts', "queryEvents({\n            selection: 'newest_tail'"],
-  ['classic template registry member', verifyToolContractDocs, 'src/config/system-templates/registry.ts', 'CLASSIC_TEMPLATE,'],
+  ['lean template registry member', verifyToolContractDocs, 'src/config/system-templates/registry.ts', 'LEAN_TEMPLATE,'],
   ['typed template registry member', verifyToolContractDocs, 'src/config/system-templates/registry.ts', 'CLASSIC_TYPED_TEMPLATE'],
-  ['classic template name', verifyToolContractDocs, 'src/config/system-templates/classic/template.ts', "name: 'classic'"],
+  ['lean template name', verifyToolContractDocs, LEAN_SOURCE, "name: 'lean'"],
+  ['native template name', verifyToolContractDocs, 'src/config/system-templates/classic-git/template.ts', "name: 'classic-git'"],
+  ['native provisioning', verifyToolContractDocs, 'src/config/system-templates/classic-git/template.ts', "provisioning: 'native-git'"],
   ['typed template name', verifyToolContractDocs, 'src/config/system-templates/classic-typed/template.ts', "name: 'classic-typed'"],
-  ['classic materialization', verifyToolContractDocs, 'src/config/system-templates/classic/template.ts', 'createClassicConfig(cardTypes)'],
-  ['typed materialization', verifyToolContractDocs, 'src/config/system-templates/classic-typed/template.ts', 'createClassicConfig(cardTypes)'],
+  ['native materialization', verifyToolContractDocs, 'src/config/system-templates/classic-git/template.ts', 'createClassicConfig(cardTypes)'],
+  ['typed materialization', verifyToolContractDocs, 'src/config/system-templates/classic-typed/template.ts', 'createClassicConfig(cardTypes,'],
   ['shared factory config agents', verifyToolContractDocs, 'src/config/system-templates/classic-shared.ts', '    agents,'],
   ['shared factory config graph', verifyToolContractDocs, 'src/config/system-templates/classic-shared.ts', 'card_types: cardTypes'],
   ['shared factory final freeze', verifyToolContractDocs, 'src/config/system-templates/classic-shared.ts', 'return deepFreeze(config)'],
@@ -606,18 +608,18 @@ describe('documentation value contracts', () => {
       const source = readFileSync(path, 'utf8');
       const initializer = source.match(/const config = structuredClone\([\s\S]*?;/u)?.[0];
       expect(initializer).toBeDefined();
-      const original = 'structuredClone(createClassicConfig(structuredClone(CLASSIC_TEMPLATE.config.card_types!)))';
+      const original = 'structuredClone(createClassicConfig(cardTypes))';
       for (const expression of [original,
-        'structuredClone(\n createClassicConfig( /* source owner */ structuredClone(\n CLASSIC_TEMPLATE.config.card_types!,\n ),\n ),\n )']) {
+        'structuredClone(\n createClassicConfig( /* source owner */ \n cardTypes,\n ),\n )']) {
         writeFileSync(path, source.replace(initializer, `const config = ${expression};`));
         expect(verifyToolContractDocs({ projectRoot: root }).failures).toEqual([]);
       }
       for (const expression of [
         original.replace('createClassicConfig', 'otherConfig'),
-        original.replace('CLASSIC_TEMPLATE', 'OTHER_TEMPLATE'),
-        original.replace('card_types!', 'agents!'),
-        original.replace('card_types!', 'card_types!, extra'),
-        'createClassicConfig(structuredClone(CLASSIC_TEMPLATE.config.card_types!))',
+        original.replace('cardTypes', 'otherCardTypes'),
+        original.replace('cardTypes', 'structuredClone(cardTypes)'),
+        original.replace('cardTypes', 'cardTypes, extra'),
+        'createClassicConfig(cardTypes)',
       ]) {
         writeFileSync(path, source.replace(initializer, `const config = ${expression};`));
         const result = verifyToolContractDocs({ projectRoot: root });
@@ -730,8 +732,22 @@ describe('documentation value contracts', () => {
       expect(verifyToolContractDocs({ projectRoot: root }).ok).toBe(false);
     });
     withProject(root => {
-      replaceChecked(root, 'src/config/system-templates/registry.ts', '  NEWLOOP2_TEMPLATE,\n', '');
+      replaceChecked(root, 'src/config/system-templates/registry.ts', '  CLASSIC_TYPED_TEMPLATE,\n', '');
       expect(verifyToolContractDocs({ projectRoot: root }).ok).toBe(false);
+    });
+  });
+
+  it.each([
+    ["DEFAULT_SYSTEM_TEMPLATE = 'lean'", "DEFAULT_SYSTEM_TEMPLATE = 'classic-typed'", 'Expected default lean inventory'],
+    ['  CLASSIC_GIT_TEMPLATE,\n', '', 'Unexpected shipped template count'],
+    ['  LEAN_TEMPLATE,\n', '', 'Unexpected shipped template count'],
+    ['  LEAN_TEMPLATE,\n  CLASSIC_TYPED_TEMPLATE,', '  CLASSIC_TYPED_TEMPLATE,\n  LEAN_TEMPLATE,', 'expected LEAN_TEMPLATE at index 0'],
+  ])('rejects registry selection drift at %s', (before, after, diagnostic) => {
+    withProject(root => {
+      replaceChecked(root, 'src/config/system-templates/registry.ts', before, after);
+      expect(verifyToolContractDocs({ projectRoot: root }).failures).toContainEqual(expect.objectContaining({
+        type: 'value-contract-source', claim: 'tools.shipped-role-inventories', message: expect.stringContaining(diagnostic),
+      }));
     });
   });
 
@@ -856,22 +872,16 @@ describe('documentation value contracts', () => {
   });
 
   it('rejects detached template-factory wiring and keeps registry admission restricted to actual templates', () => {
-    for (const profile of ['paad-typed', 'newloop']) for (const [before, after] of [
-      ['config: CLASSIC_TYPED_BASE_CONFIG', 'config: { ...CLASSIC_TYPED_BASE_CONFIG }'],
-      ['config: CLASSIC_TYPED_BASE_CONFIG', 'config: CLASSIC_TYPED_TEMPLATE.config'],
-      ["from '../classic-typed/template.js'", "from '../classic/template.js'"],
-      ["new URL('./prompts/', import.meta.url)", "new URL('../classic-typed/prompts/', import.meta.url)"],
-    ]) withProject(root => {
-      replaceChecked(root, `src/config/system-templates/${profile}/template.ts`, before, after);
-      expect(verifyToolContractDocs({ projectRoot: root }).ok).toBe(false);
-    });
-    for (const template of ['classic', 'classic-typed']) {
+    for (const template of ['classic-git', 'classic-typed']) {
       const path = `src/config/system-templates/${template}/template.ts`;
       for (const [before, after] of [
-        ['createClassicConfig(cardTypes)', 'detachedFactory(cardTypes)'],
-        ['createClassicConfig(cardTypes)', 'createClassicConfig(otherCardTypes)'],
+        ['createClassicConfig(cardTypes', 'detachedFactory(cardTypes'],
+        ['createClassicConfig(cardTypes', 'createClassicConfig(otherCardTypes'],
+        ['const cardTypes: CardTypesSource = {', 'const cardTypes: CardTypesSource = detachedGraph; const unusedGraph = {'],
         ["from '../classic-shared.js'", "from '../detached-factory.js'"],
-        ['  config,', '  config: detachedConfig,'],
+        template === 'classic-git'
+          ? ['materialize: createClassicGitConfig', 'materialize: detachedConfig']
+          : ['  config,', '  config: detachedConfig,'],
         ["new URL('./prompts/', import.meta.url)", "new URL('../other-prompts/', import.meta.url)"],
       ]) withProject((root) => {
         replaceChecked(root, path, before, after);
@@ -884,7 +894,7 @@ describe('documentation value contracts', () => {
       ['resolveWorkspaceUrl: true', 'resolveWorkspaceUrl: true, projectReviewerOnDemand: true'],
       ['deepFreeze({', 'Object.freeze({'],
       ['...base,', '...structuredClone(base),'],
-      ["new URL('./prompts/', import.meta.url)", "new URL('../classic/prompts/', import.meta.url)"],
+      ["new URL('./prompts/', import.meta.url)", "new URL('../classic-typed/prompts/', import.meta.url)"],
     ]) withProject(root => {
       replaceChecked(root, LEAN_SOURCE, before, after);
       expect(verifyToolContractDocs({ projectRoot: root }).failures).toContainEqual(expect.objectContaining({
@@ -896,8 +906,7 @@ describe('documentation value contracts', () => {
   projectReviewerOnDemand: true,
 })`;
     for (const [before, after] of [
-      ['export const CLASSIC_TYPED_BASE_CONFIG', 'const CLASSIC_TYPED_BASE_CONFIG'],
-      ['createClassicConfig(cardTypes)', 'createClassicConfig(cardTypes, { resolveWorkspaceUrl: true })'],
+      ['export const CLASSIC_TYPED_TEMPLATE', 'const CLASSIC_TYPED_TEMPLATE'],
       [extended, extended.replace('cardTypes', 'otherCardTypes')],
       [extended, 'createClassicConfig(cardTypes)'],
       [extended, 'createClassicConfig(cardTypes, { resolveWorkspaceUrl: true })'],
@@ -913,7 +922,7 @@ describe('documentation value contracts', () => {
       }));
     });
     withProject((root) => {
-      replaceChecked(root, 'src/config/system-templates/registry.ts', "from './classic/template.js'", "from './classic-shared.js'");
+      replaceChecked(root, 'src/config/system-templates/registry.ts', "from './lean/template.js'", "from './classic-shared.js'");
       expect(verifyToolContractDocs({ projectRoot: root }).ok).toBe(false);
     });
   });
@@ -945,7 +954,7 @@ describe('documentation value contracts', () => {
     ['src/config/system-templates/classic-shared.ts',
       "resolveWorkspaceUrl ? [grant(['resolve_workspace_url'], [workspace])] : []",
       "[grant(['resolve_workspace_url'], [workspace])]",
-      'Classic must not select resolve_workspace_url'],
+      'Native planner tool delta differs'],
     ['src/config/system-templates/classic-git/template.ts',
       "tools: ['checkpoint_source']",
       "tools: ['checkpoint_source', 'resolve_workspace_url']",

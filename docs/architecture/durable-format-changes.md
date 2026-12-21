@@ -72,7 +72,7 @@ inputs are not retrofitted.
 | --- | --- |
 | Project broadcasts and deletion summaries | [Notice feed and session progress](#notice-feed-and-session-progress). |
 | Unversioned operator YAML | [Project descendant delivery](#project-descendant-delivery); [route reasoning effort](#route-reasoning-effort). |
-| Fresh profile selection | [Newloop and Newloop2](#selected-profiles-and-graphs); [Lean](#fresh-lean-selection). |
+| Fresh profile selection | [Lean default and retired selectors](#selected-profiles-and-graphs); [original Lean addition](#fresh-lean-selection). |
 | Conversation index, retained rows and images | [Ordered tool turns 15→16](#ordered-tool-turns); [optional fields at 15](#conversation-15-retained-optional-extension); [private refusal evidence 14→15](#private-refusal-evidence-cutover); [retained results and projection 13→14](#source-owned-projection-and-retained-conversation-cutover); [record and activation evidence](#explicit-activation-and-record-context-2026-10-13); [summary maintenance 6→7](#loss-tolerant-summary-maintenance-2026-10-10); [single-image 4→5](#conversation-image-results-cutover) and [ordered content 5→6](#known-incompatible-changes). |
 | Card/record history, authorship and action evidence | [Declared card prerequisite removal 7→8](#declared-card-prerequisite-removal-2026-12-02); [Priority/urgency removal](#card-priority-and-urgency-removal); [direct-object authority](#configured-direct-object-authority); [external attribution](#external-analyst-operation-attribution-2026-10-20); [action output](#generalized-action-output-cutover); [record document 0](#record-document-0-and-selected-node-templates-2026-10-18); [native Git policy and related families](#native-git-policy-input-cutover). |
 | Workflow and inputs | [Sibling reorder retirement](#sibling-reorder-retirement); [own-assignment review](#own-assignment-review-applicability); [literal protection keys](#literal-authored-protection-keys-workflow-2-to-3-2026-10-21); [reached-node identity](#main-planner-completion-no-family-format-bump-incompatible-reached-node-identity-adoption-2026-10-20); [scoped MCP](#scoped-dynamic-mcp-cutover); [quality bindings](#quality-tool-binding-input-introduction); [observed inputs](#observed-source-input-introduction). |
@@ -486,16 +486,45 @@ published history or prior startup effects.
 
 ### Selected profiles and graphs
 
+Relative to `6b998a8cfb19895efc4bb31462d4dffa1213fb1a`,
+`src/config/system-templates/registry.ts` selects `lean` by default and retains
+`classic-typed` and provisioned `classic-git`. It retires `classic`, `paad-typed`,
+`newloop` and `newloop2`. The registry and init-provisioning tests cover source
+selection, not installations. Omission still selects the release default.
+The values change, not the meaning of stored declarations, provenance or events.
+Workflow 7, capabilities 3, record initialization 1 and native policy 1 already
+express the retained choices. Card and record selection, authorship, conversation
+and index formats and execution evidence are unchanged. No discriminator bump
+or unreleased-cutover exception applies.
+
+A matching number does not make typed sessions into Lean sessions. Compare
+effective graphs, participating identities, records, evidence and local prompts
+under [stopped adoption](../runbook/state-adoption.md#selected-configuration-and-prompts).
+Neither YAML edits nor a binary rollback convert retained identities. Incompatible
+state requires separately authorized external offline migration or separately
+consented complete reset. No deployment applicability is established.
+
+#### Historical profiles and attribution
+
+The retired `paad-typed` adaptation credited Curtis “Ovid” Poe's PAAD
+(Pushback, Alignment, Architecture, Discipline), specifically the README,
+pushback and alignment skills at `Ovid/paad` revision
+`0d97d5f0da8b7982ecb86a3ee66f83cac2bda76b`. Its Planner carried the full
+upstream MIT notice from `LICENSE` at that revision, covering the upstream
+material, not relicensing Saivage. The PAAD course informed original local
+wording in `newloop` (v1.24.1, modules 2–4 and 6–9) and `newloop2` (v2.1.0,
+November 10, 2026). No retired adaptation moved to a surviving bundle.
+The following paths and selections describe their historical revisions only.
+
 The opt-in `newloop` profile, from source parent
-`7f009c9ab72f261ce699523bffd90aecbb5cc084`, reuses classic-typed's frozen
+`7f009c9ab72f261ce699523bffd90aecbb5cc084`, reused classic-typed's frozen
 configuration and workflow/node/agent identities. The registry and compiler
-evidence unchanged contracts, not prompt compliance. Fresh config-absent init
-can select `newloop`; existing-config init preserves YAML, prompts and the marker.
+evidenced unchanged contracts, not prompt compliance. Fresh config-absent init
+could select `newloop`; existing-config init preserved YAML, prompts and the marker.
 With matching classic-typed contracts and identities, prompt-only adoption
 requires no migration, but still requires separately authorized stopped
 reconciliation and a genuinely new server process. It does not switch the
-installed graph or reinterpret recorded strings and results. See the
-[newloop adoption limits](./prompts.md#optional-newloop-guidance).
+installed graph or reinterpret recorded strings and results.
 
 `newloop2` fresh-profile addition: original examined/implementation baseline
 `a1e890a7611349c110a11c5b489486f57f5c4af2` (November 10, 2026);

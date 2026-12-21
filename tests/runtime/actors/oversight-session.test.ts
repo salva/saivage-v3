@@ -336,7 +336,7 @@ describe('OversightSession owned check settlement', () => {
     }
   });
 
-  it.each(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2', 'lean'])(
+  it.each(['lean', 'classic-typed', 'classic-git'])(
     'prepares the selected %s role again but still accepts a history-only second final without enforcing inspection',
     async (profile) => {
       const root = projectRoot();
@@ -344,7 +344,7 @@ describe('OversightSession owned check settlement', () => {
       const lean = profile === 'lean';
       let calls = 0;
       let compactions = 0;
-      const captureCompaction = profile === 'classic';
+      const captureCompaction = profile === 'classic-typed';
       const readRows = () => readConversation(root, options.sessionId).sourceRows;
       let beforeCompaction: ReturnType<typeof readRows> | undefined;
       const provider = scriptedAdmissionProvider(async (input) => {
@@ -428,7 +428,7 @@ describe('OversightSession owned check settlement', () => {
             serializeSummaryRequest: deterministicSummarySerialization,
             completeTurn: async (input) => {
               const directory = process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
-              if (directory) writeFileSync(join(directory, `oversight-classic-summary-orientation-${compactions}.json`), JSON.stringify({
+              if (directory) writeFileSync(join(directory, `oversight-classic-typed-summary-orientation-${compactions}.json`), JSON.stringify({
                 kind: 'actual compactor execution with scripted summarizer; not model judgment',
                 input,
               }, null, 2));

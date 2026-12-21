@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../../helpers/system-template-config.js';
 import { agentExecution } from '../../helpers/workflow-execution.js';
 import { runtimeFailure, workflowResult } from '../../helpers/workflow-result.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
@@ -101,7 +102,7 @@ describe('Supervisor initialization lifecycle', () => {
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
     config.agents['audit-inspector'] = structuredClone(config.agents.reviewer!);
     agentExecution(config.card_types.goal!.workflow.nodes.review!).agent = 'audit-inspector';
-    const compiled = compileProjectWorkflows(config);
+    const compiled = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot });
     publishInitialProjectRuntime(root, compiled);
     const registry = new ProviderRegistry(config);
     const workflows = bindRuntimeWorkflows(compiled, new ModelRouter(registry), registry, config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SYSTEM_TEMPLATES, materializeSystemTemplate } from '../src/config/system-templates/registry.js';
@@ -97,8 +97,28 @@ export function copySystemTemplatePrompts({ templates = SYSTEM_TEMPLATES, distRo
   return Object.freeze(packaged);
 }
 
+// Only the checkout build owns the entire profile-directory namespace.
+function pruneUnregisteredProfiles() {
+  let root = repoRoot;
+  for (const segment of ['dist', 'src', 'config', 'system-templates']) {
+    root = join(root, segment);
+    const entry = lstatSync(root, { throwIfNoEntry: false });
+    if (!entry) return;
+    if (!entry.isDirectory()) throw new Error(`Not a build directory: ${root}`);
+  }
+  const entries = readdirSync(root, { withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isDirectory() && !entry.isFile()) throw new Error(`Unexpected build entry: ${entry.name}`);
+  }
+  const registered = new Set(SYSTEM_TEMPLATES.map(template => template.name));
+  for (const entry of entries) {
+    if (entry.isDirectory() && !registered.has(entry.name)) rmSync(join(root, entry.name), { recursive: true });
+  }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
+    pruneUnregisteredProfiles();
     const packaged = copySystemTemplatePrompts();
     console.log(packaged.map((entry) => `Copied ${entry.count} '${entry.name}' prompt artifacts to ${relative(repoRoot, entry.outputRoot)}`).join('\n'));
   } catch (error) {

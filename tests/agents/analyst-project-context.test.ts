@@ -80,14 +80,14 @@ function buildSession(
 
 describe('Analyst project context', () => {
   it.each([
-    ...['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2', 'lean'].map(profile => ({ profile, restartAvailable: false })),
-    { profile: 'classic', restartAvailable: true },
+    ...['lean', 'classic-typed', 'classic-git'].map(profile => ({ profile, restartAvailable: false })),
+    { profile: 'classic-typed', restartAvailable: true },
   ])('prepares the selected $profile global role again with restartAvailable=$restartAvailable', async ({ profile, restartAvailable }) => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'analyst-selected-composition-'));
     roots.push(projectRoot);
     const template = resolveSystemTemplate(profile);
     const config = effectiveSaivageConfigSchema.parse(templateConfig(template));
-    const configAuthority = createTestConfigAuthority(projectRoot, { config });
+    const configAuthority = createTestConfigAuthority(projectRoot, { config, prompts: 'project' });
     const workflows = compileProjectWorkflows(config, {
       projectRoot, defaultPromptRoot: template.promptRoot,
     });
@@ -125,7 +125,7 @@ describe('Analyst project context', () => {
     let compactions = 0;
     const skillName = 'analyst-runtime-recovery';
     const procedure = readFileSync(new URL('../../docs/runbook/analyst-recovery.md', import.meta.url), 'utf8');
-    const captureCompaction = profile === 'classic' && !restartAvailable;
+    const captureCompaction = profile === 'classic-typed' && !restartAvailable;
     const lean = profile === 'lean';
     const imageTokens = lean ? imageEstimatedTokens({
       id: '00000000-0000-4000-8000-000000000001', mime_type: 'image/png',
@@ -238,7 +238,7 @@ describe('Analyst project context', () => {
         serializeSummaryRequest: deterministicSummarySerialization,
         completeTurn: async (input) => {
           const directory = process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
-          if (directory) writeFileSync(join(directory, `analyst-classic-summary-orientation-${compactions}.json`), JSON.stringify({
+          if (directory) writeFileSync(join(directory, `analyst-classic-typed-summary-orientation-${compactions}.json`), JSON.stringify({
             kind: 'actual compactor execution with scripted summarizer; not model judgment',
             input,
           }, null, 2));

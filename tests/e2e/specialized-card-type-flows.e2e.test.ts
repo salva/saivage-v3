@@ -36,7 +36,7 @@ import { ProcessRunner } from '../../src/runtime/process-runner.js';
 import { RuntimeGate } from '../../src/runtime/runtime-gate.js';
 import { createPromptTemplateRegistry, renderCompiledPrompt } from '../../src/utils/prompt-api.js';
 import { specializedConfig } from '../helpers/specialized-config.js';
-import { DEFAULT_SYSTEM_TEMPLATE, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
+import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
 import {
@@ -255,7 +255,7 @@ function runtimeHarness(
     actorStore: cards,
     provider: scriptedAdmissionProvider(jest.fn(async (input: LlmInvocationInput, signal: AbortSignal) => {
       captureTestComposition(`${basename(root)}-${profile}-${input.agentName}-${++capturedCalls}`, input);
-      if (profile === 'paad-typed' || profile === 'newloop') {
+      {
         const cardId = JSON.parse(input.preparedContext!.stableBlocks[0]!.content).cardId as string;
         const process = structural.cardTypes.get(cards.read(cardId)!.type)!;
         // Select by the actual prepared node block rather than infer a node from history.
@@ -287,6 +287,7 @@ function harness(
   brief = `Exercise ${type}.`,
   profile = 'classic-typed',
   markedCorrection = false,
+  inventory = false,
 ) {
   const root = mkdtempSync(join(tmpdir(), `specialized-${type}-flow-`));
   roots.push(root);
@@ -302,6 +303,7 @@ function harness(
   const selected = effectiveSaivageConfigSchema.parse(templateConfig(resolveSystemTemplate(profile)));
   config.card_types = selected.card_types;
   config.agents = selected.agents;
+  if (inventory) delete config.agents.reviewer!.project_descendant_delivery;
   if (summary) {
     const capabilities = config.providers.test?.capabilities;
     if (!capabilities) throw new Error('test provider capabilities are missing');
@@ -444,12 +446,12 @@ function reviewEntry(run: ReviewRun, input: LlmInvocationInput, from: string, de
 async function rootReview(options: {
   setup(run: ReviewRun): string;
   review(run: ReviewRun, input: LlmInvocationInput, url: string, delivery: string): ReviewScript;
-  profile?: 'classic-typed' | 'paad-typed';
+  inventory?: boolean;
   recover?: boolean;
   summary?: { calls: LlmInvocationInput[]; content: string };
   blocked?: boolean;
 }) {
-  const profile = options.profile ?? 'classic-typed';
+  const profile = 'classic-typed';
   const from = options.recover ? 'recover' : 'plan';
   let script: ReviewScript | undefined;
   let planner = 0;
@@ -468,7 +470,7 @@ async function rootReview(options: {
         }
       }
       if (!script) {
-        const { url, delivery } = reviewEntry(run, input, from, profile === 'paad-typed');
+        const { url, delivery } = reviewEntry(run, input, from, options.inventory === true);
         expect(input.providerConversation.messages.map(row => row.content).join('\n')).not.toContain(status);
         script = options.review(run, input, url, delivery);
       }
@@ -479,7 +481,7 @@ async function rootReview(options: {
       failure = error;
       throw error;
     }
-  }, options.summary, 'private-sentinel assignment', profile);
+  }, options.summary, 'private-sentinel assignment', profile, false, options.inventory);
   run.cards.acceptRecord('project', 'brief.md', rootBrief, { kind: 'agent', agent: 'analyst' });
   status = options.setup(run);
   if (options.recover) {
@@ -783,9 +785,9 @@ describe('specialized production card-type flows', () => {
     expect(run.cards.readRecordCurrent('project', 'review.md')).toMatchObject({ value: { projection: { accepted: { content: gap } } } });
   });
 
-  it('keeps detailed root delivery for paad-typed with its own agents and workflow', async () => {
+  it('keeps detailed root delivery when typed Reviewer omits the optional delivery setting', async () => {
     await rootReview({
-      profile: 'paad-typed',
+      inventory: true,
       setup({ cards, child }) {
         cards.acceptRecord(child.id, 'status.md', 'private-sentinel original', plannerAuthor);
         finishGoal(cards, child.id);
@@ -923,7 +925,7 @@ describe('specialized production card-type flows', () => {
         expect(JSON.parse(brief.content.slice(brief.content.indexOf('\n') + 1)).content).toBe(newBrief);
       }
       return complete(action);
-    }, undefined, oldBrief, DEFAULT_SYSTEM_TEMPLATE);
+    }, undefined, oldBrief, 'classic-typed');
     childId = run.child.id;
     writeFileSync(join(run.root, 'preference.cjs'), "exports.current = () => 'light';\n");
     run.cards.acceptRecord('project', 'brief.md', 'Deliver and independently verify in-process save-preference: selecting dark replaces the light default without disk persistence.', { kind: 'agent', agent: 'analyst' });
@@ -1029,7 +1031,7 @@ describe('specialized production card-type flows', () => {
       if (step[1].kind !== 'tool_calls') throw new Error('Expected fixture tool call');
       trace.push(step[1].tool_calls[0]!.id);
       return complete(step[1]);
-    }, undefined, 'Verify comparative import against the owner-selected fixture and independently verify local parsing on baseline-parse.json. Neither result substitutes for the other.', DEFAULT_SYSTEM_TEMPLATE);
+    }, undefined, 'Verify comparative import against the owner-selected fixture and independently verify local parsing on baseline-parse.json. Neither result substitutes for the other.', 'classic-typed');
     goalId = run.child.id;
     const create = (parent: string, type: 'test' | 'doc', title: string, bootstrap_content: string) =>
       run.cards.create({ type, parent, title, bootstrap_content, created_by: 'planner',
@@ -1083,8 +1085,7 @@ describe('specialized production card-type flows', () => {
     } finally { await run.supervisor.stopProject(); }
   });
 
-  it('exhausts the default goal invocation, then ordinarily reopens the same child with a full fresh allowance and current BLOCKED evidence', async () => {
-    expect(DEFAULT_SYSTEM_TEMPLATE).toBe('classic-typed');
+  it('exhausts the typed goal invocation, then ordinarily reopens the same child with a full fresh allowance and current BLOCKED evidence', async () => {
     expect(MAX_NODE_CORRECTIVE_REARMS).toBe(16);
     let childId = '';
     let parentCalls = 0;
@@ -1190,7 +1191,7 @@ describe('specialized production card-type flows', () => {
       expect(childCalls).toBe(18);
       expect(latestToolResult(input).success).toBe(true);
       return complete(result('fresh-blocked', 'blocked'));
-    }, undefined, 'Prior independent work was accepted. Remaining bounded goal requires unavailable external input; if every authorized path depends on it, report current blockage and retain the accepted work.', DEFAULT_SYSTEM_TEMPLATE);
+    }, undefined, 'Prior independent work was accepted. Remaining bounded goal requires unavailable external input; if every authorized path depends on it, report current blockage and retain the accepted work.', 'classic-typed');
     childId = run.child.id;
     const accepted = run.cards.acceptRecord(childId, 'status.md', 'Prior independent work accepted; remaining scope not yet assessed.', { kind: 'agent', agent: 'analyst' });
     const priorWork = run.cards.readRecordVersion(childId, 'status.md', accepted.accepted!.source_version);
@@ -1269,7 +1270,7 @@ describe('specialized production card-type flows', () => {
       expect(childCalls).toBe(3);
       expect(latestToolResult(input).success).toBe(true);
       return complete(tool('independent-blocked', 'emit_result', { outcome: 'blocked', summary: 'Independent record coordination complete; external prerequisite unavailable. Historical effects remain unknown.' }));
-    }, undefined, brief, DEFAULT_SYSTEM_TEMPLATE);
+    }, undefined, brief, 'classic-typed');
     childId = run.child.id;
     const sessionId = cardAgentSessionId('planner', childId);
     const policyBytes = canonicalJson(OPERATIONAL_RESULT_POLICY_TEMPLATE);
@@ -1504,7 +1505,7 @@ describe('specialized production card-type flows', () => {
     }
   });
 
-  it.each(['classic-typed', 'paad-typed', 'newloop'])('%s research readiness requires explicit handoffs again at report, before parent review', async profile => {
+  it.each(['classic-typed'])('%s research readiness requires explicit handoffs again at report, before parent review', async profile => {
     const counts = new Map<string, number>();
     const accepted = new Map<string, unknown>();
     let childId = '';
@@ -2125,18 +2126,18 @@ else throw new Error('Unknown fixture mode');
     expect(readFileSync(join(run.root, 'second.cjs'), 'utf8')).toBe('module.exports = "ascii";\n');
   });
 
-  it('prepares classic parent and one-node test Executor without typed outcomes', async () => {
+  it('prepares typed parent and one-node ops Executor without typed outcomes', async () => {
     const root = mkdtempSync(join(tmpdir(), 'classic-throughput-composition-'));
     roots.push(root);
     createProjectIdentity(root, 'Classic composition');
     const config = effectiveSaivageConfigSchema.parse({
       ...testConfig(),
-      card_types: structuredClone(resolveSystemTemplate('classic').config.card_types),
+      card_types: structuredClone(resolveSystemTemplate('classic-typed').config.card_types),
     });
-    const structural = compileProjectWorkflows(config, { defaultPromptRoot: resolveSystemTemplate('classic').promptRoot });
+    const structural = compileProjectWorkflows(config, { defaultPromptRoot: resolveSystemTemplate('classic-typed').promptRoot });
     publishInitialProjectRuntime(root, structural);
     const cards = new CardService(root, structural);
-    const child = cards.create({ type: 'test', parent: 'project', title: 'Classic finite assessment', bootstrap_content: 'Inspect the supplied caller agreement only; no implementation or broad gate is required by this assessment-only brief.', created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' } });
+    const child = cards.create({ type: 'ops', parent: 'project', title: 'Classic finite assessment', bootstrap_content: 'Inspect the supplied caller agreement only; no implementation or broad gate is required by this assessment-only brief.', created_by: 'planner', bootstrap_author: { kind: 'agent', agent: 'planner' } });
     let parentCalls = 0;
     let childCalls = 0;
     const inputs: Array<{ node: string; input: LlmInvocationInput }> = [];
@@ -2162,7 +2163,7 @@ else throw new Error('Unknown fixture mode');
       ];
       if (childCalls === 2) expect(JSON.stringify(latestToolResult(input))).toContain('release must be true');
       return complete(actions[childCalls - 1]!);
-    }, undefined, 'classic');
+    }, undefined, 'classic-typed');
     writeFileSync(join(root, 'caller.txt'), 'release must be true; supplied agreement is true.\n');
     expect((await run.supervisor.startProject()).started).toBe(true);
     await waitUntil(() => run.supervisor.getStatus().status === 'stopped');
@@ -2172,7 +2173,7 @@ else throw new Error('Unknown fixture mode');
     assertRecordedNodeInstructions(root, inputs);
   });
 
-  it.each([['classic', false, false], ['classic-typed', false, false], ['classic-typed', false, true], ['paad-typed', false, false], ['newloop', false, false], ['newloop', true, false], ['newloop', false, true]] as const)('prepares %s goal Planner and independent Reviewer with its own brief, current contract and direct parent direction (revision=%s, notification=%s)', async (profile, revision, notification) => {
+  it.each([['classic-typed', false, false], ['classic-typed', false, true], ['classic-typed', true, false]] as const)('prepares %s goal Planner and independent Reviewer with its own brief, current contract and direct parent direction (revision=%s, notification=%s)', async (profile, revision, notification) => {
     let goalId = ''; let parentCalls = 0; let goalCalls = 0; let reviewerCalls = 0;
     const direction = 'Assess this goal only against its accepted brief. No implementation or descendant work is requested; return actual scoped evidence.';
     const notice = 'Owner clarification: include the existing assessment rationale in the handback; do not add a deliverable.';
@@ -2265,7 +2266,7 @@ else throw new Error('Unknown fixture mode');
     }
   });
 
-  it('newloop delivers design before implementation, corrects a failed tactic locally, and replans the remaining documentation objective after root review', async () => {
+  it('typed planning delivers design before implementation, corrects a failed tactic locally, and replans the remaining documentation objective after root review', async () => {
     let designId = ''; let codeId = ''; let docId = '';
     const counts = new Map<string, number>();
     const status = (id: string, content: string) => tool(`status-${id}`, 'write', {path:`record:///status.md?card=${id}`,content});
@@ -2297,7 +2298,7 @@ else throw new Error('Unknown fixture mode');
           docId = run.cards.read('project')!.active_child_order.at(-1)!;
           actions[7] = tool('activate-created-usage', 'activate_card', {card_id:docId,instructions:'Deliver the remaining usage documentation against the actual output and exercise its example.'});
         }
-        const action = actions[count - 1]; if (!action) throw new Error('Unexpected newloop root call');
+        const action = actions[count - 1]; if (!action) throw new Error('Unexpected typed root call');
         return complete(action);
       }
       if (cardId === designId) {
@@ -2320,7 +2321,7 @@ else throw new Error('Unknown fixture mode');
       expect(cardId).toBe(docId);
       const actions = [tool('read-actual-answer','read',{path:'answer.cjs'}),tool('write-usage','write',{path:'USAGE.md',content:"Load with `require('./answer.cjs')`; the fixed owner-selected result is 42.\n"}),tool('exercise-example','run_command',{command:check}),status(docId,'Usage matches inspected source and its require example returns 42. No code changes or unrelated documentation work.'),result('done')];
       return complete(actions[count - 1]!);
-    }, undefined, 'Design the fixed answer-42 module contract with component/system review before implementation.', 'newloop');
+    }, undefined, 'Design the fixed answer-42 module contract with component/system review before implementation.', 'classic-typed');
     designId = run.child.id;
     codeId = run.cards.create({type:'code',parent:'project',title:'Implement fixed answer',bootstrap_content:'After the design child is accepted, implement answer.cjs exporting 42 and verify the fixed contract. Correct known failed tactics locally.',created_by:'planner',bootstrap_author:{kind:'agent',agent:'planner'}}).id;
     run.cards.acceptRecord('project','brief.md','Deliver a designed answer.cjs export of 42 and usable USAGE.md. Independently review design/code. Documentation may complete with adequate direct evidence.',{kind:'agent',agent:'analyst'});
@@ -2335,7 +2336,7 @@ else throw new Error('Unknown fixture mode');
     expect(counts.get('project:planner')).toBe(12);
   });
 
-  it.each((['paad-typed', 'newloop'] as const).flatMap(profile => (['repair', 'already_green'] as const).map(mode => [profile, mode] as const)))('%s returns a missing owner decision, re-enters after clarification and independently accepts %s', async (profile, mode) => {
+  it.each((['classic-typed'] as const).flatMap(profile => (['repair', 'already_green'] as const).map(mode => [profile, mode] as const)))('%s returns a missing owner decision, re-enters after clarification and independently accepts %s', async (profile, mode) => {
     let childId = ''; let acceptanceId = ''; let plannerCalls = 0; let codeCalls = 0; let acceptanceCalls = 0;
     const brief = 'Implement the owner-selected answer in answer.cjs. The answer must be supplied by the requirement owner, not chosen by the implementer. Preserve that accepted scope; a later owner clarification supplies only the missing value.';
     const direction = 'Owner clarification in owner-decision.txt supplies answer 42 within the accepted brief. Diagnose before ordinary scoped repair; retain already-green when appropriate. Independent acceptance remains separate.';
@@ -2952,7 +2953,7 @@ else throw new Error('Unknown fixture mode');
     expect(run.cards.read('project')!.lifecycle.status).toBe('done');
   });
 
-  it.each(['classic-typed', 'paad-typed'])('%s accepts a fresh adequately covered passing test baseline through diagnosis and verify-owned completion', async (profile) => {
+  it.each(['classic-typed'])('%s accepts a fresh adequately covered passing test baseline through diagnosis and verify-owned completion', async (profile) => {
     let plannerCalls = 0;
     let executorCalls = 0;
     let supervisor!: ReturnType<typeof createSupervisorRuntimeApi>;
@@ -3797,7 +3798,7 @@ else throw new Error('Unknown fixture mode');
     });
   });
 
-  it.each(['classic-typed', 'paad-typed', 'newloop'])('%s cycles clean architecture reviews, redrafts after system revision, and promotes the latest draft while exporting final review evidence', async (profile) => {
+  it.each(['classic-typed'])('%s cycles clean architecture reviews, redrafts after system revision, and promotes the latest draft while exporting final review evidence', async (profile) => {
     let plannerCalls = 0;
     let executorCalls = 0;
     let reviewerCalls = 0;
@@ -4063,7 +4064,7 @@ else throw new Error('Unknown fixture mode');
     });
   });
 
-  it.each(['classic-typed', 'paad-typed', 'newloop'])('%s keeps the compiled data node authoritative across compaction and advances schema_ready to validate in one Executor session', async (profile) => {
+  it.each(['classic-typed'])('%s keeps the compiled data node authoritative across compaction and advances schema_ready to validate in one Executor session', async (profile) => {
     const retainedHistory =
       'Owner constraint remains applicable. The runtime correction remains unresolved. An earlier implementation idea was proposed, not executed or accepted.';
     const summaryCalls: LlmInvocationInput[] = [];

@@ -21,6 +21,12 @@ Analyst to read both and record the assignment. Compare the latest accepted
 brief with both originals. When you're ready to begin,
 [ask the Analyst in a separate chat message to start the project](docs/guides/getting-started.md#start-this-task).
 
+Fresh `saivage init` selects `lean`: the Planner proposes a design, the
+Design Reviewer challenges it, the Manager dispatches work and coordinates
+repairs, and the Acceptance Reviewer judges delivery. Native Git is off.
+[Choose `classic-typed` for staged work or `classic-git` for native Git](docs/guides/configuration.md#choose-a-fresh-profile)
+before init. For retained work, [check adoption first](docs/runbook/state-adoption.md#selected-configuration-and-prompts).
+
 Provide external isolation, normally an LXC container. Saivage supplies none:
 agents can run commands even as root and use reachable resources. No model
 service is included. Even Analyst chat can cost money, and

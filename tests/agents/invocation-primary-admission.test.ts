@@ -23,7 +23,7 @@ import type { Candidate } from '../../src/contracts/provider-candidate.js';
 import type { ToolDefinition } from '../../src/contracts/index.js';
 import { NO_FRESHNESS_EFFECTS } from '../../src/contracts/index.js';
 import { ProviderRegistry } from '../../src/agents/provider.js';
-import { DEFAULT_SAIVAGE_CONFIG } from '../../src/config/system-templates/registry.js';
+import { TYPED_CONFIG } from '../helpers/system-template-config.js';
 import { chatSuccess, invocationProviderRegistry, serverUnavailable } from '../helpers/invocation-provider-fixture.js';
 import { CardService, initProjectTree, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
 import { publishThreeGenerationCompactedConversation } from '../helpers/compacted-conversation-fixture.js';
@@ -642,11 +642,11 @@ describe('ordinary primary-request local admission', () => {
     for (const candidate of chain)
       providers[candidate.provider] = { models: [candidate.model], baseUrl: `https://${candidate.provider}.example.test`, apiKey: 'synthetic-test-key', capabilities: { toolsMode: 'unsupported' } };
     const registry = new ProviderRegistry({
-      agents: structuredClone(DEFAULT_SAIVAGE_CONFIG.agents) as unknown as SaivageConfig['agents'], analyst_agent: 'analyst',oversight:structuredClone(DEFAULT_SAIVAGE_CONFIG.oversight),
+      agents: structuredClone(TYPED_CONFIG.agents) as unknown as SaivageConfig['agents'], analyst_agent: 'analyst',oversight:structuredClone(TYPED_CONFIG.oversight),
       models: { routes: { planner: { candidates: ['model-x'], temperature: 0.2, max_tokens: 2000 } }, profiles: {}, equivalents: [], failover: {} },
       providers, server: { port: 8080, host: '127.0.0.1' },
       compaction: { enabled: true, context_utilization_fraction: 0.8, trigger_fraction: 0.8, tail_fraction: 0.25, snap: 'compact_straddler', summarizer_candidate: chain[0]! },
-      card_types: structuredClone(DEFAULT_SAIVAGE_CONFIG.card_types),
+      card_types: structuredClone(TYPED_CONFIG.card_types),
     });
     const svc = new InvocationService({ projectRoot, freshness: NO_FRESHNESS_EFFECTS, registry, candidateAvailability: new MemoryCandidateAvailability() });
     const admission = svc.preparePrimaryRequestAdmission(request(chain));

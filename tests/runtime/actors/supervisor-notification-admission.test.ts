@@ -29,14 +29,10 @@ import { readProviderExchangeEntries } from '../../../src/persistence/provider-e
 import { TEXT_ROW_POLICY } from '../../helpers/row-policy-fixtures.js';
 import { cardHeadFile, cardMailboxFile } from '../../../src/persistence/layout.js';
 import { uuidV4Schema } from '../../../src/schemas/index.js';
+import { CardService, initProjectTree, TEST_RUNTIME_WORKFLOWS } from '../../helpers/canonical-project.js';
+import { createTestPromptTemplateRegistry } from '../../helpers/prompt-template-registry.js';
 import {
-  CardService,
-  initProjectTree,
-  TEST_RUNTIME_WORKFLOWS,
-} from '../../helpers/classic-project.js';
-import { testAutonomousCompaction, createTestPromptTemplateRegistry } from '../../helpers/classic-project.js';
-import {
-  scriptedAdmissionProvider,
+  scriptedAdmissionProvider, testAutonomousCompaction,
 } from '../../helpers/llm-test-helpers.js';
 import { createTestProcessRunner } from '../../helpers/test-process-runner.js';
 import { testApplicationFatalPort } from '../../helpers/test-application-fatal-port.js';
@@ -111,7 +107,7 @@ function harness(
 ) {
   const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-notification-admission-'));
   roots.push(projectRoot);
-  initProjectTree(projectRoot);
+  initProjectTree(projectRoot, workflows);
   const cards = workflows
     ? new RuntimeCardService(projectRoot, workflows, NO_FRESHNESS_EFFECTS)
     : new CardService(projectRoot);
@@ -168,7 +164,7 @@ function urgentRouteHarness(depth: number) {
   const path = ['project'];
   for (let i = 1; i <= depth; i++) {
     path.push(h.cards.create({
-      type: i === depth ? 'code' : 'goal',
+      type: i === depth ? 'doc' : 'goal',
       parent: path.at(-1)!,
       title: `Route depth ${i}`,
       bootstrap_content: 'Brief',
@@ -196,7 +192,7 @@ function notification() {
   };
 }
 
-async function recordMutationHarness(profile?: 'newloop2') {
+async function recordMutationHarness(profile?: 'classic-typed') {
   const entered=deferred();
   const config=profile ? effectiveSaivageConfigSchema.parse({...structuredClone(resolveSystemTemplate(profile).config),models:structuredClone(TEST_SAIVAGE_CONFIG.models),providers:structuredClone(TEST_SAIVAGE_CONFIG.providers),compaction:structuredClone(TEST_SAIVAGE_CONFIG.compaction)}) : structuredClone(TEST_SAIVAGE_CONFIG);
   if(!profile)setRecordWriteGrants(config.agents.planner!, [
@@ -205,7 +201,7 @@ async function recordMutationHarness(profile?: 'newloop2') {
   ]);
   if(profile)config.providers.test!.capabilities={...config.providers.test!.capabilities,transportProtocol:'openai-responses',imageInput:true};
   const registry=new ProviderRegistry(config);
-  const workflows=bindRuntimeWorkflows(compileProjectWorkflows(config,profile?{defaultPromptRoot:resolveSystemTemplate(profile).promptRoot}:undefined),new ModelRouter(registry),registry,config.compaction.context_utilization_fraction,{internalAnalystEnabled:true});
+  const workflows=bindRuntimeWorkflows(compileProjectWorkflows(config,{defaultPromptRoot:resolveSystemTemplate('classic-typed').promptRoot}),new ModelRouter(registry),registry,config.compaction.context_utilization_fraction,{internalAnalystEnabled:true});
   const h=harness(scriptedAdmissionProvider(async (_input,signal)=>{
     entered.resolve();
     return await new Promise<never>((_resolve,reject)=>{
@@ -270,7 +266,7 @@ describe('bound runtime record acceptance',()=>{
     } finally {await h.supervisor.stopProject();}
   });
 
-  it.each([undefined,'newloop2'] as const)('checks actual caller/ordinal, target owner, pause, GC and native work before publication (%s)',async(profile)=>{
+  it.each([undefined,'classic-typed'] as const)('checks actual caller/ordinal, target owner, pause, GC and native work before publication (%s)',async(profile)=>{
     const h=await recordMutationHarness(profile);
     const internals=h.supervisor as unknown as {status:string;workGcHold:unknown;activationOwners:Map<string,CardActivationOwner>;applicationAdmissionOpen:boolean};
     const child=h.cards.create({type:'goal',parent:'project',title:'inactive',bootstrap_content:'requirements',bootstrap_author:{kind:'agent',agent:'analyst'},created_by:'analyst'});
@@ -405,7 +401,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       };
     });
     goalId = h.cards.create({ type: 'goal', parent: 'project', title: 'Goal', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} }).id;
-    leafId = h.cards.create({ type: 'code', parent: goalId, title: 'Leaf', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} }).id;
+    leafId = h.cards.create({ type: 'doc', parent: goalId, title: 'Leaf', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} }).id;
     const session = `agent:executor:${leafId}` as const;
     // Seed real retained source, not a compactor replacement or a faux attempt.
     appendActivationMarker({ projectRoot: h.projectRoot }, session, { event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' }, agent_name: 'executor', card_id: leafId, input_id: '11111111-1111-4111-8111-111111111111' });
@@ -540,13 +536,13 @@ describe('Supervisor notification admission at terminal ownership', () => {
         else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
       });
     }));
-    const create = (type: 'goal' | 'code', parent: string, title: string) => h.cards.create({
+    const create = (type: 'goal' | 'doc', parent: string, title: string) => h.cards.create({
       type, parent, title, bootstrap_content: 'Brief', created_by: 'analyst',
       bootstrap_author: { kind: 'agent', agent: 'analyst' },
     }).id;
     goalId = create('goal', 'project', 'Goal');
-    const first = create('code', goalId, 'First');
-    const second = create('code', goalId, 'Second');
+    const first = create('doc', goalId, 'First');
+    const second = create('doc', goalId, 'Second');
     try {
       expect((await h.supervisor.startProject()).started).toBe(true);
       await entered.promise;
@@ -606,7 +602,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
   it('freshly rejects a stored cancel target changed after the Analyst subtree observation', async () => {
     const provider = scriptedAdmissionProvider(async () => { throw new Error('Unexpected provider call.'); });
     const h = harness(provider);
-    const target = h.cards.create({ type: 'code', parent: 'project', title: 'stored', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} });
+    const target = h.cards.create({ type: 'doc', parent: 'project', title: 'stored', bootstrap_content: 'Brief', created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'} });
     const notifyCard = jest.fn((_id: string, notification: { id: string }) => ({ ok: true as const, notificationId: notification.id }));
     let beforeOwner: Buffer | undefined;
     const mutations = createAnalystMutationServices({
@@ -817,7 +813,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
     }).id;
     const targetId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: childId,
       title: 'Advisory target',
       bootstrap_content: 'A separately scoped optional task.',
@@ -1001,7 +997,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider, undefined, undefined, TEST_RUNTIME_WORKFLOWS);
     childId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Held summary',
       bootstrap_content: 'brief',
@@ -1305,7 +1301,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
               ? {
                   name: 'create_card',
                   arguments: JSON.stringify({
-                    type: 'code',
+                    type: 'doc',
                     title: 'Backlog child',
                     bootstrap_content: 'Brief',
                   }),
@@ -1347,7 +1343,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
       }).id;
       competitorId = h.cards.create({
-        type: 'code',
+        type: 'doc',
         parent: 'project',
         title: 'Competing work',
         bootstrap_content: 'Brief',
@@ -1468,7 +1464,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
     }).id;
     targetId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: goalId,
       title: 'Leaf',
       bootstrap_content: 'Brief',
@@ -1546,7 +1542,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     childId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Leaf',
       bootstrap_content: 'Brief',
@@ -1779,7 +1775,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     childId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Child',
       bootstrap_content: 'Brief',
@@ -1872,7 +1868,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     const blocked = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Blocked target',
       bootstrap_content: 'Brief',
@@ -1939,7 +1935,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
     });
     const target = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: parent.id,
       title: 'Inactive leaf',
       bootstrap_content: 'Brief',
@@ -2149,14 +2145,14 @@ describe('Supervisor notification admission at terminal ownership', () => {
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
     }).id;
     const target = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: goalId,
       title: 'Inactive target',
       bootstrap_content: 'Brief',
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
     });
     competitorId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: goalId,
       title: 'Competing child',
       bootstrap_content: 'Brief',
@@ -2241,7 +2237,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     const child = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Backlog',
       bootstrap_content: 'Brief',
@@ -2359,14 +2355,14 @@ describe('Supervisor notification admission at terminal ownership', () => {
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
       }).id;
       const descendant = h.cards.create({
-        type: 'code',
+        type: 'doc',
         parent: blockedId,
         title: 'Backlog',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
       });
       competitorId = h.cards.create({
-        type: 'code',
+        type: 'doc',
         parent: 'project',
         title: 'Competitor',
         bootstrap_content: 'Brief',
@@ -2437,7 +2433,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
       });
       const target = h.cards.create({
-        type: 'code',
+        type: 'doc',
         parent: parent.id,
         title: 'Backlog',
         bootstrap_content: 'Brief',
@@ -2530,7 +2526,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
     });
     const child = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: parent.id,
       title: 'Backlog',
       bootstrap_content: 'Brief',
@@ -2674,14 +2670,14 @@ describe('Supervisor notification admission at terminal ownership', () => {
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
       }).id;
       const descendant = h.cards.create({
-        type: 'code',
+        type: 'doc',
         parent: goalId,
         title: 'Backlog',
         bootstrap_content: 'Brief',
         created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
       });
       competitorId = h.cards.create({
-        type: 'code',
+        type: 'doc',
         parent: 'project',
         title: 'Competitor',
         bootstrap_content: 'Brief',
@@ -2749,7 +2745,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     const child = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Inactive',
       bootstrap_content: 'Brief',
@@ -2820,7 +2816,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     const child = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Inactive',
       bootstrap_content: 'Brief',
@@ -2887,7 +2883,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       });
       const h = harness(provider);
       const child = h.cards.create({
-        type: 'code',
+        type: 'doc',
         parent: 'project',
         title: 'Inactive',
         bootstrap_content: 'Brief',
@@ -2997,7 +2993,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       };
       h = harness(provider, undefined, undefined, undefined, freshness);
       childId = h.cards.create({
-        type: 'code',
+        type: 'doc',
         parent: 'project',
         title: 'Inactive',
         bootstrap_content: 'Brief',
@@ -3078,7 +3074,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     const child = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Inactive',
       bootstrap_content: 'Brief',
@@ -3315,7 +3311,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       });
       const h = harness(provider, undefined, undefined, TEST_RUNTIME_WORKFLOWS);
       childId = h.cards.create({
-        type: 'code',
+        type: 'doc',
         parent: 'project',
         title: 'Child',
         bootstrap_content: 'Brief',
@@ -3390,7 +3386,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider, undefined, undefined, TEST_RUNTIME_WORKFLOWS);
     childId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Child',
       bootstrap_content: 'Brief',
@@ -3457,7 +3453,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     childId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Child',
       bootstrap_content: 'Brief',
@@ -3566,7 +3562,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
       created_by: 'analyst', bootstrap_author: {kind:'agent',agent:'analyst'},
     }).id;
     leafId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: goalId,
       title: 'Leaf',
       bootstrap_content: 'Brief',
@@ -3688,7 +3684,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     };
     h = harness(provider, changes);
     childId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Child',
       bootstrap_content: 'Brief',
@@ -3745,7 +3741,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     childId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Child',
       bootstrap_content: 'Brief',
@@ -3826,7 +3822,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     childId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Child',
       bootstrap_content: 'Brief',
@@ -3907,7 +3903,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     childId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Child',
       bootstrap_content: 'Brief',
@@ -4000,7 +3996,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider, undefined, unverifiableProcessPlatform());
     childId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Process child',
       bootstrap_content: 'Brief',
@@ -4080,7 +4076,7 @@ describe('Supervisor notification admission at terminal ownership', () => {
     });
     const h = harness(provider);
     childId = h.cards.create({
-      type: 'code',
+      type: 'doc',
       parent: 'project',
       title: 'Child',
       bootstrap_content: 'Brief',

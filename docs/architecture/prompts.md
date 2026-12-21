@@ -74,6 +74,9 @@ process/{_shared|<card-type>}/<reference>.md
 fragments/{_shared|<card-type>}/<fragment-id>.md
 ```
 
+An explicit compile root selects the bundle. Otherwise native Git uses
+`classic-git` and non-native uses `lean`, regardless of template provenance.
+An omitted type map always selects Lean, independently of this lookup.
 For every card-scoped host or direct include, lookup is exactly:
 
 1. project card-specific;
@@ -153,7 +156,7 @@ string of at most 2,000 UTF-16 code units. Custom prose cannot change this rule.
 
 ### Native Git hosts
 
-The standalone `classic-git` tree derives from classic. When native Git is
+The `classic-git` tree is standalone. When native Git is
 on, every card role must include `native-source` and every global role
 `native-global`. Omitting the include fails compilation. Ordinary override
 rules still apply; presence doesn't certify what the fragment says.
@@ -633,8 +636,7 @@ For decisions about the example, see [review readiness](#when-the-planner-reques
 [child reuse](#reuse-an-assignment), [correction](#correct-the-assignment-or-the-direction),
 [recovery](#recover-without-replaying), [sequencing](#sequence-unfinished-work)
 and [Oversight](#what-oversight-can-add). For different graphs compare
-[typed handoffs](#typed-handoffs), [Lean](#lean-context-selection) and
-[newloop2](#newloop2-task-and-composition-ownership).
+[typed handoffs](#typed-handoffs) and [Lean](#lean-context-selection).
 
 ### Rejected submissions
 
@@ -653,7 +655,7 @@ An accepted edge need not have an authored prompt. The distinction matters
 when tracing [test verification](#test-verification), [architecture review](#architecture-review)
 or [research reporting](#research-reporting).
 
-In `classic-typed`, `paad-typed`, `newloop` and `newloop2`, the code
+In `classic-typed`, the code
 `green / still_red → green` retry and research `explore / evidence_ready → assess`
 handoff have no authored edge prompt. Both still receive the JSON handoff.
 For example, a retry summary can cite an earlier review even when the URL
@@ -673,7 +675,7 @@ unchanged behavior, tests, fixtures, oracle and criteria even on a new candidate
 It explains the coverage and remaining work in `status.md`. `test-add-coverage`
 and `test-repair` still require focused execution.
 
-The default `classic-typed` node `test-verify` defines the input for acceptance:
+The `classic-typed` host `test-verify` defines the input for acceptance:
 the complete, stable combined candidate on the designated base under the accepted
 brief, current criteria and applicable parent direction. Findings and repairs
 are assessed together on that candidate, not on an obsolete failing target
@@ -688,7 +690,7 @@ the affected suite, source/control/caller review, integration checks and other
 assigned acceptance work. Its `status.md` explains the conclusions, exact input
 and provenance, actual results, reuse and limits. A missing disposable log
 alone does not require a rerun; a pointer cannot replace required primary
-evidence. The other typed profiles retain their same-card guidance.
+evidence.
 
 #### Architecture review
 
@@ -720,7 +722,7 @@ evidence. An assertion alone doesn't overturn a finding.
 The same Executor handles both nodes; self-correction isn't independent
 reassessment. There is no research review node. Required independent judgment
 remains binding, but `done` on a bounded report doesn't depend on unrelated
-downstream acceptance or grant it. Classic research uses one `execute` node.
+downstream acceptance or grant it. Lean and `classic-git` research use one `execute` node.
 
 ### Which evidence can carry forward?
 
@@ -770,12 +772,12 @@ considers reasonable alternatives without proving every possible route futile.
 
 In `classic-typed`, status evidence identifies the candidate or release, tests,
 fixtures, oracle, scope, results and limits as they bear on the decision, without
-requiring every old capture or a reconstructed chronology. `classic` retains its
-existing exact-identity wording. The common method is composed with each profile's
+requiring every old capture or a reconstructed chronology. The common method is composed with each profile's
 actual node, generated result contract and selected tools; these compositions
 are not identical. Workspace grants do not make delivery edits, commands,
 builds or tests Planner tasks. The Planner investigates through selected readers
-and coordinates through immediate children. The Executor verifies the assigned
+and, outside Lean, coordinates through immediate children. Lean assigns
+coordination to Manager. The Executor verifies the assigned
 work. The Analyst can diagnose and make supported, already-authorized corrections,
 not take over delivery or patch the harness.
 
@@ -872,8 +874,8 @@ Test diagnose is classification, not verify acceptance. On an exact stable candi
 with unchanged criteria, useful bounded independent investigation may finish before
 one consolidated owner handoff; no finding quota or expanded corpus is prescribed.
 Unsafe shared state, hangs, budget conflict or explicit owner return can curtail it.
-Node cleanup still contains direct commands at handoff. In `classic-typed`,
-`classic`, `classic-git`, `paad-typed` and `newloop`, a revision handoff
+Node cleanup still contains direct commands at handoff. In `classic-typed`
+and `classic-git`, a revision handoff
 preserves findings and the immutable review URL without prescribing a child
 for every defect. The Planner assesses each finding, explains rejected remedies and fixes
 its own planning or citation errors locally. It routes delegated repairs through
@@ -886,9 +888,9 @@ The four typed test nodes additionally describe existing truthful BLOCKED return
 for another-owner assignment/correction, explicit reassignment or unavailable
 required input. Typed test re-entry starts at `diagnose`; adequate passing
 coverage can proceed to `verify`. Neither this route nor the local handback
-exceptions apply to `classic` or `classic-git`, where `test` uses `execute`.
+exceptions apply to Lean or `classic-git`, where `test` uses `execute`.
 Unfinished independent assessment is distinct from permission to repair.
-Planner waits for the actual activation result, not notification delivery. Cancelling
+The parent waits for the actual activation result, not notification delivery. Cancelling
 an obsolete/rejected child approach is not a way to defer actionable work or conceal
 unfinished acceptance; CANCELLED cannot reopen or supply missing delivery evidence.
 
@@ -912,9 +914,9 @@ authority; parent direction and notifications gain no new instruction priority.
 Project `AGENTS.md` is not automatically runtime-loaded, and development repository
 ownership is separate from runtime operator authority.
 
-Planner reuse and same-child correction remain autonomous defaults, with supported
+Child reuse and same-child correction remain autonomous defaults, with supported
 same-assignment replacement possible under that explicit rule, not fake novelty or
-evidence transfer. Refusal-driven recreation under the refusal policy needs no separate operator override. Project assessment only returns to planning under the shared
+evidence transfer. Refusal-driven recreation under the refusal policy needs no separate operator override. In `classic-typed` and `classic-git`, project assessment only returns to planning under the shared
 child-management policy; it does not repeat a reuse-only prescription or dispatch
 children. Planner's cancellation and actual tool/admission limits remain at their
 lifecycle owners.
@@ -933,7 +935,7 @@ even after approval, not as a fresh design exercise on every return. Executor di
 correctness/ownership/authentication from optional availability/diagnostics;
 Reviewer separates violated requirements from suggestions; Oversight may advise
 against evidenced complexity-sustaining cycles without gaining strategy authority.
-The bundled default `classic-typed` Oversight prompt also covers unnecessary
+The bundled `classic-typed` Oversight prompt also covers unnecessary
 agent-added work noticed during ordinary inspection while delivery is progressing,
 using normal advice when useful rather than a separate audit.
 Stronger guarantees or weaker requirements need the requirement owner. These are
@@ -947,6 +949,8 @@ or announcing readiness doesn't submit anything. The runtime checks the
 result and required records. Even an accepted `admit_review` means the
 Reviewer now has a decision to make, not that the project passed review.
 
+The Planner examples below describe `classic-typed` unless noted. In Lean,
+Manager coordinates children and writes `status.md`; Planner writes `plan.md`.
 The following distinctions describe shipped guidance, not new runtime
 gates. A child can finish a bounded assignment while its parent still owes
 integration. A milestone inside an unchanged, larger child brief doesn't
@@ -963,7 +967,7 @@ deliverable can merit its own assignment. A different goal needs a reasoned
 alternative route to the objective, not a new label for failed work.
 An in-scope change of tactic alone needs no new goal, brief or permission.
 
-In the default `classic-typed` Planner role, **Select** ties responsibility to
+In the `classic-typed` Planner role, **Select** ties responsibility to
 the assignment, not permanent ownership of an asset. A new test needed to prove
 the original delivery belongs with the original child. If it exposes a regression
 caused by a later child, that later child owns the repair. A related outcome
@@ -1002,7 +1006,7 @@ The Planner decides when to activate a child based on usable inputs
 and applicable evidence; sibling order and declared card prerequisites do not
 control activation. Work that consumes another child's output still needs the
 actual output and any required review, export or incorporation evidence.
-The default `classic-typed` Planner role reserves `edit_card` for genuine title
+The `classic-typed` Planner role reserves `edit_card` for genuine title
 corrections, never a manufactured edit to change status. An admitted unchanged
 title publishes nothing. On BLOCKED or FAILED a different title incidentally
 publishes CHANGED before the title update. This is not a substitute for corrected
@@ -1147,7 +1151,7 @@ attempt, refusal and useful outputs remain history. There is no inherited
 acceptance, concealment or misrepresentation to avoid refusal. The original
 constraints and independent assessment still apply.
 
-The shared Planner host in the default `classic-typed` profile ties added checks,
+The shared Planner host in the `classic-typed` profile ties added checks,
 proofs and approvals in child briefs and activation directions to actual
 requirements, authority boundaries, concrete effects or evidenced, proportionate
 risks. Preservation of unrelated work does not by itself call for an audit.
@@ -1181,13 +1185,13 @@ research and real dependencies or refusals differ from optional expansion.
 When the earlier evidence is missing, partial, stale or contradictory, the
 comparison has limits.
 
-In the bundled default `classic-typed` prompt, ordinary inspection of available
+In the bundled `classic-typed` prompt, ordinary inspection of available
 briefs, plans, handoffs or progress can also reveal agent-added steps that cost
 time, effort or tokens without serving an accepted requirement or addressing a
 concrete risk in scope. Ongoing delivery and passing checks do not establish that
 the step is necessary. This guidance adds no separate audit.
 
-The bundled default `classic-typed` Oversight prompt bases normal advice on
+The bundled `classic-typed` Oversight prompt bases normal advice on
 what it can add to the Planner's decision. One concrete current observation
 can suffice even without an earlier baseline. Recurrence can strengthen the
 evidence but is not required. A plan
@@ -1200,7 +1204,7 @@ it could avoid. A suggestion about an unnecessary step uses the same single
 normal notice to name the step, the work it adds and a simpler route that meets
 requirements and addresses any concrete risk. This is not a checklist for other
 advice. Lean also permits one useful observation, directed to Manager.
-The remaining bundled Oversight prompts call for a concrete recurring
+The `classic-git` Oversight prompt calls for a concrete recurring
 gap and a useful next decision.
 
 In `classic-typed`, local advice goes through ordinary admission to the nearest
@@ -1211,7 +1215,7 @@ its inspectable conversation, without promising an alert. Healthy research,
 truthful red cycles and deep review remain legitimate; an unchanged remainder
 alone does not require advice.
 
-The default role distinguishes a fresh observation of unchanged work from
+The `classic-typed` role distinguishes a fresh observation of unchanged work from
 a read that failed or returned only old material. The former can support a
 brief explanation of why advice would add nothing in the observed scope.
 If proportionate reads cannot establish current progress, the response identifies
@@ -1255,7 +1259,7 @@ remaining work when consequential. Later success does not erase an earlier relev
 failure or confirm release. Reviewer still owns `review.md`, not `status.md`.
 No fixed template, quota or new acceptance gate follows.
 
-The default Planner and Executor update `status.md` after preparation even on
+The `classic-typed` Planner and Executor update `status.md` after preparation even on
 adverse outcomes. It stands on its own rather than describing only changes
 since an earlier handoff. It cites the immutable verdicts the decision relies
 on. The `emit_result` summary gives the outcome, decisive evidence and material
@@ -1375,7 +1379,7 @@ operations but cannot grant them.
 
 ### Dedicated file-tool preference
 
-The five default roles prefer selected `read`, `glob` and `grep` for inspection.
+The five `classic-typed` roles prefer selected `read`, `glob` and `grep` for inspection.
 Planner/Reviewer prefer permitted `write`/`edit`; Analyst also names `apply_patch`;
 Executor prefers available `apply_patch` for deliberate source edits over shell
 replacement, retaining appropriate record/write/edit use. Oversight stays read-only.
@@ -1415,7 +1419,7 @@ workload/assertion. Existing raw-evidence locations may be referenced when usefu
 without promised retention, mandatory hashes or new storage/approval mechanisms.
 This is future work-product guidance, not permission to delete unique/historical
 evidence or rewrite Git history. Role preparation, generated contracts and separate
-installed/customized-host adoption remain unchanged. The bundled default
+installed/customized-host adoption remain unchanged. The bundled
 `classic-typed` Executor keeps disposable output in work and distinguishes it
 from a required lasting deliverable, which belongs at its ordinary, already
 authorized destination outside `.saivage/work`. A qualifying exact reference
@@ -1428,7 +1432,7 @@ neither copying nor committing work products.
 
 #### Locators and evidence handoff
 
-All seven shared Executor hosts describe purpose-named scratch directories
+All three shared Executor hosts describe purpose-named scratch directories
 under `$SAIVAGE_CARD_PUBLIC_ROOT`. `process-provider.ts` supplies that
 absolute `public/` path for card-bound `run_command`. `SAIVAGE_CARD_SHELL_ROOT`
 is the same string, not a `shell/` directory or link. Global `run_command`
@@ -1481,7 +1485,11 @@ role's investigation section: Planner's **Design from evidence**, Manager's
 **Establish authority to proceed** and Executor's **Work from actual inputs**.
 Manager can therefore apply it on direct reentry while checking which approval
 still applies. The leaf Executor applies it to delivery and verification of
-its own brief, without relying on the parent's conversation.
+its own brief, without relying on the parent's conversation. As in `classic-typed`,
+dependent calls wait for earlier results. The dispatching parent requests
+activation separately and waits for the child to return. Where order is open,
+both Lean planning and management favor finishing actionable started work
+before unrelated starts. This guidance adds no scheduling mechanism.
 
 Each operation gets the full current accepted brief once. Conditional record
 feeds target the current node, not every participant. All nodes select their
@@ -1512,96 +1520,11 @@ Other corrections retain valid work. The runtime shares one 16-rearm budget
 per node task. More planning sessions and selective evidence retrieval do not
 guarantee lower token use, independent judgment or better results.
 
-## newloop2 task and composition ownership
-
-Newloop2 is a separate graph and physical closure, not another prose delta on
-classic-typed. Always-prepared roles own stable method; full current-node hosts own
-framing, alignment, delivery, root reconciliation, acceptance, debt and reentry.
-Generated contracts remain the sole result authority; generic correction uses
-actual diagnostics. Final pending-context handoff is historical, not duplicate
-next-node instruction. Distinct doc/ops hosts retain asset-specific completion.
-The framing, alignment, delivery and integrated-acceptance hosts state their current
-task scope, products, evidence to judge and route outcomes; the reusable premise,
-alignment and finding-assessment method stays in the prepared Planner and Reviewer
-roles and is not restated in those hosts. This is source and package closure only.
-
-The shared Planner role describes ownership through delivery and the evidence
-the Planner uses to decide whether to activate a consumer. Planner's `frame-plan`
-and Reviewer's `alignment` make the consumer, destination and evidence part of
-planning and its review.
-`deliver` distinguishes ordinary delivery from the goal-only return with incorporation
-outstanding; `objective-assessment` gives the root a whole-objective check, not
-a dispatch task. `resume-assess` uses current obligations and exact evidence,
-not a saved phase.
-
-Only the goal uses its own accepted `ready_to_incorporate` handoff to arrange
-outstanding reviewed incorporation through a direct `ops` child. Its parent
-pursues unfinished delivery through that goal, not a sibling writer. To activate
-a dependent consumer the parent needs the producing goal's terminal DONE and
-applicable `clear` export of `review.md`, including evidence of incorporation
-where required. An intact return or authoritative evidence already establishing
-the link suffices. For missing evidence, `get_card` identifies the current DONE
-selection and ordinary version, `list_card_versions` and `diff_card_versions`
-trace the terminal result and export on that selected chain, and
-`read_record_version` retrieves the exact accepted document. Memory, a mutable
-revision, an intermediate judgment or simply the latest review cannot substitute.
-
-The shared Executor role supplies the applicable-base and inspectable-output
-guidance used by the code and `ops` compositions. The `ops` card's `ops-execute`
-host adds protected writing and observed-effect verification only for an
-assigned incorporation. For a separately authorized check, it instead uses
-the exact design identified by the architecture card's `architecture-system-review`
-handoff. Its `status.md` export, not the approved design, provides the execution
-evidence for integrated acceptance.
-
-After interruption, permitted inspection of the destination can verify inclusion
-of the exact approved work without repeating the write. Process settlement
-alone does not prove inclusion, nor does inclusion prove writer release. An
-outstanding attempt or unresolved effect prevents successor writes and dependent
-clearance, not authorized verification. Any remaining write still requires
-applicable judgments, usable approved work, a current authorized turn through
-settlement and effective exclusion or an expected-base condition protecting
-the write. A changed base requires reassessment of affected work and checks.
-
-The shared Reviewer role describes how to inspect the combined work and cite
-exact accepted evidence. `integrated-acceptance` distinguishes candidate judgment
-from judgment of the delivered result. `debt-assessment` describes the return
-for required versioned incorporation, and clearance for already verified
-incorporation or work that does not need it. The shared wording does not add a
-root outcome: only the generated `goal` contract offers `ready_to_incorporate`.
-The compiler and runtime enforce result choices and existing record and freshness
-gates. They do not establish a project-side writer turn, exclusion, the truth
-of a verdict or proof that a change landed.
-
-One Planner and one distinct Reviewer session recur across nodes. Accepted prior
-review and effective clean draft feed separately; only the required record is
-initialized. Conditional feeds may be suppressed/excerpted; compaction retains
-current prepared task without guaranteeing earlier body recall. Read exact history
-where needed and retain useful immutable citations before replacing review.
-Own feeds are not an automatic own-record tuple fence; descendant freshness is
-bounded to consumed selections, not workspace. Selective reentry reuses applicable
-work, never old activation-local accepted results. DONE promotes and exports
-the current final debt/system verdict, not an earlier accepted review.
-
-Original local wording is informed by [PAAD v2.1.0](https://curtispoe.org/paad/),
-read November 10, 2026: reality-grounded premise challenge, bidirectional intent
-coverage, alignment, verified/deduplicated findings and structural quality for code
-and non-code work. No human-approval/specialist-count/coverage-quota/Git ritual is
-imported. See the [exact graph and limits](../spec/system-specification.md#newloop2-explicit-review-loop)
-and [profile README](https://github.com/salva/saivage-v3/blob/HEAD/src/config/system-templates/newloop2/README.md).
-Scripted real-owner/composition evidence qualifies configuration/instructions, not
-empirical model wisdom, compliance or improved output quality.
-
 ## Shipped profiles and customization
 
-`classic-typed` is the default and supplies typed graphs; explicit `classic`
-supplies simpler graphs, while provisioned `classic-git` adds native source
-ownership to classic graphs. Opt-in `paad-typed` and `newloop` both use the frozen
-`CLASSIC_TYPED_BASE_CONFIG`, without the default's `resolve_workspace_url` grants
-or on-demand project review setting.
-Each has adapted guidance; newloop focuses on intent-to-delivery quality across
-code and other assets. Records, routes, identities and native-Git OFF policy are
-unchanged. Packaging compiles each registered template independently and checks
+The default `lean` separates design, challenge, coordination and acceptance.
+`classic-typed` supplies staged workflows. Only provisioned `classic-git`
+enables native source ownership. Packaging compiles each template independently and checks
 that its source and copied prompt trees contain exactly the artifacts selected
 by the compiler. Copier tests compare each profile's copied files with its own
 source files byte for byte. No cross-profile prompt path or byte equality is
@@ -1615,8 +1538,8 @@ Existing-config init preserves all three.
 ### Project objective assessment
 
 Return to the [Planner handoff](#author-at-the-effective-owner). An approved
-project review leads to `assess-completion` in `classic`, `classic-git`,
-`classic-typed`, `paad-typed` and `newloop`. Their project planning and
+project review leads to `assess-completion` in `classic-typed` and
+`classic-git`, not in Lean. Their project planning and
 recovery hosts (`plan` and `recover`, or `specialized-plan` and
 `specialized-recover` on typed graphs) can request review directly. Neither
 node can finish the project. Only assessment can.
@@ -1646,7 +1569,9 @@ node, see [participating identity changes](../runbook/state-adoption.md#particip
 
 Each shipped role directly includes common and matching role guidance. Under
 `fragments/_shared/`, Lean adds `project-guidance-manager.md` and
-`project-guidance-design-reviewer.md` to the six common defaults:
+`project-guidance-design-reviewer.md` to the six files below. The Manager hook
+reaches delegation and delivery, the Planner hook design, and the Reviewer
+hook acceptance rather than design review:
 
 | File | Default body |
 | --- | --- |
@@ -1660,111 +1585,6 @@ Each shipped role directly includes common and matching role guidance. Under
 Common reaches only hosts retaining that include; subsets use matching role files.
 Specialized fragments replace shared text, and full custom roles may omit hooks.
 Fragments are trusted prompt syntax under the host policy, not opaque Markdown.
-
-### Optional paad-typed guidance
-
-The original PAAD adaptation introduced guidance in these hosts; this list is not
-an exhaustive comparison against the current default:
-
-| Path under `prompts/` | Local adaptation |
-| --- | --- |
-| `agents/_shared/planner.md` | Evidence-grounded pushback, bidirectional alignment; owner decides material requirement choices. |
-| `agents/_shared/executor.md` | Resolve task uncertainty; return unavailable decisions through existing outcomes; current validation/interface coherence. |
-| `agents/_shared/reviewer.md` | Independent scope/source comparison, verified findings and supported no-finding outcomes. |
-| `process/architecture/architecture-component-review.md` | Component fit, contracts, complexity and maintenance. |
-| `process/architecture/architecture-system-review.md` | Integration/operational/persistence lens, preserving immutable component evidence. |
-
-These are prepared role/node instructions, not conditional record or one-time
-procedures. The adaptation preserves the typed graphs, outcomes and
-feeding/retention and uses the unextended typed base. This adapts Curtis “Ovid” Poe's PAAD
-(Pushback, Alignment, Architecture, Discipline), not the full upstream plugin.
-The [profile README](https://github.com/salva/saivage-v3/blob/HEAD/src/config/system-templates/paad-typed/README.md)
-records pinned sources/exclusions. Its full pinned MIT notice travels with Planner;
-it neither replaces Saivage's GPL nor claims endorsement or measured quality.
-
-### Optional newloop guidance
-
-Newloop foregrounds a coherent responsibility loop: critically examine accepted
-intent and current facts, choose an appropriate design/approach, progressively plan
-and deliver, then revise and assess from actual evidence. It is not five mandatory
-stages. The original adaptation introduced guidance in these hosts under `prompts/`;
-this is not an exhaustive comparison with the current default:
-
-| Path | Effective responsibility |
-| --- | --- |
-| `agents/_shared/planner.md` | Consolidated intent examination, design/planning, direct-child delegation, revision and completion method. |
-| `agents/_shared/executor.md` | Proportionate interpretation, actual output alignment and asset-appropriate production/validation inside the current leaf node. |
-| `agents/_shared/reviewer.md` | Independent bidirectional alignment, verified/deduplicated findings and proportionate quality/debt assessment. |
-| `process/_shared/specialized-plan.md` | Goal's current analysis, useful next slice, delegation and full remaining obligations. |
-| `process/project/specialized-plan.md` | Root version with full objective and assessment handoff, not direct DONE. |
-| `process/_shared/specialized-recover.md` | Recover relevant reasoning/plan/design from current evidence, preserving sound work. |
-| `process/project/specialized-recover.md` | Root recovery with objective and historical-review limits. |
-| `process/_shared/specialized-review.md` | Integrated goal/project assessment and supported verdict. |
-
-Direct includes and exactly one generated contract token per workflow
-role remain unchanged. Reusable method belongs to prepared roles, today's task to
-the full current-node host—not replaceable project-guidance hooks or init-only
-memory. The newloop plan, recover and review hosts (goal and project) do not restate
-the premise-testing, progressive-planning, delegation, alignment and finding-assessment
-method that the Planner and Reviewer roles deliver; each keeps its task scope, required
-products, evidence responsibility, honest blocked/failed boundaries and outcome routes.
-Primary invocation instructions retain the role method through continuing
-turns, reentry and after compaction. Summary requests instead use summary-specific
-instructions; selected prepared card/current-node/bootstrap context and
-activation-local parent direction where applicable supply read-only orientation,
-not the role method as summarizer instructions or historical evidence. Conditional
-record bodies need not repeat; relevant detail belongs in current records/work
-products and must be read when needed.
-
-Planner tests premises against the intended need and relevant documentation/facts,
-then closes ordinary decisions into work. It retains the full remainder while
-detailing the next slice and executes via direct children, never delivery source
-edits/builds/tests. A bounded architecture/research child can inform later work;
-local design reasoning is also legitimate. Returns distinguish execution mistakes,
-plan gaps, design faults and requirement decisions. The Planner can resume a
-sound plan after interruption. A necessary outside decision that prevents
-further admissible progress warrants BLOCKED with evidence, impact, the needed
-decision and any useful options. Parent direction cannot edit a child's accepted
-brief. Actual requirement changes reach their requirement owner. Failed tactics
-do not imply objective failure; conclusive failure remains failure.
-
-Assessment relates intent to analysis/design, intent/design to plan, design/plan to
-actual output and useful delivery back to the authorized need. Consistent artifacts
-can share a mistaken premise. Independent examination verifies findings rather than
-echoing author claims or green checks; required acceptance is preserved. Relevant
-quality lenses include behavior, ownership/data, structure/coupling, integration,
-state/error semantics, observability/configuration, security/confidentiality,
-maintainability and applicable accessibility. These are lenses, not mandatory
-specialists, reports or stronger guarantees. Evidence follows asset purpose:
-research needs credible sources/method/limits; documentation needs factual and task
-usability checks; data needs meaning/provenance and required validation; design
-needs system fit/feasibility; operations need authorized observable effects. Code
-commits and test frameworks are not universal obligations. Necessary in-scope
-structural correction can return to ordinary owners, while adequate structure
-merits no change and unrelated cleanup is not a completion gate. Low-risk direct
-completion remains legitimate; it cannot bypass necessary independent assessment.
-
-Conceptual input is Curtis “Ovid” Poe's [PAAD course](https://curtispoe.org/paad/)
-(consulted as v1.24.1, modules 2–4 and 6–9): reality-grounded pushback, intent/action
-and design alignment, structural ownership/quality review, verified independent
-findings, accessibility and missing-context limits. Newloop adapts its
-human-decision-oriented reasoning to autonomous local choices plus accountable
-escalation, not human approval for every step. It imports no specialist quota,
-branch ritual, fixed history scan, report template, universal TDD task rewriting
-or extra recovery/accessibility requirement. Its eight hosts use original local
-wording, not upstream course/skill expression or paad-typed's licensed adaptations.
-The [newloop README](https://github.com/salva/saivage-v3/blob/HEAD/src/config/system-templates/newloop/README.md)
-records choices, attribution and exclusions. PAAD's case reports motivate the
-method; they are not controlled proof of this profile's effectiveness or endorsement.
-
-Offline renders, source/package parity and scripted runtime paths qualify available
-instructions and legal handoffs—not provider delivery, model understanding or
-measured output quality. No durable contract/version changes solely for these
-prose differences. Fresh config-absent init can select `--profile newloop`;
-existing-config init preserves inputs and is not a switch. Matching classic-typed
-contracts/identities need no migration solely for prose adoption, but still require
-separately authorized stopped reconciliation and a fresh process. Whole-release
-identity/format assessment and operational consent remain separate.
 
 ## Loaded configuration and installed adoption
 
@@ -1782,7 +1602,7 @@ materialized/custom hosts and fragments while preserving project guidance, and
 starts a genuinely new process. Prompt-only same-contract content adoption needs
 no generated reset; whole-release participating-identity/durable differences are
 separate blockers requiring their own authorized procedure. The non-native bundled
-default closure is now classic-typed, not a cross-profile fallback. Hand-authored
+default closure is Lean, not a search across profiles. Hand-authored
 inputs relying on omitted maps or fallback can resolve differently or fail under a
 new release; this does not establish safe retained-state adoption. Removed path/key forms are never
 read, moved or normalized. Source completion authorizes no installed operation.

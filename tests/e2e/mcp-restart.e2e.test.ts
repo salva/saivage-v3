@@ -1,15 +1,13 @@
 import { expect, it } from '@jest/globals';
 import { MCP_OPERATOR_CALLER as caller } from '../../src/mcp/manager-api.js';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { App } from '../../src/boot/app.js';
 import { readConversation } from '../../src/persistence/conversation-file.js';
 import { deterministicRoundId } from '../../src/schemas/round-id-server.js';
 import { EventQueryService } from '../../src/application/event-query-service.js';
-import { DEFAULT_SAIVAGE_CONFIG, resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
-import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.js';
-import { compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
+import { TEST_WORKFLOWS } from '../helpers/canonical-project.js';
 import { BoundAgentToolSet } from '../../src/tools/runtime-tool-catalog.js';
 import { invokeToolForLlm } from '../../src/tools/invocation.js';
 import { testLlmToolInvocationContext } from '../helpers/llm-test-helpers.js';
@@ -132,9 +130,6 @@ it.each([true, false])('restarts through ordinary production card composition (E
   try {
     const mcpPort = await listen(mcp); const providerPort = await listen(provider);
     writeProductionConfig(root, productionTestConfig(providerPort, config => {
-      const classic=resolveSystemTemplate('classic');
-      config.card_types=effectiveSaivageConfigSchema.parse(structuredClone(classic.config)).card_types;
-      cpSync(classic.promptRoot,join(root,'.saivage/config/prompts'),{recursive:true});
       config.agents.executor = { ...config.agents.executor!, capabilities:{format_version:3,grants:[{tools:['write'],resources:[{kind:'record',scopes:['self'],patterns:['status.md']}]},{tools:['mcp_tools','mcp_tool_call',...(executorControls?['mcp_server_control']:[])]}]}, skills: false };
       // Preserve default Reviewer selection in the denied scenario.
       if (!executorControls) config.agents.reviewer!.capabilities.grants.push({tools:['mcp_server_control','mcp_tools','mcp_tool_call']});
@@ -145,14 +140,14 @@ it.each([true, false])('restarts through ordinary production card composition (E
           entries: { BACKLOG: { node: 'execute' }, CHANGED: { node: 'execute' }, BLOCKED: { node: 'execute' }, STOPPED: { node: 'execute', prompt: { reference: 'stopped-recovery', compactable: true } } },
           nodes: {
             execute: { execution: { kind: 'agent', agent: 'executor', prompt: { reference: 'execute', compactable: true }, correction_prompt: { reference: 'correct-execution-result', compactable: true } }, records: {}, edges: { review: { target: { node: 'review' } } } },
-            review: { execution: { kind: 'agent', agent: 'reviewer', prompt: { reference: 'review', compactable: true }, correction_prompt: { reference: 'correct-review-result', compactable: true } }, records: {}, edges: { approved: { target: { terminal: 'DONE', promote: 'current', export_records: [] }, pending_notifications: { node: 'execute', prompt: { reference: 'stopped-recovery', compactable: true } } } } },
+            review: { execution: { kind: 'agent', agent: 'reviewer', prompt: { reference: 'specialized-review', compactable: true }, correction_prompt: { reference: 'correct-review-result', compactable: true } }, records: {}, edges: { approved: { target: { terminal: 'DONE', promote: 'current', export_records: [] }, pending_notifications: { node: 'execute', prompt: { reference: 'stopped-recovery', compactable: true } } } } },
           },
         },
       };
       config.mcpServers = { local: { format_version: 1, policy: { controllerCardId: 'project', exposure: 'subtree' }, transport: 'streamable-http', url: `http://127.0.0.1:${mcpPort}`, autostart: true, disabled: false } };
     }));
     initializeProject(root); app = await startProductionApp(root, token);
-    const oversight = compileProjectWorkflows(DEFAULT_SAIVAGE_CONFIG as never).oversight;
+    const oversight = TEST_WORKFLOWS.oversight;
     const denied = new BoundAgentToolSet(oversight.tools.filter(tool => tool.name.startsWith('mcp_'))).bind({ scope: 'global', agentName: oversight.name, projectRoot: root, mcpToolInvocation: app.server.mcpManager } as never);
     const deniedOutcome = await invokeToolForLlm(denied, 'mcp_server_control', { serverName: 'local', action: 'restart' }, testLlmToolInvocationContext({ sessionId: 'agent:oversight:global', toolName: 'mcp_server_control' }));
     expect(deniedOutcome.kind).not.toBe('executed'); expect(initializes).toBe(1);

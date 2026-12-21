@@ -1,9 +1,9 @@
+import { compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
 import { expect, it } from '@jest/globals';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CardService, CLASSIC_TEST_CONFIG } from '../helpers/classic-project.js';
-import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
+import { CardService } from '../helpers/canonical-project.js';
 import { MCP_OPERATOR_CALLER } from '../../src/mcp/access-policy.js';
 import type { App } from '../../src/boot/app.js';
 import {
@@ -86,23 +86,22 @@ it('adopts only after actual compiled child terminal settlement releases its par
   });
   try {
     const port = await listen(provider);
-    cpSync(resolveSystemTemplate('classic').promptRoot,join(root,'.saivage/config/prompts'),{recursive:true});
-    writeProductionConfig(root, productionTestConfig(port, config => {
-      config.card_types=structuredClone(CLASSIC_TEST_CONFIG.card_types);
+    const selected = productionTestConfig(port, config => {
       config.agents.planner!.capabilities.grants.push({ tools: ['mcp_server_set_scope', 'mcp_tools', 'mcp_tool_call'] });
       config.agents.executor!.capabilities.grants.push({ tools: ['mcp_server_register'] });
       // Keep real compiled workflows, owners and tool binding; drop irrelevant
       // record acceptance gates from this purpose-named lifecycle fixture.
-      for (const name of ['project', 'code']) for (const node of Object.values(config.card_types[name]!.workflow.nodes)) {
+      for (const name of ['project', 'doc']) for (const node of Object.values(config.card_types[name]!.workflow.nodes)) {
         node.records = {}; node.initialize_records = [];
         for (const edge of Object.values(node.edges)) {
           if ('target' in edge && edge.target && 'terminal' in edge.target) edge.target.export_records = [];
         }
       }
-    }));
+    });
+    writeProductionConfig(root, selected);
     initializeProject(root);
-    cards = new CardService(root);
-    const create = () => cards.create({ parent: 'project', type: 'code', title: 'Serial MCP participant', bootstrap_content: 'Exercise the scoped peer and return.', created_by: 'analyst' }).id;
+    cards = new CardService(root, undefined, undefined, compileProjectWorkflows(selected, { projectRoot: root }));
+    const create = () => cards.create({ parent: 'project', type: 'doc', title: 'Serial MCP participant', bootstrap_content: 'Exercise the scoped peer and return.', created_by: 'analyst' }).id;
     child = create(); later = create();
     app = await startProductionApp(root, token);
     expect((await postStartProject(appOrigin(app), token)).status).toBe(200);

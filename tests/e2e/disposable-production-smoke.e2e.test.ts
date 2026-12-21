@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
 
-import { DEFAULT_SAIVAGE_CONFIG } from '../../src/config/system-templates/registry.js';
+import { TYPED_CONFIG } from '../helpers/system-template-config.js';
 import { startApp, type App } from '../../src/boot/app.js';
 import {
   effectiveSaivageConfigSchema,
@@ -226,7 +226,7 @@ async function unusedPort(): Promise<number> {
 function runCli(root: string, command: 'init' | 'reset'): string {
   const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'test', LOG_LEVEL: 'silent' };
   delete env.SAIVAGE_API_TOKEN;
-  const result = spawnSync(process.execPath, [TSX, CLI, command], {
+  const result = spawnSync(process.execPath, [TSX, CLI, command, ...(command === 'init' ? ['--profile', 'classic-typed'] : [])], {
     cwd: root,
     encoding: 'utf8',
     env,
@@ -242,7 +242,7 @@ function testConfig(
   analystWindow: number,
   plannerWindow?: number,
 ): SaivageConfig {
-  const config = effectiveSaivageConfigSchema.parse(structuredClone(DEFAULT_SAIVAGE_CONFIG));
+  const config = effectiveSaivageConfigSchema.parse(structuredClone(TYPED_CONFIG));
   for (const agent of Object.values(config.agents))
     agent.capabilities.grants = agent.capabilities.grants.map((grant) => ({ ...grant, tools: grant.tools.filter((tool) => tool !== 'view_image') })).filter((grant) => grant.tools.length > 0); // scripted Chat fixture
   config.server = { host: '127.0.0.1', port: appPort };
@@ -1496,7 +1496,7 @@ describe('disposable production-composition smoke', () => {
     });
     const providerPort = await listen(provider.server);
     try {
-      expect(runCli(root, 'init')).toContain('Configuration materialized from template classic');
+      expect(runCli(root, 'init')).toBe(`Project layout initialized at ${root}\nConfiguration materialized from template classic-typed\n`);
       // Only the settled urgent action crosses the Analyst trigger. Leave room for
       // its padded tool output and for the replacement Planner to see both notices.
       const config = testConfig(providerPort, appPort, 28_700, 100_000);
@@ -1919,8 +1919,7 @@ describe('disposable production-composition smoke', () => {
 
     try {
       const freshInitOutput = runCli(root, 'init');
-      expect(freshInitOutput).toContain(`Project layout initialized at ${root}`);
-      expect(freshInitOutput).toContain('Configuration materialized from template classic');
+      expect(freshInitOutput).toBe(`Project layout initialized at ${root}\nConfiguration materialized from template classic-typed\n`);
       expect(readCommittedCardCurrent(root, 'project')).toMatchObject({
         kind: 'found',
         value: { card: { id: 'project' } },
@@ -2202,18 +2201,18 @@ describe('disposable production-composition smoke', () => {
       expect(afterRestart).toEqual(beforeRestart);
 
       expect(offeredTools.get('analyst')).toEqual(
-        DEFAULT_SAIVAGE_CONFIG.agents.analyst.capabilities.grants.flatMap((grant) => grant.tools).filter((tool) => tool !== 'view_image'),
+        TYPED_CONFIG.agents.analyst.capabilities.grants.flatMap((grant) => grant.tools).filter((tool) => tool !== 'view_image'),
       );
       expect(offeredTools.get('planner')).toEqual(
-        DEFAULT_SAIVAGE_CONFIG.agents.planner.capabilities.grants.flatMap((grant) => grant.tools).concat('emit_result'),
+        TYPED_CONFIG.agents.planner.capabilities.grants.flatMap((grant) => grant.tools).concat('emit_result'),
       );
       expect(offeredTools.get('executor')).toEqual(
-        DEFAULT_SAIVAGE_CONFIG.agents.executor.capabilities.grants.flatMap((grant) => grant.tools)
+        TYPED_CONFIG.agents.executor.capabilities.grants.flatMap((grant) => grant.tools)
           .filter((tool) => tool !== 'view_image')
           .concat('emit_result'),
       );
       expect(offeredTools.get('reviewer')).toEqual(
-        DEFAULT_SAIVAGE_CONFIG.agents.reviewer.capabilities.grants.flatMap((grant) => grant.tools)
+        TYPED_CONFIG.agents.reviewer.capabilities.grants.flatMap((grant) => grant.tools)
           .filter((tool) => tool !== 'view_image')
           .concat('emit_result'),
       );
@@ -2223,8 +2222,7 @@ describe('disposable production-composition smoke', () => {
       app = null;
       expect(runCli(root, 'reset')).toContain('Project reset with a new root project card');
       const postResetInitOutput = runCli(root, 'init');
-      expect(postResetInitOutput).toContain(`Project layout already exists at ${root}`);
-      expect(postResetInitOutput).toContain('Existing configuration preserved');
+      expect(postResetInitOutput).toBe(`Project layout already exists at ${root}\nExisting configuration preserved\n`);
       const resetConfig = readFileSync(join(root, '.saivage', 'saivage.yaml'), 'utf8');
       expect(resetConfig).toContain('model_route: executor');
       expect(readCommittedCardCurrent(root, 'project')).toMatchObject({

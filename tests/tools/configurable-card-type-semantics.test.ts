@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,7 +28,7 @@ describe('capability-based configurable card-type semantics', () => {
     const task = structuredClone(config.card_types.doc!);
     task.permitted_child_types = [];
     config.card_types = { project, initiative, task };
-    const cards = new CardService(root, compileProjectWorkflows(config));
+    const cards = new CardService(root, compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }));
     const plan = cards.create({
       type: 'initiative',
       parent: 'project',

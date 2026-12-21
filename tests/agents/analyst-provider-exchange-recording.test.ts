@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { readProviderExchangeEntries } from '../../src/persistence/provider-exchange-log.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -126,7 +127,7 @@ describe('production-composed Analyst provider-exchange recording', () => {
       });
       const registry = new ProviderRegistry(config);
       const workflows = bindRuntimeWorkflows(
-        compileProjectWorkflows(config),
+        compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }),
         new ModelRouter(registry),
         registry,
         config.compaction.context_utilization_fraction, { internalAnalystEnabled: true },

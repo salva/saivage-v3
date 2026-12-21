@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -146,7 +147,7 @@ describe('current runtime composition', () => {
     else expect(compose).toThrow('Image-enabled agents require an image-compatible summary candidate.');
   });
 
-  function composeSummaryFixture(config: typeof TEST_SAIVAGE_CONFIG, defaultPromptRoot?: string) {
+  function composeSummaryFixture(config: typeof TEST_SAIVAGE_CONFIG, defaultPromptRoot = typedPromptRoot) {
     const projectRoot = mkdtempSync(join(tmpdir(), 'runtime-composition-summary-'));
     roots.push(projectRoot);
     const structural = compileProjectWorkflows(config, { defaultPromptRoot });
@@ -510,7 +511,7 @@ describe('current runtime composition', () => {
     // The auth-profile path contains inert, deliberately non-JSON skill evidence.
     // Use the provider's explicit synthetic credential, not implicit profile lookup.
     config.providers.test!.apiKey = 'inert-composition-provider-key';
-    const structural = compileProjectWorkflows(config);
+    const structural = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot });
     initProjectTree(projectRoot, structural);
     const configAuthority = createTestConfigAuthority(projectRoot, { relativePath: 'ordinary/configured-settings.yaml', config });
     appendFileSync(configAuthority.path, SKILL_EVIDENCE_TEXT);
@@ -777,7 +778,7 @@ describe('current runtime composition', () => {
     });
     const registry = new ProviderRegistry(config);
     const workflows = bindRuntimeWorkflows(
-      compileProjectWorkflows(config),
+      compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }),
       new ModelRouter(registry),
       registry,
       config.compaction.context_utilization_fraction, { internalAnalystEnabled: true },

@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import { z } from 'zod';
 import { ExternalAnalystExecutionError, ExternalAnalystOperations } from '../../src/application/external-analyst-operations.js';
@@ -182,7 +183,7 @@ function fixture(allowedTools: string[], mcpToolInvocation = unusedMcpToolInvoca
   config.agents.analyst!.capabilities.grants = config.agents.analyst!.capabilities.grants
     .map((grant) => ({ ...grant, tools: grant.tools.filter((name) => !omittedTools.includes(name)) }))
     .filter(({ tools }) => tools.length > 0);
-  const { projectRoot, store, bind, submitNotification } = surfaceFixture(compileProjectWorkflows(config), mcpToolInvocation);
+  const { projectRoot, store, bind, submitNotification } = surfaceFixture(compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }), mcpToolInvocation);
   const { surface } = bind(externalAuthor, allowedTools);
   const call = (tool:string,args:unknown) => invokeTool(surface,tool,args,{
     kind:'external',principal:'operator-one',invocationId:randomUUID(),signal:new AbortController().signal,

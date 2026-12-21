@@ -80,8 +80,17 @@ for (const name of ['checkout-ordinary', 'checkout café']) {
       const args = [join(fixture, 'node_modules/tsx/dist/cli.mjs'), script];
       const distRoot = join(fixture, 'dist');
       expect(existsSync(distRoot)).toBe(false);
+      const profiles = join(distRoot, 'src/config/system-templates');
+      const stale = join(profiles, 'unregistered');
+      mkdirSync(join(stale, 'prompts'), { recursive: true });
+      for (const file of ['template.js', 'template.d.ts', 'prompts/stale.md']) writeFileSync(join(stale, file), 'stale');
+      writeFileSync(join(profiles, 'registry.js'), 'shared');
+      writeFileSync(join(distRoot, 'other.js'), 'other');
       const success = runChild(`packaging (${name}) direct invocation`, fixture, process.execPath, args);
-      expect(SYSTEM_TEMPLATES.map((template) => template.name)).toEqual(['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop', 'newloop2', 'lean']);
+      expect(SYSTEM_TEMPLATES.map((template) => template.name)).toEqual(['lean', 'classic-typed', 'classic-git']);
+      expect(readdirSync(profiles).sort()).toEqual(['classic-git', 'classic-typed', 'lean', 'registry.js']);
+      expect(readFileSync(join(profiles, 'registry.js'), 'utf8')).toBe('shared');
+      expect(readFileSync(join(distRoot, 'other.js'), 'utf8')).toBe('other');
       const summaries = [];
       for (const template of SYSTEM_TEMPLATES) {
         const sourceRoot = join(fixture, 'src/config/system-templates', template.name, 'prompts');
@@ -99,7 +108,12 @@ for (const name of ['checkout-ordinary', 'checkout café']) {
       }
       expect(success.stdout.trim()).toBe(summaries.join('\n'));
 
-      rmSync(join(fixture, 'src/config/system-templates/classic/prompts/agents/_shared/analyst.md'));
+      const alias = join(profiles, 'unowned');
+      symlinkSync(join(fixture, 'src'), alias, 'dir');
+      const ambiguous = runChild(`packaging (${name}) unowned output`, fixture, process.execPath, args, 1);
+      expect(ambiguous.stderr).toContain('Unexpected build entry: unowned');
+      rmSync(alias);
+      rmSync(join(fixture, 'src/config/system-templates/lean/prompts/agents/_shared/analyst.md'));
       const failure = runChild(`packaging (${name}) missing selected prompt`, fixture, process.execPath, args, 1);
       expect(failure.stderr).toMatch(/ENOENT.*analyst\.md/u);
       rmSync(distRoot, { recursive: true });

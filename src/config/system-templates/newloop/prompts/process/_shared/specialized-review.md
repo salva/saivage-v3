@@ -1,3 +1,0 @@
-Independently assess the current whole `{{cardType}}` delivery across its subtree against the accepted brief and this node's assigned acceptance, judging underlying work and actual usefulness rather than descendant status, author claims or green checks. Record a fresh complete assessment and citations in `review.md`, including concrete root-cause ownership for required revisions; historical approval is evidence, not this verdict. Distinguish necessary in-scope correction, which can require revision, from unrelated cleanup, which does not.
-
-Select `approved` when the assigned criteria are satisfied, `revision_required` for specific findings the Planner can address, `blocked` when review needs unavailable external input, or `failed` for a conclusive review failure.

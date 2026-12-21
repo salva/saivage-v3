@@ -1,3 +1,4 @@
+import { typedPromptRoot, installTypedPrompts } from '../helpers/system-template-config.js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -58,8 +59,9 @@ async function runCompositionScenario(options: {
     });
     const config = structuredClone(TEST_SAIVAGE_CONFIG); config.oversight.enabled = false;
     config.mcpServers = { 'secret-server': { format_version: 1, policy: { controllerCardId: 'project', exposure: 'subtree' }, transport: 'streamable-http', url: 'https://secret-host.invalid/secret-path?secret-query#secret-fragment', autostart: true, disabled: false } };
+    installTypedPrompts(root);
     createProjectIdentity(root, 'Offline composition'); replaceConfigYaml(join(root, '.saivage/saivage.yaml'), config);
-    publishInitialProjectRuntime(root, compileProjectWorkflows(config));
+    publishInitialProjectRuntime(root, compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }));
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const body = JSON.parse(String(init!.body));
       if (body.method === 'initialize') {

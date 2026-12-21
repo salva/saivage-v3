@@ -1,3 +1,4 @@
+import { typedPromptRoot, installTypedPrompts } from '../helpers/system-template-config.js';
 import { describe, expect, it } from '@jest/globals';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -126,8 +127,9 @@ describe('real CLI startup listener announcement', () => {
       config.oversight.enabled = false;
       config.mcpServers = {};
       createProjectIdentity(root, 'PORT-05 isolated startup');
+      installTypedPrompts(root);
       replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), config);
-      publishInitialProjectRuntime(root, compileProjectWorkflows(config));
+      publishInitialProjectRuntime(root, compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }));
       running = launch(root, host);
       const line = await bounded(running.announcement, 30_000, 'CLI announcement');
       console.log(`PORT-05 emitted: ${line}`);

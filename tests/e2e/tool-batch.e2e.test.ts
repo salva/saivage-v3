@@ -15,7 +15,8 @@ import { createSupervisorRuntimeApi } from '../../src/runtime/actors/supervisor-
 import { bindRuntimeWorkflows, compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
 import { RuntimeGate } from '../../src/runtime/runtime-gate.js';
 import { CardService, initProjectTree } from '../helpers/canonical-project.js';
-import { CLASSIC_TEST_CONFIG, testAutonomousCompaction } from '../helpers/classic-project.js';
+import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
+import { testAutonomousCompaction } from '../helpers/llm-test-helpers.js';
 import { invocationProviderRegistry } from '../helpers/invocation-provider-fixture.js';
 import { offeredToolNames, waitFor, type ChatCompletionRequest } from '../helpers/production-composition-e2e.js';
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
@@ -23,7 +24,7 @@ import { cleanupTestProcessRunners, createTestProcessRunner } from '../helpers/t
 import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.js';
 
 // Keep real tools and child record acceptance, but no extra parent record or assessment turns.
-const config = structuredClone(CLASSIC_TEST_CONFIG);
+const config = structuredClone(TEST_SAIVAGE_CONFIG);
 config.card_types.project.workflow = {
   format_version: 7, notification_recipient: 'planner',
   entries: {
@@ -33,7 +34,7 @@ config.card_types.project.workflow = {
   nodes: {
     plan: {
       execution: {
-        kind: 'agent', agent: 'planner', prompt: { reference: 'plan', compactable: true },
+        kind: 'agent', agent: 'planner', prompt: { reference: 'specialized-plan', compactable: true },
         correction_prompt: { reference: 'correct-plan-result', compactable: true },
       },
       records: {},
@@ -44,7 +45,7 @@ config.card_types.project.workflow = {
     },
   },
 };
-const compiled = compileProjectWorkflows(config, { defaultPromptRoot: resolveSystemTemplate('classic').promptRoot });
+const compiled = compileProjectWorkflows(config, { defaultPromptRoot: resolveSystemTemplate('classic-typed').promptRoot });
 const candidate = { provider: 'test', account: null, model: 'test-model' };
 const parent = 'agent:planner:project';
 const child = 'agent:executor:card-a';
@@ -69,7 +70,7 @@ async function sample(scenario: Scenario, batch: boolean) {
     writeFileSync(join(projectRoot, `${file}.txt`), text);
   }
   const cards = new CardService(projectRoot, undefined, undefined, compiled);
-  const x = cards.create({ type: 'code', parent: 'project', title: 'X', bootstrap_content: 'Task', created_by: 'planner' });
+  const x = cards.create({ type: 'doc', parent: 'project', title: 'X', bootstrap_content: 'Task', created_by: 'planner' });
   const registry = invocationProviderRegistry([candidate]);
   const { processRunner, runtimeProcessRootScope } = createTestProcessRunner(projectRoot);
   const supervisor = createSupervisorRuntimeApi({

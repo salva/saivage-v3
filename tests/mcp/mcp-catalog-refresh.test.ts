@@ -10,6 +10,7 @@ import { ManagedProcessGroupRegistry } from '../../src/runtime/managed-process-g
 import { testApplicationFatalPort } from '../helpers/test-application-fatal-port.js';
 import { testConfigAuthority } from '../helpers/canonical-project.js';
 import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
+import { installTypedPrompts } from '../helpers/system-template-config.js';
 import { createServer, closeServer, listen, readJsonRequest, waitFor } from '../helpers/production-composition-e2e.js';
 import { BoundAgentToolSet, resolveRuntimeTool } from '../../src/tools/runtime-tool-catalog.js';
 import { invokeToolForLlm } from '../../src/tools/invocation.js';
@@ -54,8 +55,9 @@ function fixture() {
 }
 
 async function gcApplication(f: ReturnType<typeof fixture>, ingress: McpLifecycleIngress) {
-  initProjectTree(f.root);
+  installTypedPrompts(f.root);
   const authority = testConfigAuthority(f.root), effective = authority.loadEffective();
+  initProjectTree(f.root, effective.workflows);
   const registry = new ProviderRegistry(effective.config);
   const workflows = bindRuntimeWorkflows(effective.workflows, new ModelRouter(registry), registry,
     effective.config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });

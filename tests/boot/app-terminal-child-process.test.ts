@@ -1,3 +1,4 @@
+import { installTypedPrompts } from '../helpers/system-template-config.js';
 import { afterEach, describe, expect, it } from '@jest/globals';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -46,6 +47,7 @@ function collect(child: ChildProcess): Promise<{ code: number | null; signal: No
 function project(config: string): string {
   const root = mkdtempSync(join(tmpdir(), 'saivage-app-child-'));
   initProjectTree(root);
+  installTypedPrompts(root);
   writeFileSync(join(root, '.saivage', 'saivage.yaml'), config);
   return root;
 }

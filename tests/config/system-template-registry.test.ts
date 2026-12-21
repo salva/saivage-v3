@@ -8,23 +8,20 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_SAIVAGE_CONFIG,DEFAULT_SYSTEM_TEMPLATE,SYSTEM_TEMPLATES,resolveSystemTemplate,validateSystemTemplates } from '../../src/config/system-templates/registry.js';
 import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.js';
 import { createClassicConfig } from '../../src/config/system-templates/classic-shared.js';
-import { CLASSIC_TYPED_BASE_CONFIG } from '../../src/config/system-templates/classic-typed/template.js';
 import { OVERSIGHT_ALLOWED_TOOL_NAMES } from '../../src/contracts/index.js';
 import { minimalSystemTemplate,secondSystemTemplate } from '../fixtures/system-templates/minimal.js';
 import { bindRuntimeWorkflows, compileProjectWorkflows } from '../../src/runtime/card-process/card-process-config.js';
 import { ProviderRegistry } from '../../src/agents/provider.js';
 import { ModelRouter } from '../../src/agents/model-router.js';
 import { createPromptTemplateRegistry } from '../../src/utils/prompt-api.js';
-// @ts-expect-error Packaging tooling is JavaScript without a TypeScript declaration.
-import { collectTemplatePromptClosure } from '../../scripts/copy-system-template-prompts.js';
 
 describe('system template registry',()=>{
   const classicFamily = SYSTEM_TEMPLATES.filter(({ name }) =>
-    ['classic', 'classic-typed', 'paad-typed', 'classic-git', 'newloop'].includes(name));
+    ['classic-typed', 'classic-git'].includes(name));
   it('registers the profiles with isolated module-relative prompt roots',()=>{
-    expect(SYSTEM_TEMPLATES.map((template)=>template.name)).toEqual(['classic','classic-typed','paad-typed','classic-git','newloop','newloop2','lean']);
+    expect(SYSTEM_TEMPLATES.map((template)=>template.name)).toEqual(['lean','classic-typed','classic-git']);
     expect(new Set(SYSTEM_TEMPLATES.map(template=>template.promptRoot)).size).toBe(SYSTEM_TEMPLATES.length);
-    expect(DEFAULT_SYSTEM_TEMPLATE).toBe('classic-typed');
+    expect(DEFAULT_SYSTEM_TEMPLATE).toBe('lean');
     for(const template of SYSTEM_TEMPLATES){
       const moduleDirectory=join(fileURLToPath(new URL('.',import.meta.url)),'..','..','src','config','system-templates',template.name);
       expect(resolve(template.promptRoot)).toBe(resolve(join(moduleDirectory,'prompts')));
@@ -119,10 +116,6 @@ describe('system template registry',()=>{
         checkNode('design-review', 'design-reviewer');
         checkNode('manage', 'manager');
         checkNode('review', 'reviewer');
-      } else if (template.name === 'newloop2') {
-        for (const id of ['frame-plan', 'resume-assess', 'deliver']) checkNode(id, 'planner');
-        if (type === 'project') checkNode('objective-assessment', 'planner');
-        for (const id of ['alignment', 'integrated-acceptance', 'debt-assessment']) checkNode(id, 'reviewer');
       } else {
         for (const id of ['plan', 'recover', type === 'project' ? 'assess-completion' : 'handle-notifications'])
           checkNode(id, 'planner');
@@ -133,7 +126,7 @@ describe('system template registry',()=>{
 
   it.each(classicFamily)('compiles the scoped status/review starters and existing authorship authority in $name',template=>{
     const workflows=compileProjectWorkflows(effectiveSaivageConfigSchema.parse(templateConfig(template)),{defaultPromptRoot:template.promptRoot});
-    const typed=template.name==='classic-typed'||template.name==='paad-typed'||template.name==='newloop';
+    const typed=template.name==='classic-typed';
     const statusNodes:Record<string,string[]>={
       project:['plan','recover','assess-completion'],goal:['plan','recover','handle-notifications'],
       architecture:typed?['draft']:['execute'],code:typed?['red','green','refactor']:['execute'],
@@ -172,7 +165,7 @@ describe('system template registry',()=>{
     expect(writeRecordPatterns(workflows.analyst).map(pattern=>pattern.source)).toEqual(['brief.md']);
     expect(writeRecordPatterns(workflows.oversight)).toEqual([]);
   });
-  it.each([0,-1,Number.POSITIVE_INFINITY])('rejects invalid required Oversight interval %s',(interval)=>{const value=structuredClone(resolveSystemTemplate('classic').config);value.oversight.interval_seconds=interval;expect(effectiveSaivageConfigSchema.safeParse(value).success).toBe(false);});
+  it.each([0,-1,Number.POSITIVE_INFINITY])('rejects invalid required Oversight interval %s',(interval)=>{const value=structuredClone(resolveSystemTemplate('lean').config);value.oversight.interval_seconds=interval;expect(effectiveSaivageConfigSchema.safeParse(value).success).toBe(false);});
 
   it('load-time validation rejects duplicate names, empty names, and schema-invalid configs',()=>{
     const minimal=minimalSystemTemplate('/unused/prompts/');
@@ -187,23 +180,22 @@ describe('system template registry',()=>{
   });
 
   it('fails unknown names with the exact listing and profile field path',()=>{
-    expect(()=>resolveSystemTemplate('nope')).toThrow("Unknown template 'nope'. Available templates: classic, classic-typed, paad-typed, classic-git, newloop, newloop2, lean.");
+    expect(()=>resolveSystemTemplate('nope')).toThrow("Unknown template 'nope'. Available templates: lean, classic-typed, classic-git.");
     try { resolveSystemTemplate('Standard'); } catch (error) {
       expect((error as Error & { fieldPath?: string }).fieldPath).toBe('profile');
     }
   });
 
   it('keeps template configs deeply frozen and isolated from derived effective clones',()=>{
-    const classic=resolveSystemTemplate('classic');
-    expect(resolveSystemTemplate('classic')).toBe(classic);
-    expect(Object.isFrozen(classic.config)).toBe(true);
-    expect(Object.isFrozen(classic.config.card_types)).toBe(true);
-    expect(Object.isFrozen(classic.config.card_types!.project!.permitted_child_types)).toBe(true);
-    expect(Object.isFrozen(classic.config.agents)).toBe(true);
+    const lean=resolveSystemTemplate('lean');
+    expect(resolveSystemTemplate('lean')).toBe(lean);
+    expect(Object.isFrozen(lean.config)).toBe(true);
+    expect(Object.isFrozen(lean.config.card_types)).toBe(true);
+    expect(Object.isFrozen(lean.config.card_types!.project!.permitted_child_types)).toBe(true);
+    expect(Object.isFrozen(lean.config.agents)).toBe(true);
     expect(Object.isFrozen(DEFAULT_SAIVAGE_CONFIG)).toBe(true);
-    const typed=resolveSystemTemplate('classic-typed');
-    expect(DEFAULT_SAIVAGE_CONFIG).not.toBe(typed.config);
-    expect(DEFAULT_SAIVAGE_CONFIG).toEqual(effectiveSaivageConfigSchema.parse(structuredClone(typed.config)));
+    expect(DEFAULT_SAIVAGE_CONFIG).not.toBe(lean.config);
+    expect(DEFAULT_SAIVAGE_CONFIG).toEqual(effectiveSaivageConfigSchema.parse(structuredClone(lean.config)));
     const typedDerived=effectiveSaivageConfigSchema.parse(structuredClone(resolveSystemTemplate('classic-typed').config));
     typedDerived.card_types.project!.permitted_child_types.pop();
     expect(resolveSystemTemplate('classic-typed').config.card_types!.project!.permitted_child_types).toHaveLength(8);
@@ -211,9 +203,9 @@ describe('system template registry',()=>{
   });
 
   it('keeps distinct classic-family card graphs and independently compiles each assessment',()=>{
-    const classic=resolveSystemTemplate('classic');
+    const native=templateConfig(resolveSystemTemplate('classic-git'));
     const typed=resolveSystemTemplate('classic-typed');
-    expect(typed.config.card_types).not.toEqual(classic.config.card_types);
+    expect(typed.config.card_types).not.toEqual(native.card_types);
     for (const template of classicFamily) {
        const workflow=compileProjectWorkflows(effectiveSaivageConfigSchema.parse(templateConfig(template)),{defaultPromptRoot:template.promptRoot}).cardTypes.get('project')!;
       const node=workflow.states.get('node:assess-completion')!;
@@ -225,17 +217,11 @@ describe('system template registry',()=>{
     }
   });
 
-  it('reuses the complete frozen unextended typed config with an independently selected PAAD closure',()=>{
-    const paad=resolveSystemTemplate('paad-typed');
-    expect(paad.config).toBe(CLASSIC_TYPED_BASE_CONFIG);
-    expect(Object.isFrozen(paad.config)).toBe(true);
-    expect(collectTemplatePromptClosure({template:paad})).toContain('process/project/specialized-plan.md');
-  });
-
-  it('adds only the ordered resolver grants and project reviewer selection to the typed base',()=>{
+  it('adds only the ordered resolver grants and project reviewer selection to the shared factory defaults',()=>{
     const resolver='resolve_workspace_url';
     const roles=['planner','executor','reviewer'];
-    const expected=structuredClone(CLASSIC_TYPED_BASE_CONFIG);
+    const typed=resolveSystemTemplate('classic-typed');
+    const expected=structuredClone(createClassicConfig(typed.config.card_types!));
     expected.agents.reviewer!.project_descendant_delivery = 'on_demand';
     for (const role of roles) {
       const {grants}=expected.agents[role]!.capabilities;
@@ -243,8 +229,6 @@ describe('system template registry',()=>{
       expect(read).toBeGreaterThanOrEqual(0);
       grants.splice(read+1,0,{tools:[resolver],resources:[{kind:'workspace'}]});
     }
-    const typed=resolveSystemTemplate('classic-typed');
-    expect(typed.config.card_types).toBe(CLASSIC_TYPED_BASE_CONFIG.card_types);
     expect(templateConfig(typed)).toEqual(expected);
     for (const template of SYSTEM_TEMPLATES) {
       const selected=Object.entries(templateConfig(template).agents)
@@ -259,11 +243,12 @@ describe('system template registry',()=>{
   });
 
   it('materializes fresh typed classic config declarations and freezes the complete graph',()=>{
-    const template=resolveSystemTemplate('classic');
+    const template=resolveSystemTemplate('classic-typed');
+    const options={resolveWorkspaceUrl:true, projectReviewerOnDemand:true};
     const firstGraph=structuredClone(template.config.card_types!);
     const secondGraph=structuredClone(template.config.card_types!);
-    const first=createClassicConfig(firstGraph);
-    const second=createClassicConfig(secondGraph);
+    const first=createClassicConfig(firstGraph,options);
+    const second=createClassicConfig(secondGraph,options);
     expect(first).toEqual(template.config);
     expect(second).toEqual(first);
     expect(first.agents).not.toBe(second.agents);
@@ -274,14 +259,6 @@ describe('system template registry',()=>{
     expect(Object.isFrozen(firstGraph.project!.workflow.nodes)).toBe(true);
     expect(Object.isFrozen(first.agents.analyst!.capabilities)).toBe(true);
     expect(Object.isFrozen(first.models.routes)).toBe(true);
-  });
-
-  it('keeps newloop on the deeply frozen unextended typed config with independent closure',()=>{
-    const newloop=resolveSystemTemplate('newloop');
-    expect(newloop.config).toBe(CLASSIC_TYPED_BASE_CONFIG);
-    expect(Object.isFrozen(newloop.config.card_types!.project!.workflow.nodes)).toBe(true);
-    expect(Object.isFrozen(newloop.config.agents)).toBe(true);
-    expect(collectTemplatePromptClosure({template:newloop})).toContain('process/project/specialized-plan.md');
   });
 
   it('compiles each selected Executor with its observed guidance closure and one rendered outcome contract',()=>{

@@ -1,5 +1,5 @@
 import type { SaivageConfig } from '../../src/schemas/saivage-config.js';
-import { DEFAULT_SAIVAGE_CONFIG } from '../../src/config/system-templates/registry.js';
+import { TYPED_CONFIG } from './system-template-config.js';
 import { ProviderRegistry } from '../../src/agents/provider.js';
 import type { Candidate } from '../../src/contracts/provider-candidate.js';
 
@@ -26,8 +26,8 @@ export function invocationProviderRegistry(candidates: readonly Candidate[], cap
   }
   const first = candidates[0]!;
   return new ProviderRegistry({
-    agents:structuredClone(DEFAULT_SAIVAGE_CONFIG.agents) as unknown as SaivageConfig['agents'],analyst_agent:'analyst',oversight:structuredClone(DEFAULT_SAIVAGE_CONFIG.oversight),
-    models: { routes:Object.fromEntries(Object.keys(DEFAULT_SAIVAGE_CONFIG.models.routes).map((name)=>[name,{candidates:[...new Set(candidates.map((candidate)=>candidate.model))],temperature:0.2,max_tokens:2000}])),profiles:{},equivalents:[],failover:{} },
+    agents:structuredClone(TYPED_CONFIG.agents) as unknown as SaivageConfig['agents'],analyst_agent:'analyst',oversight:structuredClone(TYPED_CONFIG.oversight),
+    models: { routes:Object.fromEntries(Object.keys(TYPED_CONFIG.models.routes).map((name)=>[name,{candidates:[...new Set(candidates.map((candidate)=>candidate.model))],temperature:0.2,max_tokens:2000}])),profiles:{},equivalents:[],failover:{} },
     providers,
     server: { port: 8080, host: '127.0.0.1' },
     compaction: {
@@ -38,7 +38,7 @@ export function invocationProviderRegistry(candidates: readonly Candidate[], cap
       snap: 'compact_straddler',
       summarizer_candidate: first,
     },
-    card_types:structuredClone(DEFAULT_SAIVAGE_CONFIG.card_types),
+    card_types:structuredClone(TYPED_CONFIG.card_types),
   });
 }
 

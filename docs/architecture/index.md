@@ -16,7 +16,7 @@ own requirements and the [runbook](../runbook/index.md) owns operating procedure
   Source boundary: owner-published package roots/ports; `scripts/check-import-boundaries.cjs`.
 - **Who delegates, implements and accepts autonomous work?**
   [Activation and node execution](./system-architecture.md#activation-and-node-execution) · [Shared acceptance](./system-architecture.md#agent-path-and-shared-acceptance)\
-  Source boundary: `SupervisorRuntimeApi`, `CardProcessActor`, `NodeExecution`, `AgentExecutor`; bundled root assessment in `classic-shared.ts`.
+  Source boundary: `SupervisorRuntimeApi`, `CardProcessActor`, `NodeExecution`, `AgentExecutor`; default root acceptance in `lean/template.ts`, alternative Planner assessment in `classic-shared.ts`.
 - **Where does configuration become a workflow or action?**
   [Startup compilation](./system-architecture.md#structural-compilation-and-live-binding), then [node execution](./system-architecture.md#activation-and-node-execution)\
   Source boundary: `schemas/saivage-config.ts`, `runtime/card-process/card-process-config.ts`, `operation-contract.ts`, `NodeExecution`.

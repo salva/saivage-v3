@@ -5,8 +5,8 @@ import { agentCanWriteRecord, compileProjectWorkflows } from '../../../src/runti
 import { effectiveCardNodeToolReferences, resolveRuntimeTool, toolCapabilityResources } from '../../../src/tools/tool-api.js';
 import { templateConfig } from '../../helpers/system-template-config.js';
 
-const classicTemplate = SYSTEM_TEMPLATES.find(({ name }) => name === 'classic')!;
-const classic = () => effectiveSaivageConfigSchema.parse(templateConfig(classicTemplate));
+const typedTemplate = SYSTEM_TEMPLATES.find(({ name }) => name === 'classic-typed')!;
+const typed = () => effectiveSaivageConfigSchema.parse(templateConfig(typedTemplate));
 
 describe('compiled direct-object capabilities', () => {
   it.each(SYSTEM_TEMPLATES.map((template) => [template.name, template] as const))(
@@ -41,7 +41,7 @@ describe('compiled direct-object capabilities', () => {
   );
 
   it('derives framework writer eligibility within each selected tool and clause', () => {
-    const base = compileProjectWorkflows(classic(), { defaultPromptRoot: classicTemplate.promptRoot }).agents.get('planner')!;
+    const base = compileProjectWorkflows(typed(), { defaultPromptRoot: typedTemplate.promptRoot }).agents.get('planner')!;
     const writer = {...base, tools:[resolveRuntimeTool('card', 'write', [
       {kind:'record',scopes:['self'],patterns:['status.md']},
       {kind:'record',scopes:['children'],patterns:['brief.md']},
@@ -54,10 +54,10 @@ describe('compiled direct-object capabilities', () => {
   });
 
   it('derives create availability from the parent-target clause and existing type permissions', () => {
-    const config = classic();
+    const config = typed();
     const configured = config.agents.planner!.capabilities.grants.find((grant) => grant.tools.includes('create_card'))!;
     configured.resources = [{kind:'card',scopes:['children']}];
-    const compiled = compileProjectWorkflows(config, { defaultPromptRoot: classicTemplate.promptRoot });
+    const compiled = compileProjectWorkflows(config, { defaultPromptRoot: typedTemplate.promptRoot });
     const plan = compiled.cardTypes.get('project')!.states.get('node:plan')!;
     if (plan.kind !== 'node') throw new Error('Missing plan node.');
     expect([...plan.childCreationTypes]).toEqual([]);
@@ -68,7 +68,7 @@ describe('compiled direct-object capabilities', () => {
     expect(selected.map(({ name }) => name)).not.toContain('create_card');
     expect(selected.map(({ name }) => name)).toContain('activate_card');
     configured.resources = [{kind:'card',scopes:['all']}];
-    const allowed = compileProjectWorkflows(config, { defaultPromptRoot: classicTemplate.promptRoot }).cardTypes.get('project')!;
+    const allowed = compileProjectWorkflows(config, { defaultPromptRoot: typedTemplate.promptRoot }).cardTypes.get('project')!;
     const allowedPlan = allowed.states.get('node:plan')!;
     if (allowedPlan.kind !== 'node') throw new Error('Missing plan node.');
     expect([...allowedPlan.childCreationTypes]).toEqual([...allowed.permittedChildTypes]);
@@ -103,7 +103,7 @@ describe('compiled direct-object capabilities', () => {
   });
 
   it('rejects old authority forms, duplicate tools, unknown versions and mixed inapplicable groups', () => {
-    const config = classic();
+    const config = typed();
     for (const key of ['tools','record_writes','can_create_children']) {
       const input = structuredClone(config);
       Object.assign(input.agents.planner!, {[key]: []});
@@ -115,16 +115,16 @@ describe('compiled direct-object capabilities', () => {
     expect(agentCapabilitiesSchema.safeParse({format_version:2,grants:[]}).success).toBe(false);
     expect(agentCapabilitiesSchema.safeParse({format_version:2,grants:config.agents.planner!.capabilities.grants}).success).toBe(false);
     config.agents.executor!.capabilities.grants = [{tools:['read','get_card'],resources:[{kind:'workspace'}]}];
-    expect(() => compileProjectWorkflows(config, { defaultPromptRoot: classicTemplate.promptRoot })).toThrow(/does not support workspace/);
+    expect(() => compileProjectWorkflows(config, { defaultPromptRoot: typedTemplate.promptRoot })).toThrow(/does not support workspace/);
   });
 
   it.each([['card', 'planner'], ['global', 'analyst']] as const)('rejects a retired v3 binding in %s scope', (scope, agent) => {
-    const config = classic();
+    const config = typed();
     const declaration = agentCapabilitiesSchema.parse({
       format_version: 3, grants: [{ tools: ['reorder_child'], resources: [{ kind: 'card', scopes: ['all'] }] }],
     });
     config.agents[agent]!.capabilities.grants.push(...declaration.grants);
     expect(() => resolveRuntimeTool(scope, 'reorder_child', [{ kind: 'card', scopes: ['all'] }])).toThrow(/unknown tool/);
-    expect(() => compileProjectWorkflows(config, { defaultPromptRoot: classicTemplate.promptRoot })).toThrow(/unknown tool.*reorder_child/i);
+    expect(() => compileProjectWorkflows(config, { defaultPromptRoot: typedTemplate.promptRoot })).toThrow(/unknown tool.*reorder_child/i);
   });
 });

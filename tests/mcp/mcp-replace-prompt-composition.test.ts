@@ -22,7 +22,7 @@ it('keeps every shipped profile unchanged and composes opted-in Analyst/card rep
       const compiled = compileProjectWorkflows(config, { projectRoot: root, defaultPromptRoot: template.promptRoot });
       for (const agent of compiled.agents.values()) expect(agent.tools.map(t => t.name)).not.toContain('mcp_server_replace');
     }
-    const template = SYSTEM_TEMPLATES.find(t => t.name === 'classic')!;
+    const template = SYSTEM_TEMPLATES.find(t => t.name === 'classic-typed')!;
     const config = effectiveSaivageConfigSchema.parse(structuredClone(template.config));
     config.agents.reviewer!.capabilities.grants.push({ tools: ['mcp_server_replace'] });
     config.agents.analyst!.capabilities.grants.push({ tools: ['mcp_server_replace'] });

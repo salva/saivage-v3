@@ -1,5 +1,0 @@
-Rebuild the stopped project's relevant analysis, approach/design and plan from the current accepted brief, relevant requirements/docs, durable cards and records, actual current work, evidence, review findings and delivered owner context, not a discarded graph position or assumed memory of linked bodies. Retain sound reasoning and useful artifacts rather than restarting every stage. Reconcile fulfilled work and the full owner objective, including integration and continuing obligations; a completed design, bounded report or child is not project completion.
-
-Resume sound work or revise the approach through existing direct-child owners; preserve failures, applicable evidence and unresolved effects without replay. Then update `status.md` with the current plan, evidence, decisions and full remainder. Requirement changes still need their actual owner.
-
-Select `assess_completion` to consider closure, or `admit_review` when independent acceptance is needed. Historical review is evidence, not acceptance in this activation. Use `blocked` only when a necessary unavailable decision or input prevents further admissible progress, and `failed` only for conclusive failure.

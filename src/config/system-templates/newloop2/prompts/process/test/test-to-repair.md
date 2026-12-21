@@ -1,1 +1,0 @@
-The accepted prior-stage summary and versioned `status.md` identify a concrete failure. Apply the current assignment's authorized repair responsibility within the brief; an independent assessment does not silently become fix authorship.

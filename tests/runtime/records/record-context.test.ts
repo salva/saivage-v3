@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../../helpers/system-template-config.js';
 import { agentExecution } from '../../helpers/workflow-execution.js';
 import { plannerStatusWriter } from '../../helpers/status-write.js';
 import { toolResultRowPolicy } from '../../helpers/row-policy-fixtures.js';
@@ -86,7 +87,7 @@ function fixture(inputs: Input[]) {
     for (const node of Object.values(type.workflow.nodes)) node.record_prompts = [];
   config.card_types.project!.workflow.nodes.plan!.record_prompts = inputs;
   config.card_types.project!.workflow.nodes.recover!.record_prompts = inputs;
-  const workflows = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(config), {
+  const workflows = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(config), { defaultPromptRoot: typedPromptRoot,
     projectRoot: root,
   });
   const store = new CardService(root, workflows);
@@ -229,7 +230,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     const dir = join(f.root, '.saivage/config/prompts');
     mkdirSync(join(dir, 'process/_shared'), { recursive: true });
     writeFileSync(join(dir, shared), host);
-    const workflows = compileProjectWorkflows(f.config, { projectRoot: f.root });
+    const workflows = compileProjectWorkflows(f.config, { defaultPromptRoot: typedPromptRoot, projectRoot: f.root });
     const node = workflows.cardTypes.get('project')!.states.get('node:plan') as CompiledNodeContract;
     expect(node.recordPrompts[1]!.artifact.source).toBe('override-shared');
 
@@ -359,7 +360,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     expect(row.content.includes(JSON.stringify(body))).toBe(true);
     expect(projectCanonicalConversationRow(row, projectToolInvocation).content === row.content).toBe(true);
     const file = 'process/_shared/changed-record-with-body.md';
-    const ordinary = readFileSync(join(resolveSystemTemplate('classic').promptRoot, file), 'utf8');
+    const ordinary = readFileSync(join(resolveSystemTemplate('classic-git').promptRoot, file), 'utf8');
     const field = readFileSync(join(resolveSystemTemplate('classic-typed').promptRoot, file), 'utf8');
     const dir = join(f.root, '.saivage/config/prompts/process');
     const shared = join(dir, '_shared/changed-record-with-body.md');
@@ -367,7 +368,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     mkdirSync(join(dir, '_shared'), { recursive: true });
     mkdirSync(join(dir, 'project'), { recursive: true });
     function check(source: string, enabled: boolean, hit: boolean, supplement: boolean) {
-      const workflows = compileProjectWorkflows(f.config, { projectRoot: f.root });
+      const workflows = compileProjectWorkflows(f.config, { defaultPromptRoot: typedPromptRoot, projectRoot: f.root });
       const node = workflows.cardTypes.get('project')!.states.get('node:plan') as CompiledNodeContract;
       expect(node.recordPrompts[0]!.artifact.source).toBe(source);
       const conversation = readConversation(f.root, SESSION);
@@ -392,7 +393,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     writeFileSync(card, `\n${field}`);
     check('override-card', true, false, true);
     writeFileSync(card, `${field}{{recordContent}}`);
-    expect(() => compileProjectWorkflows(f.config, { projectRoot: f.root })).toThrow(/found 2/);
+    expect(() => compileProjectWorkflows(f.config, { defaultPromptRoot: typedPromptRoot, projectRoot: f.root })).toThrow(/found 2/);
     rmSync(card);
     rmSync(shared);
     check('bundled-shared', true, true, false);
@@ -1132,7 +1133,7 @@ describe('closed record-context compiler and same-read supplier', () => {
       [input('brief.md', 'accepted'), input('brief.md', 'accepted')],
     ]) {
       plan.record_prompts = declarations;
-      expect(() => compileProjectWorkflows(f.config)).toThrow(/unknown record|duplicates/);
+      expect(() => compileProjectWorkflows(f.config, { defaultPromptRoot: typedPromptRoot })).toThrow(/unknown record|duplicates/);
     }
     plan.record_prompts = [
       {
@@ -1140,7 +1141,7 @@ describe('closed record-context compiler and same-read supplier', () => {
         prompt: { reference: 'missing-record-prompt', compactable: true },
       },
     ];
-    expect(() => compileProjectWorkflows(f.config)).toThrow(/missing-record-prompt/);
+    expect(() => compileProjectWorkflows(f.config, { defaultPromptRoot: typedPromptRoot })).toThrow(/missing-record-prompt/);
     const compile = (text: string) =>
       compilePromptTemplate({
         host: { kind: 'record-context', cardType: 'project' },
@@ -1162,7 +1163,7 @@ describe('closed record-context compiler and same-read supplier', () => {
     writeFileSync(join(dir, 'changed-record.md'), '{{cardType}} {{> selected}}');
     writeFileSync(join(fragments, 'selected.md'), '{{recordSelection}}');
     plan.record_prompts = [input('brief.md', 'accepted', 'required', false)];
-    const workflows = compileProjectWorkflows(f.config, { projectRoot: f.root });
+    const workflows = compileProjectWorkflows(f.config, { defaultPromptRoot: typedPromptRoot, projectRoot: f.root });
     const node = workflows.cardTypes
       .get('project')!
       .states.get('node:plan') as CompiledNodeContract;

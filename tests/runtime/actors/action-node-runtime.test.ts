@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../../helpers/system-template-config.js';
 import type { ProviderTurnCompletion } from '../../../src/contracts/index.js';
 import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
 import { testNotificationAuthority } from '../../helpers/capability-grants.js';
@@ -96,7 +97,7 @@ function fixture(definition?: OperationDefinition, script = 'printf "real action
     }
   }
   const operation = definition ?? attachment?.definition;
-  const compiled = compileProjectWorkflows(config, { operationPlugins: operation ? [{ namespace: 'acme', operations: { inspect: operation } }] : [] });
+  const compiled = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot, operationPlugins: operation ? [{ namespace: 'acme', operations: { inspect: operation } }] : [] });
   const registry = new ProviderRegistry(config);
   const workflows = bindRuntimeWorkflows(compiled, new ModelRouter(registry), registry, config.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
   if (!retainedRoot) initProjectTree(root);

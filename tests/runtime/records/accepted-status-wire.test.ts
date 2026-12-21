@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../../helpers/system-template-config.js';
 import { expect, it, jest } from '@jest/globals';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -52,7 +53,7 @@ it.each(cases)('measures admitted accepted-status plans: $name', async scenario 
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, 'changed-record-with-body.md'),
         `${name === 'marked' ? '{{show_once}}' : ''}{{recordSelection}}\n{{recordDataOrWrite}}`);
-      workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { projectRoot });
+      workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot, projectRoot });
     }
     const plan = workflows.cardTypes.get('project')!.states.get('node:plan')!;
     if (plan.kind !== 'node') throw new Error('Missing plan node');

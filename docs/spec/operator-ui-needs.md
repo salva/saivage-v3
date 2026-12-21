@@ -512,8 +512,8 @@ confidentiality to content, metadata, previews and downloads equally.
 
 For F21 and F23, ask two questions about an accepted record: which card
 holds it, and who accepted this version? For example, under the default
-grants a parent Planner can author a child's `brief.md`. The child is the
-target, not the author card. By contrast, a Planner accepting its own
+grants a parent Manager can author a child's `brief.md`. The child is the
+target, not the author card. By contrast, a Manager accepting its own
 `status.md` acts on the same card.
 
 Inspect the selected tool's resource grants in workflow/configuration views

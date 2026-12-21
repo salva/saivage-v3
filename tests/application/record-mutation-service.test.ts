@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { appendFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -90,7 +91,7 @@ describe('card-agent record mutation', () => {
       {kind:'record',scopes:['self'],patterns:['status.md']},
       {kind:'record',scopes:['children'],patterns:['brief.md','design-*.md']},
     ]);
-    const cards = new ConfiguredCardService(root,compileProjectWorkflows(config));
+    const cards = new ConfiguredCardService(root,compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }));
     const child = cards.create({type:'goal',parent:'project',title:'Assignment',bootstrap_content:'original',bootstrap_author:{kind:'card-agent',agent:'planner',card_id:'project'},created_by:'planner'});
     const authority = cardAuthority(cards,'planner');
     const written = jest.fn();
@@ -147,7 +148,7 @@ describe('card-agent record mutation', () => {
     const { root } = setup(); const config = structuredClone(TEST_SAIVAGE_CONFIG);
     if (gate === 'writer') setRecordWriteGrants(config.agents.analyst!, []);
     if (gate === 'write' || gate === 'edit') config.agents.analyst!.capabilities.grants = config.agents.analyst!.capabilities.grants.map((grant) => ({ ...grant, tools: grant.tools.filter((tool) => tool !== gate) })).filter((grant) => grant.tools.length > 0);
-    const cards = new ConfiguredCardService(root, compileProjectWorkflows(config));
+    const cards = new ConfiguredCardService(root, compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }));
     if (gate !== 'cancelled') {
       cards.setStatus('project', 'running');
       cards.commitActivationOutcome('project', { status: 'blocked', summary: 'blocked', result: workflowResult('BLOCKED', 'blocked') }, '2026-10-02T00:00:00.000Z');
@@ -273,7 +274,7 @@ describe('card-agent record mutation', () => {
     for (const grant of config.agents.planner!.capabilities.grants)
       if (grant.tools.some((name)=>['write','edit'].includes(name)))
         grant.resources!.push({kind:'record',scopes:['self'],patterns:['brief.md']});
-    const cards = new ConfiguredCardService(root, compileProjectWorkflows(config));
+    const cards = new ConfiguredCardService(root, compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }));
     const path='record:///brief.md?card=project';
     expect(mutateRecord(cards,{path,operation:'write',content:'interrupted draft',surface:'card_agent',agentName:'planner',authority:cardAuthority(cards,'planner'),requiredTools:['write']})).toMatchObject({kind:'applied',data:{state:'open'}});
     cards.setStatus('project', 'running');

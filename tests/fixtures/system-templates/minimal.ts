@@ -37,7 +37,7 @@ function minimalCardTypes(nodeAgent: 'executor' | 'specialist', prompt: string):
 }
 
 function templateGlobals(): Omit<SaivageConfigSource, 'card_types'> {
-  const { card_types: _cardTypes, ...globals } = structuredClone(resolveSystemTemplate('classic').config);
+  const { card_types: _cardTypes, ...globals } = structuredClone(resolveSystemTemplate('classic-typed').config);
   return globals;
 }
 

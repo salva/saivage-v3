@@ -346,9 +346,11 @@ refusals see [control choices](../runbook/runtime-control.md#choose-the-control)
 **Should Oversight have intervened?** Its optional default check waits a
 full two hours of continuous eligibility on the server's monotonic clock.
 Host sleep can pause that clock. Remaining time is the last observation,
-not a deadline. In the bundled `classic-typed` default, one concrete current
+not a deadline. In the Lean default and `classic-typed`, one concrete current
 observation can justify useful advice even while work progresses. The concern
-need not recur. Oversight can notify the Planner, not implement a repair.
+need not recur. Oversight can advise the Manager in Lean or the Planner in
+`classic-typed`, not implement a repair. In `classic-git` the guidance calls
+for a recurring gap and a useful decision for the Planner.
 
 Look at what Oversight learned **during that check**. A fresh read may show
 unchanged work and support a brief reason why advice would add nothing there.

@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createAnalystOperationSurface } from '../../src/application/analyst-operation-surface.js';
@@ -32,7 +33,7 @@ try {
   symlinkSync(selectedConfigPath, join(root, 'fixtures/source-alias.js'));
   symlinkSync(selectedConfigPath, join(root, 'fixtures/native-alias.mjs'));
   mkdirSync(join(root, '.saivage/cards/project/records'), { recursive: true });
-  const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+  const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot });
   const invoke = (execution: ReturnType<typeof compileActionExecution>, selectedPath = selectedConfigPath) =>
     invokeOperation({ projectRoot: root, selectedConfigPath: selectedPath, cardId: 'project', execution, inputs: {}, collectOutput: true,
       binding: { kind: 'node', activation_id: randomUUID(), node_id: 'quality', ordinal: 0 },
@@ -84,7 +85,7 @@ try {
     otherAgent.capabilities.grants.push({ tools: [toolName] });
     otherAgent.quality_tools = qualityToolBindingsSchema.parse({ format_version: 1,
       [toolName]: { ...config, source_paths: ['never-select-this-other-agent-scope'] } });
-    const toolWorkflows = compileProjectWorkflows(toolConfig);
+    const toolWorkflows = compileProjectWorkflows(toolConfig, { defaultPromptRoot: typedPromptRoot });
     // Unused mutation/control services deliberately have no implementation. This
     // actual selected surface must use only Analyst policy and the finite owner.
     const context = { projectRoot: root, store: new CardService(root, toolWorkflows),

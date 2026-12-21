@@ -219,7 +219,6 @@ describe('WorkspaceFileReadModelService pre-I/O admission ordering', () => {
     const authority = createTestConfigAuthority(root, { relativePath: 'custom-selection.yaml' });
     const path = join(root, '.saivage/saivage.yaml');
     const alias = join(root, 'ordinary-reference');
-    realFs.mkdirSync(join(root, '.saivage'));
     realFs.writeFileSync(path, 'inert unselected source');
     realFs.symlinkSync(path, alias);
     const service = new WorkspaceFileReadModelService(root, records, authority);

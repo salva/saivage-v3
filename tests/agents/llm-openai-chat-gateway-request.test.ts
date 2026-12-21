@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import { selectLlmProtocolAdapter } from '../../src/agents/llm-protocol-adapter.js';
@@ -38,7 +39,7 @@ const MESSAGES: AgentMessage[] = [
 ];
 
 const PLANNER_TERMINAL_TOOL = nodeResultToolDefinition(
-  compileProjectWorkflows(structuredClone(TEST_SAIVAGE_CONFIG)).cardTypes.get('project')!,
+  compileProjectWorkflows(structuredClone(TEST_SAIVAGE_CONFIG), { defaultPromptRoot: typedPromptRoot }).cardTypes.get('project')!,
   'node:plan',
 );
 
@@ -64,7 +65,7 @@ describe('OpenAI Chat adapter request shape', () => {
     const surface = new BoundAgentToolSet(selected.map((name) => resolveRuntimeTool('card', name))).bind({
       scope: 'card', agentName: 'planner', projectRoot: '/unused', mcpToolInvocation: unusedMcpToolInvocation,
     } as never);
-    const process = compileProjectWorkflows(structuredClone(TEST_SAIVAGE_CONFIG)).cardTypes.get('project')!;
+    const process = compileProjectWorkflows(structuredClone(TEST_SAIVAGE_CONFIG), { defaultPromptRoot: typedPromptRoot }).cardTypes.get('project')!;
     const terminal = nodeResultToolDefinition(process, 'node:plan');
     const tools = [...surfaceToolDefinitions(surface), terminal];
     const opts = { ...options(), tools, terminalToolOffered: ['emit_result'] };

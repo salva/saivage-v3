@@ -17,7 +17,7 @@ const OLD_REVIEW = 'X satisfies assignment A.';
 const brief = 'record:///brief.md?card=project';
 const status = 'record:///status.md?card=project';
 
-describe('real classic own-assignment review applicability', () => {
+describe('real typed own-assignment review applicability', () => {
   it.each(['A', 'B', 'C'] as const)('%s: refuses old promotion before effects and completes after fresh review', async (scenario) => {
     const root = mkdtempSync(join(tmpdir(), 'assignment-review-baseline-'));
     let app: App | null = null;

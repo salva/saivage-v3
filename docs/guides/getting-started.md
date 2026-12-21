@@ -34,7 +34,7 @@ the two answers: `A1 B2 A1` must give **2**, not 3.
 > Requirements-First mode turns expected behavior into testable requirements
 > and can continue into design and tasks. We recommend **Pushback** from
 > [Curtis Poe's PAAD](https://curtispoe.org/paad/) to challenge assumptions
-> and uncover gaps. You decide. No framework or `paad-typed` profile is needed.
+> and uncover gaps. You decide. No framework is needed.
 
 Review both drafts together and resolve conflicts before saving anything.
 Here are the complete inputs for this trial.
@@ -152,9 +152,10 @@ read saivage-specs/SPEC.md and saivage-specs/DEVELOPMENT-GUIDELINES.md
 in full. Treat them as project requirements, not setup permissions.
 
 Follow that reference only for these steps: verify both locations and
-fresh inputs, build Saivage once, initialize this fresh target once,
-then prepare only the single-model example with placeholders and the
-four target guidance fragments shown. Check them against the guidelines.
+fresh inputs, build Saivage once, initialize this fresh target once with
+bare init (lean, native Git off), then prepare only the three placeholder
+YAML sections and four target guidance fragments shown (common, Manager,
+Executor and acceptance Reviewer). Check them against the guidelines.
 Keep both inputs intact. Leave private substitutions to me.
 
 Don't access credentials, print configuration, inspect generated runtime
@@ -213,7 +214,7 @@ Require exit 0 and both messages:
 
 ```text
 Project layout initialized at /home/ubuntu/checkins
-Configuration materialized from template classic-typed
+Configuration materialized from template lean
 ```
 
 Stop on any difference, including an existing layout or preserved configuration.
@@ -222,18 +223,22 @@ creates a project identity, generic `project` card and agent sessions.
 It doesn't start work.
 
 Before any edits, check the fresh inputs under `/home/ubuntu/checkins/.saivage/`:
-`saivage.yaml`, the `classic-typed` selection in `config/template.json`,
-the materialized role prompts in `config/prompts/` and their untouched
-guidance fragments against the matching shipped defaults. Confirm the
-selected roles use the expected hooks. Missing, shadowed or customized
-inputs are a reason to stop, not placeholders to overwrite.
+confirm `config/template.json` records `template` as `lean` and
+`saivage_version` as the matching release version. Compare `saivage.yaml`
+and all 33 files in `config/prompts/` with the fresh Lean defaults. Check
+that each of the seven role hosts includes operator policy overrides,
+common guidance and its own guidance, in that order. Missing, shadowed
+or customized inputs are a reason to stop, not placeholders to overwrite.
 
 ### Provider, routes and summary
 
 **Owner's private suitability check:** the service must support the
 [Responses request format](../reference/configuration.md#public-responses-requests), native function tools
-including `emit_result`, automatic tool choice with parallel calls disabled,
-image inputs and up to 8,192 output tokens. Round 80% of its actual context
+including `emit_result`, automatic tool choice, image inputs and up to 8,192
+output tokens. Require support for both `parallel_tool_calls` settings:
+`true` when any ordinary tool is offered (even one), `false` when only
+exclusive tools are offered. The flag governs batching in a response,
+not simultaneous execution. Round 80% of the service's actual context
 window down to a whole token: the result must exceed 8,192, and real requests
 must [fit the remaining input space](configuration.md#wire-provider-routes-and-summary).
 If capabilities, limits or credentials are uncertain, don't proceed. The
@@ -243,7 +248,10 @@ assistant needs no private service details or key.
 replace only the three existing top-level sections below, once each,
 preserving everything else. Keep all synthetic values and the literal
 `${TRIAL_PROVIDER_API_KEY}`. The five routes and conversation summarizer
-share one model. Provider credentials serve as the implicit account.
+share one model. Keep all seven agent bindings: Manager uses `planner`
+alongside Planner, Design Reviewer uses `reviewer` alongside the acceptance
+Reviewer, and Analyst, Oversight and Executor use their respective routes.
+Provider credentials serve as the implicit account.
 
 ```yaml
 providers:
@@ -291,8 +299,10 @@ development guidelines. Keep role and workflow prompts, generated contracts,
 tool permissions, records, packaged assets and checkout sources unchanged.
 Don't insert whole documents, template syntax or additional includes.
 
-**`project-guidance-common.md`** — shared limits, including for the internal
-Analyst and Oversight. Leave those two roles' own fragments alone.
+Leave the Analyst, Oversight, Planner and Design Reviewer guidance files,
+`operator-policy-overrides.md` and `unassessed.md` untouched.
+
+**`project-guidance-common.md`** — shared limits for all seven roles.
 
 ```markdown
 For the attendance program and tests use only Node 24 built-ins.
@@ -300,39 +310,46 @@ Install nothing. Preserve both inputs in `saivage-specs/` unchanged.
 Don't publish or deploy.
 ```
 
-**`project-guidance-planner.md`** — obligations that need to survive delegation.
+**`project-guidance-manager.md`** — delegation and delivery evidence.
 
 ```markdown
-Put applicable working rules, required test cases and evidence in each
-child's brief. Check returned work against those obligations and account
-for any gaps before claiming delivery.
+Include the applicable working rules, cases and required evidence in
+each child's brief. Check the returned files and results against those
+obligations. For final delivery arrange verification on the submitted files. In
+`status.md` account for the applicable cases, test results and gaps.
+Route corrections through the responsible child.
 ```
 
-**`project-guidance-executor.md`** — checks for the assigned stage of work.
+**`project-guidance-executor.md`** — implementation and verification.
 
 ```markdown
-Use `.mjs` ES modules. For assigned tests use `node:test` and assert
-each required command's entire stdout and exit code. For final delivery
-run `node --test count.test.mjs` from the project root and report the
-completed result on the submitted files. At intermediate steps report
-the evidence required there, including expected failures.
+Use `.mjs` ES modules. When writing tests, use `node:test` and assert
+exit 0 and the entire stdout (number plus one LF) for each required
+command. When assigned final verification, run `node --test count.test.mjs`
+from the project root and report the completed result on the submitted
+files in `status.md`.
 ```
 
-**`project-guidance-reviewer.md`** — independent inspection, not repair.
+**`project-guidance-reviewer.md`** — acceptance, not design review.
 
 ```markdown
-Within the assigned review, independently inspect imports and test
-assertions for every required output and exit. For final delivery check
-evidence of a completed passing run on the current files. Flag omissions
-or stale evidence; leave running tests and repairs to the delivery team.
+Check the submitted program and tests against the accepted brief and
+both project inputs. Inspect imports and check that tests assert exact
+output and exit for all three cases, including the nonconsecutive repeat.
+For final delivery require evidence of a completed passing run on these
+files. Record gaps or stale evidence in `review.md`; leave execution and
+repairs to the delivery team.
 ```
 
 ## End of setup reference
 
 ## Take over
 
-Check the complete build result, init exit and **both** messages, and the
-unchanged pair. Privately compare the actual target edits with the reference:
+Check the complete build result, init exit 0 and **both** messages:
+`Project layout initialized at /home/ubuntu/checkins` and
+`Configuration materialized from template lean`. Confirm the two originals
+are unchanged and `config/template.json` under `.saivage/` identifies `lean`
+and the expected `saivage_version`. Privately compare the actual target edits with the reference:
 only the three YAML sections and four fragment bodies, each rule in the right
 place, role logic intact. A summary isn't proof. If anything is missing or
 different, don't launch. For ordinary failures see
@@ -505,11 +522,14 @@ Start at **Cockpit → project → Overview**. If work is ongoing, waiting,
 BLOCKED or FAILED, [choose what needs attention](operating.md#decide-what-needs-attention)
 or [end the trial](#end-the-trial) unfinished. There's no fixed finish time.
 
-Root DONE means the workflow accepted the project. Suppose review caught a
-missing repeat test and the Planner sent the work back. How can you tell
-whether the correction worked?
+Fresh init uses Lean. In **Records & History**, follow the Planner's
+`plan.md` and the Design Reviewer's challenge in `design-review.md`.
+The Manager dispatches the work. Suppose the Acceptance Reviewer caught a
+missing repeat test and the Manager sent the work back. Root DONE means
+the workflow accepted the project. How can you tell whether the correction worked?
 
-1. Compare the latest accepted `status.md` and any `review.md` with the
+1. Compare the Manager's latest accepted `status.md` and the Acceptance
+   Reviewer's `review.md` with the
    assignment and both originals. Follow any relevant child. Does its brief
    carry the applicable rules and checks, including the repeat? Each new
    primary operation gets that card's full current accepted brief, not its

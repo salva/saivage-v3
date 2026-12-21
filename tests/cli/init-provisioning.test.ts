@@ -34,10 +34,88 @@ function promptFiles(root:string):string[] {
   }).sort();
 }
 
+function customizeGuidance(root: string) {
+  const path = join(root, '.saivage/config/prompts/fragments/_shared/project-guidance-common.md');
+  const bytes = Buffer.concat([readFileSync(path), Buffer.from('\n\n')]);
+  writeFileSync(path, bytes);
+  return { path, bytes };
+}
+
+function checkInstallation(root: string, profile: 'classic-typed' | 'classic-git') {
+  const template = resolveSystemTemplate(profile);
+  const installed = join(root, '.saivage/config/prompts');
+  const source = promptFiles(template.promptRoot);
+  const destinations = source.map(path => join(installed, path.slice(template.promptRoot.length)));
+  expect(promptFiles(installed)).toEqual(destinations);
+  source.forEach((path, i) => expect(readFileSync(destinations[i]!)).toEqual(readFileSync(path)));
+  expect(JSON.parse(readFileSync(join(root, '.saivage/config/template.json'), 'utf8')))
+    .toEqual({ template: profile, saivage_version: SAIVAGE_VERSION });
+  const { workflows } = createResolvedConfigAuthority({
+    path: join(root, '.saivage/saivage.yaml'), projectRoot: root, interpolationEnvironment: {},
+  }).loadEffective();
+  const project = readCard(root, 'project')!;
+  const { name, format, schema, bootstrap, declared } = workflows.cardTypes.get('project')!.bootstrapRecord;
+  expect(readCurrentAuthoredRecord(root, project, { filename: name, format, schema, bootstrap, declared })?.accepted?.content).toMatch(/\S/);
+  for (const agent of ['planner', 'reviewer', 'executor', 'manager', 'design-reviewer']) {
+    const required = ['planner', 'reviewer'].includes(agent) || (agent === 'executor' && profile === 'classic-git');
+    expect(existsSync(cardConversationVersionIndexFile(root, 'project', agent))).toBe(required);
+    if (required) expect(readConversationCatalog(root, cardAgentSessionId(agent, 'project')).versions).toEqual([]);
+  }
+  expect(readConversationCatalog(root, globalAgentSessionId('analyst')).versions).toEqual([]);
+  expect(existsSync(globalAgentConversationVersionIndexFile(root, 'oversight'))).toBe(false);
+}
+
 describe('init provisioning before-effects admission', () => {
-  it('bootstraps Lean from the installed closure and refuses a missing unvisited design session', () => {
+  it.each(['classic', 'paad-typed', 'newloop', 'newloop2'])('rejects retired %s even with matching provenance', profile => {
+    const root = mkdtempSync(join(tmpdir(), 'init-retired-'));
+    const path = join(root, '.saivage/saivage.yaml');
+    const marker = join(root, '.saivage/config/template.json');
+    const yaml = stringify(resolveSystemTemplate('lean').config);
+    const metadata = JSON.stringify({ template: profile, saivage_version: SAIVAGE_VERSION });
+    for (const retained of [false, true]) {
+      if (retained) {
+        mkdirSync(join(root, '.saivage/config'), { recursive: true });
+        writeFileSync(path, yaml);
+        writeFileSync(marker, metadata);
+      }
+      const result = init(root, ['--profile', profile]);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe('');
+      expect(result.stderr).toContain(`Unknown template '${profile}'. Available templates: lean, classic-typed, classic-git.`);
+      expect(existsSync(path)).toBe(retained);
+      expect(existsSync(marker)).toBe(retained);
+      for (const item of ['project.json','cards','agents','config/prompts'])
+        expect(existsSync(join(root, '.saivage', item))).toBe(false);
+    }
+    expect(init(root).status).toBe(0);
+    expect(readFileSync(path, 'utf8')).toBe(yaml);
+    expect(readFileSync(marker, 'utf8')).toBe(metadata);
+    expect(existsSync(join(root, '.saivage/config/prompts'))).toBe(false);
+  });
+
+  it.each([undefined, '{"template":"lean"}'])('requires strict provenance only for explicit selection (%s)', metadata => {
+    const root = mkdtempSync(join(tmpdir(), 'init-marker-'));
+    mkdirSync(join(root, '.saivage/config'), { recursive: true });
+    const path = join(root, '.saivage/saivage.yaml');
+    const marker = join(root, '.saivage/config/template.json');
+    const yaml = stringify(resolveSystemTemplate('lean').config);
+    writeFileSync(path, yaml);
+    if (metadata) writeFileSync(marker, metadata);
+    const result = init(root, ['--profile', 'lean']);
+    expect(result.status).toBe(1);
+    if (!metadata) expect(result.stderr).toContain('without template selection metadata');
+    for (const item of ['project.json','cards','agents','config/prompts'])
+      expect(existsSync(join(root, '.saivage', item))).toBe(false);
+    expect(init(root).status).toBe(0);
+    expect(existsSync(marker)).toBe(Boolean(metadata));
+    if (metadata) expect(readFileSync(marker, 'utf8')).toBe(metadata);
+    expect(readFileSync(path, 'utf8')).toBe(yaml);
+  });
+  it.each([false,true])('bootstraps Lean (explicit=%s) from the installed closure and refuses a missing unvisited design session', explicit => {
     const root = mkdtempSync(join(tmpdir(), 'init-lean-'));
-    expect(init(root, ['--profile', 'lean']).status).toBe(0);
+    const result = init(root, explicit ? ['--profile', 'lean'] : []);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe(`Project layout initialized at ${root}\nConfiguration materialized from template lean\n`);
     const template = resolveSystemTemplate('lean');
     const path = join(root, '.saivage/saivage.yaml');
     expect(parse(readFileSync(path, 'utf8'))).toEqual(template.config);
@@ -70,12 +148,14 @@ describe('init provisioning before-effects admission', () => {
     expect(refused.stderr).toContain("Required conversation index for current configured session 'agent:design-reviewer:project' is missing");
     expect(existsSync(required)).toBe(false);
   });
-  it('materializes and bootstraps the complete typed default through no-profile public init',()=>{
+  it('materializes and bootstraps the complete typed template through explicit public init',()=>{
     const root=mkdtempSync(join(tmpdir(),'init-default-'));
-    const result=init(root);
+    const result=init(root,['--profile','classic-typed']);
     if(result.status!==0)throw new Error(result.stderr);
+    expect(result.stdout).toBe(`Project layout initialized at ${root}\nConfiguration materialized from template classic-typed\n`);
     const configPath=join(root,'.saivage/saivage.yaml');
     const config=parse(readFileSync(configPath,'utf8'));
+    checkInstallation(root, 'classic-typed');
     const typed = resolveSystemTemplate('classic-typed').config;
     expect(config.agents.reviewer.project_descendant_delivery).toBe('on_demand');
     expect(config.card_types).toEqual(typed.card_types);
@@ -112,6 +192,7 @@ describe('init provisioning before-effects admission', () => {
     const beforeTip = git('rev-parse','HEAD');
     const result = init(root, ['--profile','classic-git',...values]);
     if (result.status !== 0) throw new Error(result.stderr);
+    expect(result.stdout).toBe(`Project layout initialized at ${root}\nConfiguration materialized from template classic-git\n`);
     expect(git('branch','--show-current')).toBe('main');
     expect(git('rev-parse','HEAD')).toBe(beforeTip);
     expect(git('status','--porcelain')).toBe('');
@@ -122,12 +203,19 @@ describe('init provisioning before-effects admission', () => {
     expect(before[1]!.toString()).toContain('classic-git');
     expect(before[3]!.toString()).toContain('"origin":"bootstrap"');
     expect(before[3]!.toString()).toContain('"commissioned"');
+    checkInstallation(root, 'classic-git');
+    const refs = git('show-ref');
+    const guidance = customizeGuidance(root);
+    expect(init(root).status).toBe(0);
+    expect(init(root,values).status).toBe(0);
     const retained = init(root, ['--profile','classic-git',...values]);
     if (retained.status !== 0) throw new Error(retained.stderr);
     expect(paths.map(path => readFileSync(path))).toEqual(before);
     const mismatched = [...values]; mismatched[1] = 'other-delivery';
     expect(init(root,mismatched).stderr).toContain('conflicts with the existing source policy');
     expect(paths.map(path => readFileSync(path))).toEqual(before);
+    expect(git('show-ref')).toBe(refs);
+    expect(readFileSync(guidance.path)).toEqual(guidance.bytes);
   });
   it.each([
     {
@@ -161,33 +249,26 @@ describe('init provisioning before-effects admission', () => {
     for (const path of ['project.json', 'cards', 'agents'])
       expect(existsSync(join(directory, path))).toBe(false);
   });
-  it.each(['classic', 'classic-typed', 'paad-typed', 'newloop', 'newloop2', 'lean'])('preserves existing %s selection without default reselection and refuses explicit profile conflicts', (profile) => {
+  it.each(['classic-typed', 'lean'])('preserves existing %s selection without default reselection and refuses explicit profile conflicts', (profile) => {
     const root = mkdtempSync(join(tmpdir(), 'init-profile-'));
     expect(init(root, ['--profile', profile]).status).toBe(0);
     const configPath = join(root, '.saivage/saivage.yaml');
     const config = parse(readFileSync(configPath, 'utf8'));
     expect(config.models.routes.planner).toEqual(freshPlanner);
-    if (profile === 'classic-typed' || profile === 'lean') {
-      delete config.agents.reviewer.project_descendant_delivery;
-      config.models.routes.planner.candidates = ['operator-planner'];
-      writeFileSync(configPath, stringify(config));
-    }
+    delete config.agents.reviewer.project_descendant_delivery;
+    config.models.routes.planner.candidates = ['operator-planner'];
+    writeFileSync(configPath, stringify(config));
     const metadata = join(root, '.saivage/config/template.json');
     const head = join(root, '.saivage/cards/project/card-head.json');
     const paths=[configPath, metadata, head,...promptFiles(join(root,'.saivage/config/prompts'))];
+    customizeGuidance(root);
     const before = paths.map(path => readFileSync(path));
     expect(before[1]!.toString()).toContain(profile);
-    if(profile==='newloop2') {
-      expect(before[0]!.toString()).toContain('frame-plan');
-      expect(before[0]!.toString()).toContain('debt-assessment');
-      expect(existsSync(join(root,'.saivage/config/prompts/process/_shared/debt-assessment.md'))).toBe(true);
-      expect(existsSync(join(root,'.saivage/config/prompts/process/ops/ops-execute.md'))).toBe(true);
-    }
     expect(init(root).status).toBe(0);
     expect(paths.map(path => readFileSync(path))).toEqual(before);
     expect(init(root,['--profile',profile]).status).toBe(0);
     expect(paths.map(path => readFileSync(path))).toEqual(before);
-    const conflict = init(root, ['--profile', profile==='classic'?'classic-typed':'classic']);
+    const conflict = init(root, ['--profile', profile==='lean'?'classic-typed':'lean']);
     expect(conflict.status).toBe(1);
     expect(conflict.stderr).toContain('conflicts with the existing template selection');
     expect(paths.map(path => readFileSync(path))).toEqual(before);
@@ -197,11 +278,11 @@ describe('init provisioning before-effects admission', () => {
     expect(paths.map(path => readFileSync(path))).toEqual(before);
   });
 
-  it.each([undefined,'classic','lean'] as const)('compiles selected %s overrides before materializing any configuration or bundle prompts', (profile) => {
+  it.each([undefined,'classic-typed','lean'] as const)('compiles selected %s overrides before materializing any configuration or bundle prompts', (profile) => {
     const root = mkdtempSync(join(tmpdir(), 'init-invalid-prompt-'));
     const prompts = join(root, '.saivage/config/prompts/process/_shared');
     mkdirSync(prompts, { recursive: true });
-    const path=join(prompts, profile === 'lean' ? 'manage.md' : profile==='classic'?'plan.md':'specialized-plan.md');
+    const path=join(prompts, profile === 'classic-typed' ? 'specialized-plan.md' : 'manage.md');
     writeFileSync(path, '');
     const result = init(root,profile?['--profile',profile]:[]);
     expect(result.status).toBe(1);
@@ -214,7 +295,7 @@ describe('init provisioning before-effects admission', () => {
     expect(promptFiles(join(root,'.saivage/config/prompts'))).toEqual([path]);
   });
 
-  it.each(['newloop', 'lean'])('rejects native provisioning for fresh %s before materialization', profile => {
+  it.each(['classic-typed', 'lean'])('rejects native provisioning for fresh %s before materialization', profile => {
     const root = mkdtempSync(join(tmpdir(), `init-${profile}-off-`));
     const result = init(root, ['--profile', profile, ...values]);
     expect(result.status).toBe(1);

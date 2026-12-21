@@ -26,7 +26,7 @@ test.each(['native-direct','native-reviewed','native-replan','off-direct','off-r
   const guidance = join(root,'.saivage/config/prompts/fragments/_shared'); mkdirSync(guidance,{recursive:true});
   for(const role of ['planner','executor','reviewer']) writeFileSync(join(guidance,`project-guidance-${role}.md`),
     'Synthetic project scope: preserve the documented test oracle; this guidance does not authorize accepting diagnostic observations as product evidence.');
-  const init = publicNativeCli(root,'init',...(native?nativeOptions:['--profile','classic']));
+  const init = publicNativeCli(root,'init',...(native?nativeOptions:['--profile','classic-typed']));
   if(init.status!==0) throw new Error(init.stderr);
   const config=effectiveSaivageConfigSchema.parse(parse(readFileSync(join(root,'.saivage/saivage.yaml'),'utf8')));
   config.models=structuredClone(TEST_SAIVAGE_CONFIG.models); config.providers=structuredClone(TEST_SAIVAGE_CONFIG.providers);
@@ -36,7 +36,7 @@ test.each(['native-direct','native-reviewed','native-replan','off-direct','off-r
   const workflows=bindRuntimeWorkflows(compiled,new ModelRouter(registry),registry,config.compaction.context_utilization_fraction,{internalAnalystEnabled:true});
   const cards=new CardService(root,compiled,NO_FRESHNESS_EFFECTS);
   const goal=cards.create({parent:'project',type:'goal',title:'Bounded aggregate',bootstrap_content:'Preserve the documented oracle.',created_by:'analyst',bootstrap_author:{kind:'agent',agent:'analyst'}});
-  const leaf=cards.create({parent:goal.id,type:'code',title:'Bounded leaf',bootstrap_content:'Complete a no-source-change qualification.',created_by:'planner',bootstrap_author:{kind:'agent',agent:'planner'}});
+  const leaf=cards.create({parent:goal.id,type:'doc',title:'Bounded leaf',bootstrap_content:'Complete a no-source-change qualification.',created_by:'planner',bootstrap_author:{kind:'agent',agent:'planner'}});
   const processes=createTestProcessRunner(root), counts=new Map<string,number>();
   const renders:unknown[]=[];
   let rootCandidate: unknown;

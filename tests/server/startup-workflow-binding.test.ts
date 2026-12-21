@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { describe, expect, it } from '@jest/globals';
 import { readFileSync } from 'node:fs';
@@ -21,7 +22,7 @@ function config(): SaivageConfig {
 describe('startup workflow binding authority', () => {
   function bind(source: SaivageConfig, internalAnalystEnabled = true) {
     const registry = new ProviderRegistry(source);
-    return bindRuntimeWorkflows(compileProjectWorkflows(source), new ModelRouter(registry), registry, 0.8, { internalAnalystEnabled });
+    return bindRuntimeWorkflows(compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot }), new ModelRouter(registry), registry, 0.8, { internalAnalystEnabled });
   }
 
   it('checks disabled Oversight and card agents but not external-only Analyst or unused declarations', () => {
@@ -74,10 +75,10 @@ describe('startup workflow binding authority', () => {
     source.oversight.enabled = false;
     source.models.routes.analyst!.candidates = ['missing-analyst'];
     const registry = new ProviderRegistry(source);
-    const bound = bindRuntimeWorkflows(compileProjectWorkflows(source), new ModelRouter(registry), registry, source.compaction.context_utilization_fraction, { internalAnalystEnabled: false });
+    const bound = bindRuntimeWorkflows(compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot }), new ModelRouter(registry), registry, source.compaction.context_utilization_fraction, { internalAnalystEnabled: false });
     expect([...bound.agentBindings.keys()]).toEqual(['oversight', 'planner', 'reviewer', 'executor']);
     source.models.routes.oversight!.candidates = ['missing-oversight'];
-    expect(() => bindRuntimeWorkflows(compileProjectWorkflows(source), new ModelRouter(registry), registry, source.compaction.context_utilization_fraction, { internalAnalystEnabled: false })).toThrow(/oversight/);
+    expect(() => bindRuntimeWorkflows(compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot }), new ModelRouter(registry), registry, source.compaction.context_utilization_fraction, { internalAnalystEnabled: false })).toThrow(/oversight/);
   });
   it('completes binding in production composition before actor-capable services are constructed', () => {
     const composition = readFileSync(new URL('../../src/server/composition/server-services.ts', import.meta.url), 'utf8');
@@ -93,7 +94,7 @@ describe('startup workflow binding authority', () => {
     source.models.equivalents = [['test-model', 'equivalent-model', 'failover-model']];
     source.models.failover = { 'test-model': ['failover-model'] };
     source.providers.test!.models = ['test-model', 'equivalent-model', 'failover-model', 'mutated-model'];
-    const structural = compileProjectWorkflows(source);
+    const structural = compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot });
     expect(structural.analyst.model.orderedModelIds).toEqual(['test-model', 'equivalent-model', 'failover-model']);
 
     source.models.routes.analyst = { candidates: ['mutated-model'], temperature: 0.9, max_tokens: 99 };
@@ -110,7 +111,7 @@ describe('startup workflow binding authority', () => {
     const source = config();
     source.agents.analyst!.capabilities.grants = [];
     source.agents.analyst!.skills = false;
-    const structural = compileProjectWorkflows(source);
+    const structural = compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot });
     const requests: unknown[] = [];
     const router = {
       resolveModels(modelIds: readonly string[], request: unknown) {
@@ -143,7 +144,7 @@ describe('startup workflow binding authority', () => {
     const source=config();
     source.models.routes.unused={candidates:['missing-unused-model'],temperature:0,max_tokens:100};
     source.agents.unused={prompt:{ reference: 'executor', compactable: true },capabilities:{format_version:3,grants:[]},model_route:'unused',skills:false,session:'card'};
-    const structural=compileProjectWorkflows(source);
+    const structural=compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot });
     const order:string[]=[];
     const router={resolveModels(modelIds:readonly string[]){order.push(modelIds[0]!);return [{provider:'test',account:null,model:modelIds[0]!}];}} as unknown as ModelRouter;
     const registry=new ProviderRegistry(source);
@@ -168,7 +169,7 @@ describe('startup workflow binding authority', () => {
     for (const edge of Object.values(source.card_types.code!.workflow.nodes.execute!.edges)) {
       if ('target' in edge && 'terminal' in edge.target) edge.target.export_records = [];
     }
-    const structural = compileProjectWorkflows(source);
+    const structural = compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot });
     const requests: unknown[] = [];
     const providerRegistry = new ProviderRegistry(source);
     const router = new ModelRouter(providerRegistry);
@@ -193,7 +194,7 @@ describe('startup workflow binding authority', () => {
       'output-ineligible-model': { contextWindowTokens: 2_000_000, maxOutputTokens: 1_000 },
     };
     source.providers.uncapped = { models: ['unknown-model'], capabilities: { transportProtocol: 'openai-chat-completions', toolsMode: 'native', exclusiveToolChoiceSupport: 'native' } };
-    const structural = compileProjectWorkflows(source);
+    const structural = compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot });
     const registry = new ProviderRegistry(source);
     const bound = bindRuntimeWorkflows(structural, new ModelRouter(registry), registry, 0.8, { internalAnalystEnabled: true });
     const binding = runtimeAgentBinding(bound, 'analyst');
@@ -210,7 +211,7 @@ describe('startup workflow binding authority', () => {
         capabilities: { transportProtocol: 'openai-chat-completions', toolsMode: 'native', exclusiveToolChoiceSupport: 'native' },
       },
     };
-    const structural = compileProjectWorkflows(source);
+    const structural = compileProjectWorkflows(source, { defaultPromptRoot: typedPromptRoot });
     const registry = new ProviderRegistry(source);
     expect(() => bindRuntimeWorkflows(structural, new ModelRouter(registry), registry, 0.8, { internalAnalystEnabled: true })).toThrow(/no configured candidate with positive usable input capacity/u);
   });

@@ -1,3 +1,4 @@
+import { typedPromptRoot } from '../helpers/system-template-config.js';
 import { bindToolProvider } from '../helpers/bind-tool-provider.js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { createHash } from 'node:crypto';
@@ -270,7 +271,7 @@ describe('WebProvider', () => {
       const absent = condition === 'no-write' ? 'write' : 'webfetch';
       config.agents.analyst!.capabilities.grants = config.agents.analyst!.capabilities.grants.map((grant) => ({ ...grant, tools: grant.tools.filter((tool) => tool !== absent) })).filter((grant) => grant.tools.length > 0);
     }
-    const cards = new ConfiguredCardService(root, compileProjectWorkflows(config));
+    const cards = new ConfiguredCardService(root, compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }));
     cards.setStatus('project', 'running');
     cards.commitActivationOutcome('project', { status: 'blocked', summary: 'blocked', result: workflowResult('BLOCKED', 'blocked') }, '2026-10-02T00:00:00.000Z');
     cards.setStatus('project', 'changed');

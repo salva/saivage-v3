@@ -1,8 +1,10 @@
 # Lean
 
-Choose `saivage init --profile lean` on a fresh target for separate design and
+Fresh `saivage init` (or `saivage init --profile lean`) separates design and
 delivery decisions without a fixed sequence of stages on every leaf. Native Git
-is off. The default remains `classic-typed`; init cannot switch an existing project.
+is off. Choose `classic-typed` for staged leaves or `classic-git` for
+provisioned native Git. Init cannot switch an existing project; check
+[state adoption](../../../../docs/runbook/state-adoption.md#selected-configuration-and-prompts) first.
 
 On a project or goal, follow the accepted records in **Records & History**:
 

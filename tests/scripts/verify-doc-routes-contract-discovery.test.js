@@ -107,6 +107,9 @@ describe('verify-doc-routes operator contract discovery', () => {
     expect(output).toContain('src/contracts/operator-api-core.ts');
     expect(output).toContain('src/contracts/operator-api-availability.ts');
     expect(output).toContain('src/config/system-templates/classic-shared.ts');
+    for (const profile of ['lean', 'classic-typed', 'classic-git']) {
+      expect(output).toContain(`src/config/system-templates/${profile}/template.ts`);
+    }
     expect(output).toContain('src/contracts/index.ts');
     expect(output).toContain('src/contracts/oversight-tool-policy.ts');
   }, 15000);

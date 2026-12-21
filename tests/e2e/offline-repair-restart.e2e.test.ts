@@ -17,8 +17,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { App } from '../../src/boot/app.js';
 import { CardService } from '../../src/cards/card-service.js';
-import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
-import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.js';
 import {
   compileProjectWorkflows,
   cardProcessEntryForStatus,
@@ -72,16 +70,11 @@ afterEach(async () => {
   jest.restoreAllMocks();
   while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true });
 });
-function fixture(port: number, customize?: Parameters<typeof productionTestConfig>[1], profile: 'classic-typed'|'classic' = 'classic-typed') {
+function fixture(port: number, customize?: Parameters<typeof productionTestConfig>[1]) {
   const outside = mkdtempSync(join(tmpdir(), 'repair-restart-'));
   roots.push(outside);
   const root = join(outside, 'project');
-  const template=resolveSystemTemplate(profile);
-  const config = productionTestConfig(port, value=>{
-    value.card_types=effectiveSaivageConfigSchema.parse(structuredClone(template.config)).card_types;
-    customize?.(value);
-  });
-  cpSync(template.promptRoot,join(root,'.saivage/config/prompts'),{recursive:true});
+  const config = productionTestConfig(port, customize);
   writeProductionConfig(root, config);
   initializeProject(root);
   return {
@@ -494,8 +487,8 @@ it('spawned child discard preserves namespace/sibling/parent; restart launches n
   const port = await listen(provider);
   try {
     const f = fixture(port, (value) => {
-      value.card_types.code.permitted_child_types = ['code'];
-      for (const type of ['project', 'code']) {
+      value.card_types.doc.permitted_child_types = ['doc'];
+      for (const type of ['project', 'doc']) {
         for (const record of Object.values(value.card_types[type]!.records))
           record.initialization = null;
         for (const node of Object.values(value.card_types[type]!.workflow.nodes)) {
@@ -507,19 +500,19 @@ it('spawned child discard preserves namespace/sibling/parent; restart launches n
           }
         }
       }
-    }, 'classic');
+    });
     cards = f.cards;
-    const child = create(cards);
+    const child = create(cards, 'doc');
     childId = child.id;
-    const descendant = create(cards, 'code', child.id);
-    const sibling = create(cards);
+    const descendant = create(cards, 'doc', child.id);
+    const sibling = create(cards, 'doc');
     const preserved = snapshot([
       cardHeadFile(f.root, 'project'),
       cardHeadFile(f.root, descendant.id),
       cardHeadFile(f.root, sibling.id),
     ]);
     breakHeads(f.root, child.id);
-    const result = await repair(f, `card:${child.id}`, ['--discard-card', '--card-type', 'code']);
+    const result = await repair(f, `card:${child.id}`, ['--discard-card', '--card-type', 'doc']);
     expect(result.code).toBe(0);
     unchanged(preserved);
     expect(cards.read(descendant.id)).toBeNull();

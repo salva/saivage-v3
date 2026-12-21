@@ -1,8 +1,8 @@
+import { typedPromptRoot, installTypedPrompts } from '../helpers/system-template-config.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import {
   appendFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -47,9 +47,8 @@ import { compileProjectWorkflows } from '../../src/runtime/card-process/card-pro
 import { effectiveSaivageConfigSchema } from '../../src/schemas/saivage-config.js';
 import { agentMessageSchema, cardAgentSessionId } from '../../src/schemas/index.js';
 import { testRecordDefinition } from '../helpers/record-definitions.js';
-import { TEST_SAIVAGE_CONFIG } from '../helpers/test-saivage-config.js';
-import { specializedCardTypes } from '../helpers/specialized-config.js';
-import { resolveSystemTemplate } from '../../src/config/system-templates/registry.js';
+import { TEST_SAIVAGE_CONFIG, textChatConfig } from '../helpers/test-saivage-config.js';
+import { DEFAULT_SAIVAGE_CONFIG } from '../../src/config/system-templates/registry.js';
 import { McpManager } from '../../src/mcp/mcp-manager.js';
 import { SyncHub } from '../../src/server/sync-hub.js';
 import { LiveSyncSocket } from '../../src/server/live-sync-socket.js';
@@ -64,7 +63,7 @@ import { appendAppLogEntry } from '../../src/persistence/app-log.js';
 import { cardHeadFile, providerExchangeFile } from '../../src/persistence/layout.js';
 import { ModelRouter } from '../../src/agents/model-router.js';
 
-// Startup fixtures now compile and admit the full typed default workflow closure.
+// Startup fixtures now compile and admit the full explicit typed workflow closure.
 jest.setTimeout(30_000);
 const roots: string[] = [];
 const apps: App[] = [];
@@ -80,7 +79,7 @@ describe('application startup generated-state admission', () => {
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
     config.oversight.enabled = false;
     replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), config);
-    const workflows = compileProjectWorkflows(config);
+    const workflows = compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot });
     publishInitialProjectRuntime(root, workflows);
     const cards = new CardService(root, workflows);
     cards.setStatus('project', 'running');
@@ -144,7 +143,7 @@ describe('application startup generated-state admission', () => {
 
   it('ignores stray Oversight evidence when its optional exact index is absent', async () => {
     const root = projectRoot();
-    publishInitialProjectRuntime(root, compileProjectWorkflows(TEST_SAIVAGE_CONFIG));
+    publishInitialProjectRuntime(root, compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot }));
     const evidence = providerExchangeFile(root, 'agent:oversight:global');
     mkdirSync(dirname(evidence), { recursive: true });
     writeFileSync(evidence, '{"complete":"invalid"}\n');
@@ -159,7 +158,7 @@ describe('application startup generated-state admission', () => {
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
     config.oversight.enabled = false;
     replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), config);
-    publishInitialProjectRuntime(root, compileProjectWorkflows(config));
+    publishInitialProjectRuntime(root, compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }));
     initializeMissingConversation(root, 'agent:oversight:global');
     const index = globalAgentConversationVersionIndexFile(root, 'oversight');
     const before = readFileSync(index);
@@ -173,7 +172,7 @@ describe('application startup generated-state admission', () => {
 
   it('fails closed on a malformed optional Oversight index before card correction or MCP', async () => {
     const root = projectRoot();
-    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot });
     publishInitialProjectRuntime(root, workflows);
     const cards = new CardService(root, workflows);
     cards.setStatus('project', 'running');
@@ -195,7 +194,7 @@ describe('application startup generated-state admission', () => {
       const config = structuredClone(TEST_SAIVAGE_CONFIG);
       config.oversight.enabled = false;
       replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), config);
-      publishInitialProjectRuntime(root, compileProjectWorkflows(config));
+      publishInitialProjectRuntime(root, compileProjectWorkflows(config, { defaultPromptRoot: typedPromptRoot }));
       const sessionId = 'agent:oversight:global' as const;
       const index = globalAgentConversationVersionIndexFile(root, 'oversight');
       if (initiallyEstablished) initializeMissingConversation(root, sessionId);
@@ -231,7 +230,7 @@ describe('application startup generated-state admission', () => {
   );
   it('consumes all running configured session tails before leaf-to-root correction, including the non-current reviewer', async () => {
     const root = projectRoot();
-    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot });
     publishInitialProjectRuntime(root, workflows);
     const cards = new CardService(root, workflows);
     const child = cards.create({
@@ -282,7 +281,7 @@ describe('application startup generated-state admission', () => {
 
   it('strictly consumes a formerly used stopped child without corrective append, retaining an unmatched call', async () => {
     const root = projectRoot();
-    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot });
     publishInitialProjectRuntime(root, workflows);
     const cards = new CardService(root, workflows);
     const child = cards.create({
@@ -381,7 +380,7 @@ describe('application startup generated-state admission', () => {
 
   it('settles the interrupted chain before MCP reconciliation and retains correction after a later MCP failure', async () => {
     const root = projectRoot();
-    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot });
     publishInitialProjectRuntime(root, workflows);
     const cards = new CardService(root, workflows);
     cards.setStatus('project', 'running');
@@ -404,7 +403,7 @@ describe('application startup generated-state admission', () => {
 
   it('rejects invalid linked topology before MCP reconciliation and disposes inert transports', async () => {
     const root = projectRoot();
-    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot });
     publishInitialProjectRuntime(root, workflows);
     const cards = new CardService(root, workflows);
     const left = cards.create({
@@ -446,7 +445,7 @@ describe('application startup generated-state admission', () => {
         config.oversight.enabled = false;
         replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), config);
       }
-      const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+      const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot });
       publishInitialProjectRuntime(root, workflows);
       const cards = new CardService(root, workflows);
       cards.setStatus('project', 'running');
@@ -525,7 +524,7 @@ describe('application startup generated-state admission', () => {
 
   it('rejects missing indexed Oversight content rather than treating Oversight as absent', async () => {
     const root = projectRoot();
-    publishInitialProjectRuntime(root, compileProjectWorkflows(TEST_SAIVAGE_CONFIG));
+    publishInitialProjectRuntime(root, compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot }));
     initializeMissingConversation(root, 'agent:oversight:global');
     appendConversationBatch(
       { projectRoot: root },
@@ -553,7 +552,7 @@ describe('application startup generated-state admission', () => {
     'rejects a missing indexed required %s segment through unchanged canonical admission',
     async (agentName) => {
       const root = projectRoot();
-      const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+      const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot });
       publishInitialProjectRuntime(root, workflows);
       const sessionId = agentName === 'analyst' ? 'agent:analyst:global' : 'agent:planner:project';
       if (agentName === 'analyst')
@@ -598,7 +597,7 @@ describe('application startup generated-state admission', () => {
 
   it('rejects ordinary start without project authority before optional effects and releases the lifecycle lock', async () => {
     const root = projectRoot();
-    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+    const workflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot });
     publishInitialProjectRuntime(root, workflows);
     const timestamp = '2026-08-14T00:00:00.000Z';
     appendConversationBatch({ projectRoot: root }, [
@@ -666,7 +665,7 @@ describe('application startup generated-state admission', () => {
     'rejects $label with a newly configured missing session before server-owned effects',
     async ({ createRuntime }) => {
       const root = projectRoot();
-      const originalWorkflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG);
+      const originalWorkflows = compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot });
       publishInitialProjectRuntime(root, originalWorkflows);
       const cards = new CardService(root, originalWorkflows);
       const child = cards.create({
@@ -740,7 +739,7 @@ describe('application startup generated-state admission', () => {
 
   it('admits retained state after a never-used Oversight selection change and ignores unused declarations', async () => {
     const root = projectRoot();
-    publishInitialProjectRuntime(root, compileProjectWorkflows(TEST_SAIVAGE_CONFIG));
+    publishInitialProjectRuntime(root, compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot }));
     const config = structuredClone(TEST_SAIVAGE_CONFIG);
     config.agents['oversight-v2'] = { ...config.agents.oversight! };
     config.agents.oversight!.capabilities.grants = config.agents.oversight!.capabilities.grants.map((grant) => ({ ...grant, tools: grant.tools.filter(tool => tool !== 'queue_notification') })).filter((grant) => grant.tools.length > 0);
@@ -849,14 +848,29 @@ describe('application startup generated-state admission', () => {
     },
   );
 
+  it.each(['lean', 'typed-omission', 'typed-hole'])('starts only coherent retained inputs: %s', async mode => {
+    const root = mkdtempSync(join(tmpdir(), 'startup-profiles-'));
+    roots.push(root);
+    createProjectIdentity(root, 'Startup selection');
+    const config = mode === 'lean' ? textChatConfig(DEFAULT_SAIVAGE_CONFIG) : structuredClone(TEST_SAIVAGE_CONFIG);
+    if (mode === 'typed-hole') {
+      installTypedPrompts(root);
+      unlinkSync(join(root, '.saivage/config/prompts/process/_shared/specialized-plan.md'));
+    } else Reflect.deleteProperty(config, 'card_types');
+    replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), config);
+    if (mode !== 'lean') {
+      await expect(start(root, true)).rejects.toThrow(/workflow compilation failed/);
+      expect(existsSync(saivageCardsRoot(root))).toBe(false);
+      return;
+    }
+    const app = await start(root, true);
+    apps.push(app);
+    expect(app.environment.config.card_types).toEqual(DEFAULT_SAIVAGE_CONFIG.card_types);
+    expect(app.environment.workflows.cardTypes.get('project')!.notificationRecipient).toBe('manager');
+  });
+
   it('boots a newly published runtime with the explicit specialized compiled authority', async () => {
     const root = projectRoot();
-    replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), selectedSpecializedConfig());
-    cpSync(
-      resolveSystemTemplate('classic-typed').promptRoot,
-      join(root, '.saivage', 'config', 'prompts'),
-      { recursive: true },
-    );
     const app = await start(root, true);
     apps.push(app);
     expect(app.environment.config.card_types.test!.workflow.nodes).toHaveProperty('add-coverage');
@@ -874,7 +888,7 @@ describe('application startup generated-state admission', () => {
 
   it('fails startup on a present empty declared optional stream without changing it', async () => {
     const root = projectRoot();
-    publishInitialProjectRuntime(root, compileProjectWorkflows(TEST_SAIVAGE_CONFIG));
+    publishInitialProjectRuntime(root, compileProjectWorkflows(TEST_SAIVAGE_CONFIG, { defaultPromptRoot: typedPromptRoot }));
     const stream = cardRecordHeadFile(
       root,
       'project',
@@ -886,10 +900,10 @@ describe('application startup generated-state admission', () => {
     expect(existsSync(runtimeProcessLockFile(root))).toBe(false);
   });
 
-  it('rejects retained explicit-family authority after selecting standard before optional effects and releases the lifecycle lock', async () => {
+  it('rejects retained explicit-family authority after selecting classic-typed before optional effects and releases the lifecycle lock', async () => {
     const root = projectRoot();
     const explicitConfig = explicitFixtureFamilyConfig();
-    const explicitWorkflows = compileProjectWorkflows(explicitConfig);
+    const explicitWorkflows = compileProjectWorkflows(explicitConfig, { defaultPromptRoot: typedPromptRoot });
     replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), explicitConfig);
     publishInitialProjectRuntime(root, explicitWorkflows);
     new CardService(root, explicitWorkflows).create({
@@ -901,7 +915,7 @@ describe('application startup generated-state admission', () => {
     });
     expect(() => initializeAndValidateCurrentGeneratedState(root, explicitWorkflows)).not.toThrow();
 
-    replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), selectedStandardConfig());
+    replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), TEST_SAIVAGE_CONFIG);
     const timestamp = '2026-08-14T00:00:00.000Z';
     appendConversationBatch({ projectRoot: root }, [
       agentMessageSchema.parse({
@@ -947,6 +961,7 @@ function projectRoot(): string {
   const root = mkdtempSync(join(tmpdir(), 'saivage-app-startup-'));
   roots.push(root);
   createProjectIdentity(root, 'Startup test');
+  installTypedPrompts(root);
   replaceConfigYaml(join(root, '.saivage', 'saivage.yaml'), TEST_SAIVAGE_CONFIG);
   return root;
 }
@@ -967,16 +982,6 @@ function explicitFixtureFamilyConfig() {
   };
   config.card_types['fixture-leaf'] = structuredClone(config.card_types.doc!);
   return effectiveSaivageConfigSchema.parse(config);
-}
-function selectedStandardConfig(): Record<string, unknown> {
-  const config = structuredClone(TEST_SAIVAGE_CONFIG) as unknown as Record<string, unknown>;
-  delete config['card_types'];
-  return config;
-}
-function selectedSpecializedConfig(): Record<string, unknown> {
-  const config = structuredClone(TEST_SAIVAGE_CONFIG) as unknown as Record<string, unknown>;
-  config['card_types'] = specializedCardTypes();
-  return config;
 }
 function renamedExecutorConfig() {
   const config = structuredClone(TEST_SAIVAGE_CONFIG);

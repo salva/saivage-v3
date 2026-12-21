@@ -24,15 +24,15 @@ afterEach(() => {
 describe('command-specific CLI parsing', () => {
   it.each([
     ['init', ['--host', '127.0.0.1']],
-    ['init', ['--profile', 'paad-typed', '--unknown']],
-    ['init', ['--profile', 'newloop', '--unknown']],
-    ['start', ['--profile', 'classic']],
+    ['init', ['--profile', 'classic-typed', '--unknown']],
+    ['init', ['--profile', 'lean', '--unknown']],
+    ['start', ['--profile', 'classic-git']],
     ['status', ['--host', '127.0.0.1']],
     ['pause', ['--port', '8081']],
     ['resume', ['--config', 'other.yaml']],
     ['stop', ['--project-root', '/tmp']],
     ['restart_server', ['--create-runtime']],
-    ['reset', ['--profile', 'classic']],
+    ['reset', ['--profile', 'classic-git']],
     ['help', ['--host', '127.0.0.1']],
     ['--help', ['--port', '8081']],
     ['-h', ['--config', 'other.yaml']],
@@ -67,9 +67,9 @@ describe('command-specific CLI parsing', () => {
   });
 
   it.each([
-    ['init', '--profile', 'classic'],
-    ['init', '--profile', 'paad-typed'],
-    ['init', '--profile', 'newloop'],
+    ['init', '--profile', 'classic-git'],
+    ['init', '--profile', 'classic-typed'],
+    ['init', '--profile', 'lean'],
     ['start', '--host', '127.0.0.1'],
     ['start', '--port', '8080'],
     ['start', '--config', 'saivage.yaml'],
@@ -83,9 +83,9 @@ describe('command-specific CLI parsing', () => {
   });
 
   it.each([
-    ['init', '--profile', 'classic'],
-    ['init', '--profile', 'paad-typed'],
-    ['init', '--profile', 'newloop'],
+    ['init', '--profile', 'classic-git'],
+    ['init', '--profile', 'classic-typed'],
+    ['init', '--profile', 'lean'],
     ['start', '--host', '127.0.0.1'],
     ['start', '--port', '8080'],
     ['start', '--config', 'saivage.yaml'],

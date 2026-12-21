@@ -71,7 +71,6 @@ export interface ScriptedWorkflowFixture {
 }
 
 export function scriptedWorkflowFixture(
-  profile: 'newloop2' | 'lean',
   initial: Step[],
   projectBrief: string,
   { freshInit, summarizerProvider = testAutonomousCompaction.summarizerProvider }: {
@@ -79,11 +78,11 @@ export function scriptedWorkflowFixture(
     summarizerProvider?: SummarizerProviderPort;
   } = {},
 ): ScriptedWorkflowFixture {
-  const root = mkdtempSync(join(tmpdir(), `${profile}-flow-`));
-  const template = resolveSystemTemplate(profile);
+  const root = mkdtempSync(join(tmpdir(), `lean-flow-`));
+  const template = resolveSystemTemplate('lean');
   const selectedConfigPath = freshInit ? join(root, '.saivage/saivage.yaml') : TEST_SELECTED_CONFIG_PATH;
   if (freshInit) {
-    execFileSync(process.execPath, [resolve('dist/src/cli.js'), 'init', '--profile', profile], {
+    execFileSync(process.execPath, [resolve('dist/src/cli.js'), 'init'], {
       cwd: root, timeout: 30000,
     });
   }
@@ -91,11 +90,7 @@ export function scriptedWorkflowFixture(
     ? createResolvedConfigAuthority({ path: selectedConfigPath, projectRoot: root, interpolationEnvironment: {} }).loadEffective().config
     : template.config;
   const models = structuredClone(TEST_SAIVAGE_CONFIG.models);
-  if (profile === 'lean') {
-    for (const [name, route] of Object.entries(models.routes)) {
-      route.max_tokens = source.models.routes[name]!.max_tokens;
-    }
-  }
+  for (const [name, route] of Object.entries(models.routes)) route.max_tokens = source.models.routes[name]!.max_tokens;
   const config = effectiveSaivageConfigSchema.parse({
     ...structuredClone(source),
     models,
@@ -179,7 +174,7 @@ export function scriptedWorkflowFixture(
             kind: 'tool_calls',
             tool_calls: [
               {
-                id: `${profile}-${++serial}`,
+                id: `lean-${++serial}`,
                 type: 'function',
                 function: {
                   name: step.tool,

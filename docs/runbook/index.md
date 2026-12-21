@@ -91,11 +91,13 @@ Use the identified release from the exact project root. [Command selection](../r
 differs: controls and `gc-work` search ancestors, init, repair and reset
 use the exact working directory, and Start can select explicit paths.
 
-- **Fresh only:** `saivage init` defaults to `classic-typed`.
+- **Fresh only:** `saivage init` defaults to `lean` (native Git off).
+  `saivage init --profile classic-typed` selects staged workflows without native Git.
   [Choose a fresh profile](../guides/configuration.md#choose-a-fresh-profile)
   before init; `classic-git` needs [four provisioning options and a clean repository](../guides/configuration.md#commission-native-git).
   With existing configuration, init preserves YAML, prompts and marker.
-  An explicit profile must match. To change inputs use [stopped reconciliation](./state-adoption.md#selected-configuration-and-prompts).
+  An explicit profile must still be registered and match the marker.
+  To change inputs use [stopped reconciliation](./state-adoption.md#selected-configuration-and-prompts).
 - **Server:** `saivage start --project-root <absolute-root> --config <absolute-yaml> --host <host> --port <port>`.
   Default YAML: `.saivage/saivage.yaml`. Public: `/health`, `/health/ready`,
   `/` and `/docs/` (`/docs` redirects).

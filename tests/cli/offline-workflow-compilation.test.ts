@@ -1,3 +1,4 @@
+import { installTypedPrompts } from '../helpers/system-template-config.js';
 import { agentExecution } from '../helpers/workflow-execution.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import {
@@ -81,7 +82,7 @@ describe('offline workflow compilation and publication', () => {
     expect(readProjectIdentity(projectRoot)).toBeNull();
     expect(existsSync(join(projectRoot, '.saivage', 'cards', 'project', 'card-head.json'))).toBe(false);
   });
-  it.each(['paad-typed', 'newloop'] as const)('actual %s init strictly loads its closure, rejects a different profile, and preserves omitted-profile reinit', async (profile) => {
+  it.each(['lean', 'classic-typed'] as const)('actual %s init strictly loads its closure, rejects a different profile, and preserves omitted-profile reinit', async (profile) => {
     const projectRoot = root();
     jest.spyOn(console, 'log').mockImplementation(() => {});
     await command(projectRoot, 'init', '--profile', profile);
@@ -108,13 +109,14 @@ describe('offline workflow compilation and publication', () => {
       expect(artifact.source.startsWith('override-')).toBe(true);
     }
     const retained = new Map([configPath, markerPath, ...walkFiles(promptsRoot).map(file => join(promptsRoot, file))].map(path => [path, readFileSync(path)]));
-    await expect(command(projectRoot, 'init', '--profile', 'classic')).rejects.toThrow('Explicit --profile conflicts');
+    await expect(command(projectRoot, 'init', '--profile', profile === 'lean' ? 'classic-typed' : 'lean')).rejects.toThrow('Explicit --profile conflicts');
     await command(projectRoot, 'init');
     for (const [path, bytes] of retained) expect(readFileSync(path)).toEqual(bytes);
     expect(walkFiles(promptsRoot)).toEqual(walkFiles(template.promptRoot));
   });
   it('reports safe warnings for its successful offline load without disclosing environment values', async () => {
     const projectRoot = root();
+    installTypedPrompts(projectRoot);
     const fixture = structuredClone(TEST_SAIVAGE_CONFIG);
     fixture.providers.test!.apiKey =
       '${BATCH_F_SYNTHETIC_VALUE}${BATCH_F_MISSING}${ghp_SyntheticWarningName123}';
@@ -158,15 +160,15 @@ describe('offline workflow compilation and publication', () => {
     const bytes = readFileSync(configPath);
     const source = YAML.parse(bytes.toString()) as Record<string, unknown>;
     expect(source).not.toHaveProperty('card_type_set');
-    expect(source.card_types).toEqual(resolveSystemTemplate('classic-typed').config.card_types);
+    expect(source.card_types).toEqual(resolveSystemTemplate('lean').config.card_types);
     expect(
       JSON.parse(readFileSync(join(projectRoot, '.saivage', 'config', 'template.json'), 'utf8')),
-    ).toEqual({ template: 'classic-typed', saivage_version: SAIVAGE_VERSION });
-    assertTreeEqual(resolveSystemTemplate('classic-typed').promptRoot, promptsRoot);
+    ).toEqual({ template: 'lean', saivage_version: SAIVAGE_VERSION });
+    assertTreeEqual(resolveSystemTemplate('lean').promptRoot, promptsRoot);
     expect(readFileSync(fragmentPath)).toEqual(
       readFileSync(
         join(
-          resolveSystemTemplate('classic-typed').promptRoot,
+          resolveSystemTemplate('lean').promptRoot,
           'fragments',
           '_shared',
           'project-guidance-common.md',
@@ -185,7 +187,7 @@ describe('offline workflow compilation and publication', () => {
     const markerBytes = readFileSync(markerPath);
     writeFileSync(fragmentPath, 'operator edited guidance');
     log.mockClear();
-    await expect(command(projectRoot, 'init', '--profile', 'classic')).rejects.toThrow('Explicit --profile conflicts');
+    await expect(command(projectRoot, 'init', '--profile', 'classic-typed')).rejects.toThrow('Explicit --profile conflicts');
     await command(projectRoot, 'init');
     expect(log.mock.calls.map(([line]) => line)).toEqual([
       `Project layout already exists at ${projectRoot}`,
@@ -304,10 +306,10 @@ describe('offline workflow compilation and publication', () => {
     );
     expect(
       (YAML.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown>).card_types,
-    ).toEqual(resolveSystemTemplate('classic-typed').config.card_types);
+    ).toEqual(resolveSystemTemplate('lean').config.card_types);
     expect(
       JSON.parse(readFileSync(join(projectRoot, '.saivage', 'config', 'template.json'), 'utf8')),
-    ).toEqual({ template: 'classic-typed', saivage_version: SAIVAGE_VERSION });
+    ).toEqual({ template: 'lean', saivage_version: SAIVAGE_VERSION });
     expect(existsSync(runtimeProcessLockFile(projectRoot))).toBe(false);
   });
 
@@ -315,7 +317,7 @@ describe('offline workflow compilation and publication', () => {
     const projectRoot = root();
     jest.spyOn(console, 'log').mockImplementation(() => {});
     await expect(command(projectRoot, 'init', '--profile', 'nope')).rejects.toThrow(
-      /Unknown template 'nope'. Available templates: classic, classic-typed/,
+      /Unknown template 'nope'. Available templates: lean, classic-typed, classic-git/,
     );
     expect(existsSync(join(projectRoot, '.saivage', 'saivage.yaml'))).toBe(false);
     expect(existsSync(join(projectRoot, '.saivage', 'config', 'prompts'))).toBe(false);
@@ -337,7 +339,7 @@ describe('offline workflow compilation and publication', () => {
       'operator file',
     );
     await command(projectRoot, 'init');
-    const template = resolveSystemTemplate('classic-typed');
+    const template = resolveSystemTemplate('lean');
     const promptsRoot = join(projectRoot, '.saivage', 'config', 'prompts');
     expect(readFileSync(join(promptsRoot, 'agents', '_shared', 'analyst.md'), 'utf8')).toBe(
       operatorOverride,
@@ -356,11 +358,11 @@ describe('offline workflow compilation and publication', () => {
     expect(readFileSync(join(promptsRoot, 'agents', '_shared', 'analyst.md'), 'utf8')).toBe(
       'operator edited',
     );
-    expect(existsSync(join(promptsRoot, 'process', '_shared', 'specialized-plan.md'))).toBe(true);
+    expect(existsSync(join(promptsRoot, 'process', '_shared', 'manage.md'))).toBe(true);
     expect(existsSync(join(projectRoot, '.saivage', 'saivage.yaml'))).toBe(true);
     expect(
       JSON.parse(readFileSync(join(projectRoot, '.saivage', 'config', 'template.json'), 'utf8')),
-    ).toEqual({ template: 'classic-typed', saivage_version: SAIVAGE_VERSION });
+    ).toEqual({ template: 'lean', saivage_version: SAIVAGE_VERSION });
     expect(
       createResolvedConfigAuthority({
         path: join(projectRoot, '.saivage', 'saivage.yaml'),

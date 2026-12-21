@@ -5,12 +5,8 @@ import {
   type SaivageConfigSource,
   type SystemTemplateName,
 } from '../../schemas/index.js';
-import { CLASSIC_TEMPLATE } from './classic/template.js';
-import { CLASSIC_TYPED_TEMPLATE } from './classic-typed/template.js';
-import { PAAD_TYPED_TEMPLATE } from './paad-typed/template.js';
-import { NEWLOOP_TEMPLATE } from './newloop/template.js';
-import { NEWLOOP2_TEMPLATE } from './newloop2/template.js';
 import { LEAN_TEMPLATE } from './lean/template.js';
+import { CLASSIC_TYPED_TEMPLATE } from './classic-typed/template.js';
 import { CLASSIC_GIT_TEMPLATE, type GitProvisioning } from './classic-git/template.js';
 
 export interface SystemTemplateDefinition {
@@ -35,16 +31,12 @@ export function materializeSystemTemplate(
 }
 
 export const SYSTEM_TEMPLATES: readonly RegisteredSystemTemplate[] = Object.freeze([
-  CLASSIC_TEMPLATE,
-  CLASSIC_TYPED_TEMPLATE,
-  PAAD_TYPED_TEMPLATE,
-  CLASSIC_GIT_TEMPLATE,
-  NEWLOOP_TEMPLATE,
-  NEWLOOP2_TEMPLATE,
   LEAN_TEMPLATE,
+  CLASSIC_TYPED_TEMPLATE,
+  CLASSIC_GIT_TEMPLATE,
 ]);
 
-export const DEFAULT_SYSTEM_TEMPLATE = 'classic-typed' satisfies SystemTemplateName;
+export const DEFAULT_SYSTEM_TEMPLATE = 'lean' satisfies SystemTemplateName;
 
 export function validateSystemTemplates(templates: readonly RegisteredSystemTemplate[]): void {
   const seenNames = new Set<SystemTemplateName>();
@@ -58,9 +50,7 @@ export function validateSystemTemplates(templates: readonly RegisteredSystemTemp
 
 validateSystemTemplates(SYSTEM_TEMPLATES);
 
-export function resolveSystemTemplate(
-  name: 'classic' | 'classic-typed' | 'paad-typed' | 'newloop' | 'newloop2' | 'lean',
-): SystemTemplateDefinition;
+export function resolveSystemTemplate(name: 'lean' | 'classic-typed'): SystemTemplateDefinition;
 export function resolveSystemTemplate(name: string): RegisteredSystemTemplate;
 export function resolveSystemTemplate(name: string): RegisteredSystemTemplate {
   const template = SYSTEM_TEMPLATES.find((candidate) => candidate.name === name);
