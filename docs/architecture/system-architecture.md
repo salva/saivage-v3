@@ -1921,7 +1921,8 @@ consumed and ignored. Tombstones retain membership/order and terminate traversal
 
 #### Child activation after failure
 
-After ordinary failed-child settlement the active owning Planner can reopen
+After ordinary failed-child settlement the active parent (Manager in Lean,
+Planner in `classic-typed` and `classic-git`) can reopen
 the same ownerless immediate child under its grant. `reopen_card` changes
 FAILED (or DONE) to CHANGED without erasing history or activating the child.
 Separate `activate_card` admission requires an active parent, permitted child
@@ -1929,14 +1930,24 @@ type, eligible entry and nonblank direction. It starts at the configured entry w
 allowance, not at the failed node's former position. Ordinary record and
 result requirements still apply.
 
-In `classic-typed`, each active project or goal Planner reassesses its
-own obligations after ordinary failure. Where order is open, started work comes
-first, including efforts to clear its blockers. If no useful safe authorized
-path remains for an item now, independent work can proceed, started before new.
+Lean Planner proposes recovery; Lean Manager and the `classic-typed` Planner
+choose the next authorized action, including after child returns. Where order
+is open, restoring and finishing the interrupted objective through required
+checks precedes even unrelated started work. This includes clearing blockers
+and arranging prerequisites. Only after recording why no useful safe authorized
+step remains now, the blocker, impact, owner, next action and resumption
+condition can the parent turn to other eligible work, started before new.
+Dependent work waits. Return takes priority at the first authorized decision
+after clearance without preempting an active owner.
 The [choice among new starts](prompts.md#sequence-unfinished-work) favors
 resolving structural uncertainty, unlocking dependencies or avoiding rework.
-This advice adds no lifecycle gate or authority over another owner's work.
-Safety and provider refusals follow separate guidance.
+In those two profiles, [refusal guidance](prompts.md#binding-requirements-and-provider-refusals)
+excludes explicitly refused or disallowed operations. An unexplained refusal
+neither authorizes nor bars the assignment. The parent favors the same child
+for independently permitted work; replacement needs a card-specific obstacle
+that correction cannot resolve and a fresh assignment would solve, not a
+refusal count. `classic-git` retains its distinct retry and recreation policy.
+These role decisions add no Supervisor scheduling, retry or lifecycle gate.
 
 The Supervisor owns `activate_card` admission. Before target I/O or a join,
 `activateChild` checks parent owner authority, immediate-child scope from the

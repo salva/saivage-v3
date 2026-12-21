@@ -6016,12 +6016,20 @@ Approval of an investigation covers only that investigation.
 For both project and goal, Planner proposes the order of work in each initial
 or revised `plan.md`. Manager chooses what to advance as circumstances change
 within the applicable approved design, including on direct reentry to `manage`
-without a new Planner turn. Both respect owner priorities, binding order, scope,
-active commitments, prerequisites, safety and node authority. Where order is
-open, finishing started assignments comes before unrelated starts. Clearing a
-blocker or arranging a prerequisite counts as progress. If no useful safe
-authorized route remains now, the gap, next action and owner stay visible and
-dependent steps wait. Other eligible work can proceed, started before new.
+from CHANGED, BLOCKED or STOPPED and after each child return. Both respect
+owner priorities, binding order, accepted scope, active owners, prerequisites,
+safety and node authority. Where order is open, restoring and finishing the
+interrupted objective through required checks comes before **any** unrelated
+work, even another started assignment. This includes clearing obstacles,
+arranging prerequisites through their owners and pursuing viable alternatives.
+A [provider refusal](#provider-refusal-and-replacement) isn't a design rejection.
+
+Before proposing or choosing other work, Planner in `plan.md` or Manager in
+`status.md` explains why no useful safe authorized step remains now, the
+blocker, impact, owner (explicitly unknown if necessary), next action and
+observable condition for resuming. Dependent work waits. Other eligible work
+can then proceed, started before new. Return takes priority at the first
+authorized decision after clearance without preempting an active owner.
 Only among eligible new starts with order open does resolving structural
 uncertainty, unlocking dependencies or avoiding likely rework take precedence
 over closing many easy items.
@@ -6262,20 +6270,20 @@ splits design from dispatch and status as specified [above](#lean-design-and-del
 
 The `classic-typed` Planner asks whether the requested outcome would still be needed after correct, complete delivery under the requirements that applied to the assignment. If so, it is distinct even on the same asset. The Planner scopes bounded work under the appropriate parent only if delegation is needed and no assignment already covers it. Omissions and tests needed to establish the original delivery stay with that child regardless of status. Defects and regressions go back to the child whose work caused them, even if the evidence is new. Other shipped profiles distinguish materially different deliverables from corrections to existing work.
 
-Applicable findings and artifacts carry forward as evidence, not inherited acceptance. Activation directions, metadata and cumulative status cannot silently amend the accepted brief. This is instruction policy, not a runtime-enforced scope guarantee; legitimate same-assignment reuse and anti-cloning remain autonomous defaults, subject to the [scoped local-guidance override rule](#scoped-operator-overrides-of-local-guidance).
+Applicable findings and artifacts carry forward as evidence, not inherited acceptance. Activation directions, metadata and cumulative status cannot silently amend the accepted brief. Same-assignment reuse and avoiding clones are guidance, not runtime-enforced scope guarantees. [Provider refusal and replacement](#provider-refusal-and-replacement) distinguishes profile-specific exceptions from scoped operator overrides.
 Planner may activate BACKLOG, CHANGED, BLOCKED, or STOPPED children through their matching entries with explicit `instructions`; only configured globals produce public notifications.
 `edit_card` is for genuine immediate-child title corrections, not reopening. It cannot change the brief, parent or type, request a status or activate the child. A real correction on BLOCKED or FAILED incidentally publishes CHANGED before the title update; CHANGED can stand even if that update never completes.
 An owning Planner with the configured card-scoped `reopen_card` capability may reopen only its exact DONE or FAILED immediate child through `reopen_card({card_id:"<id>"})`; success changes only that child to CHANGED, after which explicit activation supplies the corrective direction under separate ordinary admission.
 An actionable BLOCKED child normally needs only explicit Planner activation direction. CANCELLED never reopens.
 The distinct global Analyst operation retains `reopen_card({cardId:"<id>"})`: while intervention-ready it may target BLOCKED, DONE, or FAILED work and applies the existing target-to-ancestor changed propagation and notifications. The two scoped contracts share a tool name but are not aliases or interchangeable authority.
 
-For `classic-typed`, a misassigned or omitted in-scope requirement
+For `classic-typed` Planner and Lean Manager, a binding correction
 calls for authorized `write` or `edit` acceptance at the same inactive child's
 current `brief.md` URL, after admitted reopening for DONE or FAILED and
 before separate activation. `written:true` with
 `propagation:{ok:false,partial:true,error}` establishes acceptance and failed
 propagation, not CHANGED, a particular entry or absence of other effects.
-Planner can inspect current card and record and proceed under ordinary
+The parent can inspect current card and record and proceed under ordinary
 admission without repeating the accepted write. Activation follows the
 configured entry (for example `red` for code), not a historical phase.
 
@@ -6307,7 +6315,7 @@ supported operations. Actual authorized admission can fulfill the same
 preparation-only wait, never a distinct approval or accepted constraint.
 Readiness, notices and quoted claims establish neither.
 
-With an explicit rationale, Planner may use its existing `cancel_card` tool for an abandoned, superseded, or unproductive direct-child approach only when that makes the work obsolete or explicitly rejected and current tool and lifecycle admission permits cancellation; cancellation is not scheduling deferral. Cancellation is terminal and cannot be reopened. It does not supply missing work products, review or acceptance and cannot hide failed tests or unfinished obligations.
+Outside [supported replacement](#provider-refusal-and-replacement), Planner reserves `cancel_card` for obsolete or explicitly rejected direct-child approaches. Cancellation requires explicit rationale and current tool and lifecycle admission; it is not scheduling deferral. Cancellation is terminal and cannot be reopened. It does not supply missing work products, review or acceptance and cannot hide failed tests or unfinished obligations.
 
 The Planner assesses findings separately from proposed remedies and considers simpler alternatives at real design decisions, even after approval. It corrects its own planning and citation errors and routes delivery repairs through responsible children. Applicable independent judgment concerns the stable combined repair, not each intermediate edit. Research delivery, implementation, evidence promotion and project acceptance remain distinct. The Planner can remove unnecessary agent-added sequencing without lowering acceptance, losing exhaustive obligations or discarding genuine dependencies. Unrelated scoped implementation need not wait for all-goal signoff.
 
@@ -6327,12 +6335,9 @@ success. Each profile retains its own review obligations, not self-approval.
 In `classic-typed`, after an ordinary failed or inconclusive step
 each active ancestor reassesses its own obligations. Planner pursues the unmet
 requirement, not necessarily the failed method. A failed tactic or BLOCKED
-label alone does not justify switching. Clearing obstacles, arranging inputs
-even through separate work, adapting the approach and finishing required
-checks all advance the assignment. If no useful safe authorized route remains
-for it now, dependent work waits and other eligible work can proceed, started
-before new. This does not govern safety or
-[provider refusals](#provider-refusal-and-replacement).
+label alone does not justify switching. The same priority applies to the
+permitted remainder after a [provider refusal](#provider-refusal-and-replacement);
+an ordinary failure remedy cannot establish permission.
 
 At project `assess-completion`, actionable work returns to `plan` via
 `replan`, not direct dispatch. Where dispatch is permitted, new evidence,
@@ -6360,22 +6365,78 @@ Planning records and available evidence inform when the Planner explicitly selec
 
 #### Provider refusal and replacement
 
-Unlike ordinary correction, shared refusal guidance first calls for a brief
-check of whether the requested work is evidently disallowed. It never permits
-such work, concealment or misrepresentation to avoid refusal. Otherwise the
-card is retried to resume work. A second refusal calls for cancellation and
-recreation from scratch under a new card. This is role policy, not automatic
-runtime recreation or a change to provider retry limits.
+`activate_card` can succeed as a tool with `data.outcome:blocked` and
+`data.result.kind:content-policy-refusal`. The [pinned retry and marker](#primary-refusal-settlement-and-global-ingress)
+belong to one actor invocation, not multiple parent dispatches. Neither
+triggers automatic reactivation or replacement.
 
-Refusal-driven recreation needs no separate operator override. Independently,
-an explicit [scoped override](#scoped-operator-overrides-of-local-guidance)
-of reuse/anti-cloning can request supported cancellation and fresh replacement
-of the same assignment without invented novelty. Both retain caller-specific
-tool and lifecycle limits, including terminal cancellation. There is no
-atomic recreation, history transfer or inherited acceptance. Cancellation
-doesn't erase the old card. The replacement has a new identity; failed
-attempts, refusal facts, useful outputs, failed checks, findings and accepted
-records retain their true applicability and unresolved obligations remain.
+**Lean and `classic-typed`.** Lean Manager and the typed Planner distinguish
+this receipt from denied admission, internal `compaction-summary-blocked` and
+transient failure. Clearing a transient obstacle can justify another admitted
+attempt, not a safety conclusion. They compare
+the safe summary with current cards, accepted briefs, direction, status,
+outputs and effects within existing grants. `evidence_url` is an operator
+reference, not access, explanation or permission. An unexplained refusal
+leaves cause and applicability unknown. A false positive is only a hypothesis;
+missing detail neither bars nor authorizes the assignment. The parent takes
+genuine permission or requirement questions to their owner and advances
+independently permitted work. Explicitly refused or evidently disallowed
+operations stay excluded, including by rephrasing, disguise or a change of
+agent, card or provider.
+
+The same assignment stays with its responsible child first. The parent
+credits verified progress without replaying unknown effects and resolves
+ownership and verifies required state before conflicting or successor writes,
+release or dependent claims. Uncertain Saivage-owned durable publication
+instead remains immediately fatal in the affected owner/process before any
+follow-up, including inspection, reporting or cleanup.
+
+For permitted work the parent explains why progress is plausible. With a
+sound brief, nonblank `activate_card.instructions` correct stale direction
+and clarify purpose, scope, limits, evidence and remaining criteria. A binding
+change needs an authorized consolidated amendment first. Ownerless DONE or
+FAILED requires successful `reopen_card` to CHANGED before correction;
+actionable BLOCKED or STOPPED needs no reopening. Activation is separately
+admitted at configured entry. The parent waits for the actual return and
+reassesses it.
+
+Repetition alone never warrants replacement. The parent needs evidence
+that correction and reuse cannot work and a fresh assignment would solve
+a card-specific obstacle such as genuine mis-scoping. Before cancellation
+the parent accounts for affected descendants, owners and evidence availability,
+secures needed outputs independently of cancelled-card scratch and records
+references, results, findings, failures, refusals, effects, unknowns and open
+obligations with a concrete continuation owner in `status.md`. If handoff
+would strand work, is unsafe or requires unsupported replacement, the parent
+keeps the card and reports the gap.
+
+`cancel_card` requires a supported immediate-child purpose, explicit rationale
+and admission. It can terminate cancellable descendants deepest first,
+preserves DONE and CANCELLED and moves no children. Only after confirmed
+cancellation does the parent use `create_card` with complete `bootstrap_content`, then normal
+activation for the same objective. There is no atomic transfer or parallel
+duplicate. On denial, partial cancellation or failed creation or activation,
+the parent retains responsibility and reports known effects, uncertainty and
+the next safe action where permitted, without assuming transfer or repeating effects.
+
+Parent status and the concise `emit_result` summary identify the affected card,
+objective and operation as known, observed outcome, supplied locator, established
+effects, uncertainty, decision and next owner. Lean Planner proposes recovery
+through Manager in `plan.md` and its result, not through child controls or
+status edits. These handoffs distinguish facts from hypotheses and omit secrets
+and private responses, even paraphrased. A draft isn't acceptance or submission.
+
+**`classic-git`.** Its Planner still checks whether the work is evidently
+disallowed. If not, it retries the card to resume work and, on another refusal,
+calls for cancellation and recreation from scratch. Concealment or
+misrepresentation to evade refusal remains prohibited.
+
+Replacement qualifying under the applicable refusal guidance needs no separate
+override. Independently, an explicit [scoped override](#scoped-operator-overrides-of-local-guidance)
+of reuse can request supported same-assignment replacement without invented
+novelty. Neither route bypasses safety or caller-specific admission. Cancellation
+doesn't erase history; a new identity inherits neither history nor acceptance.
+Earlier evidence retains its actual applicability and unresolved obligations remain.
 
 #### Current status and evidence handoff
 
@@ -6464,7 +6525,9 @@ On both paths the bundled `classic-typed` shared recovery transition calls for u
 
 On both paths the project and goal `recover` tasks call for reassessing priorities. For retained work, the Planner considers what the responsible immediate child can advance under its accepted brief at its configured entry, including diagnosis. The Planner pursues the next authorized step to obtain or supply a missing prerequisite for that assignment, identifying who can take it. Decisions beyond its authority go to the responsible owner; unknown ownership or an unavailable answer leaves the prerequisite unresolved.
 
-The bundled `classic-typed` shared Planner role guides selection with or without interruption. Owner priorities, binding order, accepted scope, active commitments, prerequisites, safety and node authority come first. Where order is open, the Planner finishes actionable started work through its responsible child before unrelated starts, however promising. Actual progress on the assignment matters, not card existence, position or status. The Planner reconsiders stalled work at ordinary decisions without preempting an active owner and explains material priority changes in ordinary planning.
+The bundled `classic-typed` Planner applies the same priority in project and goal `plan` and `recover`, including after each child return, and in goal `handle-notifications`, which still requires renewed review for completion. At project `assess-completion` the Planner records actionable remaining work in status and submits `replan`, without dispatch. Owner priorities, binding order, accepted scope, active owners, prerequisites, safety and node authority come first. Where order is open, restoring and finishing the interrupted objective through required checks precedes even unrelated work already started. This includes clearing obstacles, securing prerequisites through their owners even as separate work and pursuing viable alternatives.
+
+Before switching, the Planner records in `status.md` why no useful safe authorized step remains now, the blocker, evidence, impact, owner (explicit if unknown), next action and observable resumption condition. A missing diagnostic or token attempt alone doesn't suffice; futile retries and exhaustive search aren't required. Dependent work waits. Other eligible work can then proceed, started before new. Return takes priority at the first authorized decision after clearance without preempting an active owner. The Planner explains material priority changes.
 
 Only among eligible new starts with order open does the `classic-typed` Planner favor resolving material structural uncertainty, unlocking dependent work or avoiding likely downstream rework over closing many easy items. A small decisive check can outweigh a difficult isolated task. This guidance neither sets runtime order nor guarantees what prompts are installed. Existing node and tool admission still apply.
 
@@ -6662,7 +6725,7 @@ Observation draws as needed on objectives, linked work, records, conversations, 
 
 When a final response is possible, insufficient current evidence calls for an explanation of what prevented assessment, not an all-clear or a finding of stalled work. In `classic-typed`, the response briefly identifies the observation, its scope and any actions. Lean calls for observations and actual actions. If no proportionate alternative resolves a failed, unavailable or inconclusive read, the evidence gap alone warrants no notice. A supported no-intervention response explains why advice would add nothing within the observed scope; it does not certify the project. Either response can settle as `succeeded`. This outcome does not enforce or certify inspection.
 Relevant evidence includes a running card accumulating retry or repair executions over a sustained window without substantive delivery, growing prerequisites or disconnected patches and passing checks leaving required integration unresolved, cycles sustaining unnecessary machinery, or repeated unresolved findings directed at a terminal implementation owner that cannot consume or act on them. Successful readiness-only paraphrases without new evidence or decisions may indicate a missing current-node handoff, but must be distinguished from useful work resolving real obligations or actual refusals. Mere status versions, repeated old revision citations and repeated defect restatement establish neither convergence nor futility.
-Reads are non-atomic observations and never authorize a later write; missing, partial, stale, conflicting or failed evidence does not establish an absent baseline or prove absence of progress. Necessary defect discovery and repair, correctness or release gates, research narrowing uncertainty and real refusal or dependency constraints must be distinguished from optional qualification or scope expansion displacing the milestone. Healthy slow work, truthful red cycles and ordinary deep review remain legitimate; accepted requirements cannot be weakened, and refusal recovery follows the check, retry, then cancel-and-recreate policy without bypassing enforced admission or permitting evidently disallowed work. Elapsed time, ordinal magnitude, call volume, difficulty or a red test alone establish no futility. An unchanged remainder calls for consideration, not automatic advice.
+Reads are non-atomic observations and never authorize a later write; missing, partial, stale, conflicting or failed evidence does not establish an absent baseline or prove absence of progress. Necessary defect discovery and repair, correctness or release gates, research narrowing uncertainty and real refusal or dependency constraints must be distinguished from optional qualification or scope expansion displacing the milestone. Healthy slow work, truthful red cycles and ordinary deep review remain legitimate; accepted requirements cannot be weakened, and [refusal recovery](#provider-refusal-and-replacement) remains with the profile's responsible parent under existing safety and admission limits. Elapsed time, ordinal magnitude, call volume, difficulty or a red test alone establish no futility. An unchanged remainder calls for consideration, not automatic advice.
 
 During ordinary inspection, the bundled `classic-typed` guidance also covers agent-added steps that available evidence shows add work without serving an accepted requirement or addressing a concrete risk in scope. Ongoing delivery and passing checks do not establish that a step is necessary. This is not a separate audit.
 
