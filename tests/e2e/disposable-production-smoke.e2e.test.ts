@@ -1779,7 +1779,8 @@ describe('disposable production-composition smoke', () => {
         if (oldPlannerCalls === 1) {
           toolCall(response, 100, 'write', {
             path: 'record:///status.md?card=project',
-            content: `Pre-restart open planning status.\n${' '.repeat(13_789)}X`,
+            // Keep the Planner below the fold threshold through child return, then trigger at post-review assessment.
+            content: `Pre-restart open planning status.\n${' '.repeat(11_817)}X`,
           });
           return;
         }
