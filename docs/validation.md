@@ -888,8 +888,9 @@ checks do not establish an aggregate, release or security qualification.
 
 ## Inbound Analyst MCP coverage
 
-After [checkout setup](#select-a-profile), check the network prerequisites
-for real-socket cases: a non-internal IPv4 interface and native `::1`.
+After [checkout setup](#select-a-profile), the socket tests need only local IPv4
+loopback TCP (`127.0.0.1`). They do not discover interfaces or require LAN access,
+native IPv6 sockets or a separate network isolation setup.
 
 For changes to the external Analyst startup host, listener or HTTP-request authority,
 use this focused startup/listener/HTTP-request selection:
@@ -929,15 +930,23 @@ three selections. Include other affected owner checks as appropriate.
   Analyst grants in external and both modes: a mixed stale list, a retired-name
   singleton, and an empty or omitted list all fail; an explicitly selected
   supported nonempty subset is admitted. This is not SDK or receipt evidence.
-* `tests/server/analyst-mcp-authority.test.ts` injects requests into the listener's HTTP owner
-  without a privileged bind. It verifies that port 80 omits `:80` from the derived endpoint and
-  that the exact Host is accepted for IPv4 and IPv6 while `localhost` and an explicit `:80` are
-  rejected. It opens no socket.
-* `tests/server/external-analyst-mcp.test.ts` uses the real SDK over TCP: a non-loopback IPv4
-  address with an explicit independent port in external and both modes, and native `::1` with
-  bracketed URL authority and Host. It covers rejected token, Host, Origin, protocol and digest
-  requests, which do not invoke tools, and an occupied port that fails with `EADDRINUSE` without
-  fallback. A separately selected subset exercises creation, dormant cancel,
+* `tests/server/analyst-mcp-authority.test.ts` checks the derived endpoint and injects
+  authenticated GET requests into Fastify without opening a socket. On port 80 the
+  endpoint and exact `Host` omit `:80` for both `127.0.0.1` and `[::1]`; an explicit
+  `:80` or `localhost` is rejected. On port 18090 the required authority is `[::1]:18090`,
+  not the expanded IPv6 spelling or `[::1]` alone. An exact `Host` reaches the GET
+  method check (405); the rejected variants return 403.
+* `tests/server/external-analyst-mcp.test.ts` connects the real SDK to the published
+  endpoint over TCP in `external` and `both` modes. It checks that MCP uses the
+  requested nondefault port and the operator listener binds a different port on
+  `127.0.0.1`, then verifies tool and resource discovery, context and `get_status`.
+  Raw HTTP probes keep the same loopback destination but change `Host` to another
+  IP, `localhost`, or the correct IP with a wrong or missing port. Each returns 403
+  and the receipt count stays unchanged. Rejected token, `Host`, `Origin`, protocol
+  and digest requests do not invoke tools. A separate test holds the MCP port open,
+  checks that startup fails with `EADDRINUSE` without fallback and releases the
+  lifecycle lock, then frees the port and starts a fresh fixture on that same port.
+  A separately selected subset exercises creation, dormant cancel,
   eligible reopen, record edit/read and deletion, with attribution, audit and receipts;
   a separate case reopens an eligible root. An actual SDK call to the retired
   `reorder_child` returns `InvalidParams` with no card mutation or successful
@@ -965,12 +974,10 @@ uncertainty witness crosses HTTP/SDK before response or disposal. The execution
 publication and asynchronous containment uncertainty cases are separate owner-boundary
 witnesses, not additional HTTP tests.
 
-Prerequisites and limits: the real-socket cases choose the first non-internal IPv4 interface
-found by the test and require native `::1`. A missing interface or IPv6 binding fails as an
-unmet integration prerequisite, not as a skip or substitute. Interface discovery exists only in
-the test, never in runtime. Loopback-only evidence is not direct host or container access
-validation. These synthetic local TCP cases do not prove a deployed container address, firewall,
-client configuration or OpenCode connectivity; those require separately authorized verification.
+Limits: startup resolution and injected HTTP requests do not test non-loopback IPv4
+or native IPv6 connectivity. The loopback TCP cases do not establish direct host or
+container reachability. Verifying a deployed container address, firewall, client
+configuration or OpenCode connectivity requires separate authorization.
 
 ## Online work GC status coverage
 

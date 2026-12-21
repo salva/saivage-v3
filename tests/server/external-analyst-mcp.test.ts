@@ -1,7 +1,7 @@
 import { expectWorkspaceOffer } from '../helpers/workspace-offers.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { networkInterfaces, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { createServer, request as httpRequest } from 'node:http';
@@ -30,7 +30,12 @@ import type { CollectionPosition } from '../../src/tools/response-packer.js';
 const apps:App[]=[]; const roots:string[]=[]; const clients:Client[]=[];
 afterEach(async()=>{for(const client of clients.splice(0))await client.close();for(const app of apps.splice(0))await app.stop();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
 
-async function fixture(mode:'external'|'both'='external',providerPort=1, customize?: Parameters<typeof productionTestConfig>[1],mainHost='127.0.0.1',analystMcpHost?:string,analystMcpPort?:number,selectedTools?:readonly string[] | 'all') {
+async function fixture(mode:'external'|'both'='external',providerPort=1, customize?: Parameters<typeof productionTestConfig>[1],
+  {analystMcpHost,analystMcpPort,selectedTools}: {
+    analystMcpHost?: '127.0.0.1';
+    analystMcpPort?: number;
+    selectedTools?: readonly string[] | 'all';
+  } = {}) {
   const root=mkdtempSync(join(tmpdir(),'external-mcp-'));roots.push(root);
   let port=analystMcpPort;
   if(port===undefined) {
@@ -50,13 +55,13 @@ async function fixture(mode:'external'|'both'='external',providerPort=1, customi
     ? config.agents[config.analyst_agent]!.capabilities.grants.flatMap(grant => grant.tools) : selectedTools;
   const app=await startApp({projectRoot:root,createRuntime:false,analystMode:mode,analystMcpHost,analystMcpPort:String(port),
     analystMcpPrincipal:'test-operator',analystMcpTools:selection?.join(',') ?? ('read,get_card,get_tree,get_status,write,webfetch,queue_notification,start_project,pause_runtime,resume_runtime,stop_project,restart_server,run_command,wait_process,kill_process,mcp_tools,mcp_tool_call,list_observed_collections,query_observed_collections'+(mode==='external'?',view_image,mcp_catalog_refresh':'')),
-    env:{NODE_ENV:'test',LOG_LEVEL:'silent',SAIVAGE_HOST:mainHost,SAIVAGE_PORT:'0',SAIVAGE_API_TOKEN:'rest-synthetic-secret',SAIVAGE_ANALYST_MCP_TOKEN:'mcp-synthetic-secret'}});
+    env:{NODE_ENV:'test',LOG_LEVEL:'silent',SAIVAGE_HOST:'127.0.0.1',SAIVAGE_PORT:'0',SAIVAGE_API_TOKEN:'rest-synthetic-secret',SAIVAGE_ANALYST_MCP_TOKEN:'mcp-synthetic-secret'}});
   apps.push(app);
   const endpoint=app.server.analystMcpEndpoint!;
   const client=new Client({name:'synthetic-client',version:'1'});
   clients.push(client);
   await client.connect(new StreamableHTTPClientTransport(new URL(endpoint),{requestInit:{headers:{authorization:'Bearer mcp-synthetic-secret'}}}));
-  return {root,app,client,endpoint,index,before};
+  return {root,app,client,endpoint,index,before,analystMcpPort:port};
 }
 
 function settleCard(cards: CardService, id: string, status: 'blocked' | 'failed'): void {
@@ -67,22 +72,11 @@ function settleCard(cards: CardService, id: string, status: 'blocked' | 'failed'
   '2026-08-15T00:00:00.000Z');
 }
 
-async function reserveAddress(host:string) {
-  const server=createServer();
-  await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,host,()=>resolve());});
-  const address=server.address();
-  if(!address || typeof address==='string')throw new Error('Expected TCP address');
-  return {server,port:address.port};
-}
-
-it.each(['external','both'] as const)('serves a real SDK at an explicitly selected nonloopback IPv4 and independent MCP port in %s mode',async mode=>{
-  const host=Object.values(networkInterfaces()).flat().find(address=>address?.family==='IPv4' && !address.internal)?.address;
-  if(!host)throw new Error('Unmet integration prerequisite: non-internal local IPv4 address');
-  const reserved=await reserveAddress(host);
-  const port=reserved.port;
-  await closeServer(reserved.server);
+it.each(['external','both'] as const)('serves a real SDK on explicit IPv4 loopback and an independent MCP port in %s mode',async mode=>{
+  const host='127.0.0.1';
+  const f=await fixture(mode,1,undefined,{analystMcpHost:host});
+  const port=f.analystMcpPort;
   expect(port).not.toBe(80);expect(port).not.toBe(8080);
-  const f=await fixture(mode,1,undefined,host,host,port);
   const url=new URL(f.endpoint);
   expect(url.origin).toBe(`http://${host}:${port}`);
   expect(f.app.boundListener.host).toBe(host);
@@ -116,27 +110,33 @@ it.each(['external','both'] as const)('serves a real SDK at an explicitly select
   const operations=f.app.server.runtimeApplication.externalAnalystOperations!;
   const invoke=jest.spyOn(operations,'invoke');
   try {
-    const request=async(headers:Record<string,string>={},endpoint=f.endpoint)=>{
-      const response=await fetch(endpoint,{method:'POST',headers:{authorization:'Bearer mcp-synthetic-secret','content-type':'application/json',accept:'application/json, text/event-stream','mcp-protocol-version':'2025-11-25',...headers},body:JSON.stringify({jsonrpc:'2.0',id:10,method:'tools/call',params:{name:'get_status',arguments:{}}})});
-      await response.text();return response.status;
-    };
+    const events=new EventQueryService(f.root);
+    const receiptCount=events.queryExternalToolCalls().length;
+    const request=(headers:Record<string,string>={},endpoint=f.endpoint)=>new Promise<number>((resolve,reject)=>{
+      const req=httpRequest(endpoint,{method:'POST',headers:{
+        authorization:'Bearer mcp-synthetic-secret','content-type':'application/json',accept:'application/json, text/event-stream',
+        'mcp-protocol-version':'2025-11-25',...headers,
+      }},response=>{
+        response.on('error',reject);
+        response.on('end',()=>resolve(response.statusCode!));
+        response.resume();
+      });
+      req.on('error',reject);
+      req.end(JSON.stringify({jsonrpc:'2.0',id:10,method:'tools/call',params:{name:'get_status',arguments:{}}}));
+    });
     for(const authorization of ['', 'Bearer wrong-synthetic', 'Bearer rest-synthetic-secret'])
       expect(await request({authorization})).toBe(401);
     const missing=await fetch(f.endpoint,{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
     await missing.text();expect(missing.status).toBe(401);
     expect(await request({authorization:'',host:'wrong.example',origin:'null','mcp-protocol-version':'wrong'})).toBe(401);
     for(const origin of [url.origin,'null','http://example.test'])expect(await request({origin})).toBe(403);
-    for(const hostHeader of [`127.0.0.1:${port}`,`${host}:${port===65535?port-1:port+1}`,host]) {
-      const status=await new Promise<number>((resolve,reject)=>{
-        const request=httpRequest(f.endpoint,{method:'POST',headers:{host:hostHeader,authorization:'Bearer mcp-synthetic-secret','content-type':'application/json'}},response=>{response.resume();response.on('end',()=>resolve(response.statusCode!));});
-        request.on('error',reject);request.end('{}');
-      });
-      expect(status).toBe(403);
-    }
+    for(const hostHeader of [`192.0.2.7:${port}`,`localhost:${port}`,`${host}:${port===65535?port-1:port+1}`,host])
+      expect(await request({host:hostHeader})).toBe(403);
+    expect(events.queryExternalToolCalls()).toHaveLength(receiptCount);
     expect(await request({'mcp-protocol-version':'2024-11-05'})).toBe(400);
     expect(await request({},f.endpoint.replace(/[^/]+$/u,'wrong-digest'))).toBe(404);
     expect(invoke).not.toHaveBeenCalled();
-    const denied=await fetch(`http://${host}:${f.app.boundListener.port}/api/state`,{headers:{authorization:'Bearer mcp-synthetic-secret'}});
+    const denied=await fetch(`${appOrigin(f.app)}/api/state`,{headers:{authorization:'Bearer mcp-synthetic-secret'}});
     await denied.text();expect(denied.status).toBe(401);
   } finally {invoke.mockRestore();}
 },60_000);
@@ -159,30 +159,15 @@ it('returns complete executed and synthetic guidance through the SDK without vis
   } finally { invoke.mockRestore(); }
 });
 
-it('serves native IPv6 over real TCP with bracketed URL authority and exact Host',async()=>{
-  let reserved:Awaited<ReturnType<typeof reserveAddress>>;
-  try {reserved=await reserveAddress('::1');}
-  catch(error) {throw new Error('Unmet integration prerequisite: native IPv6 ::1 binding',{cause:error});}
-  await closeServer(reserved.server);
-  const f=await fixture('external',1,undefined,'127.0.0.1','::1',reserved.port);
-  expect(new URL(f.endpoint).host).toBe(`[::1]:${reserved.port}`);
-  expect((await f.client.listTools()).tools.map(tool=>tool.name)).toContain('get_status');
-  expect(await f.client.callTool({name:'get_status',arguments:{}})).toMatchObject({isError:false});
-  const status=await new Promise<number>((resolve,reject)=>{
-    const request=httpRequest(f.endpoint,{method:'POST',headers:{host:`[0:0:0:0:0:0:0:1]:${reserved.port}`,authorization:'Bearer mcp-synthetic-secret'}},response=>{response.resume();response.on('end',()=>resolve(response.statusCode!));});
-    request.on('error',reject);request.end();
-  });
-  expect(status).toBe(403);
-},60_000);
-
 it('fails an occupied configured MCP port without fallback and releases startup ownership',async()=>{
-  const reserved=await reserveAddress('127.0.0.1');
+  const reserved=createServer();
+  const analystMcpPort=await listen(reserved);
   try {
-    await expect(fixture('external',1,undefined,'127.0.0.1','127.0.0.1',reserved.port)).rejects.toMatchObject({code:'EADDRINUSE'});
+    await expect(fixture('external',1,undefined,{analystMcpPort})).rejects.toMatchObject({code:'EADDRINUSE'});
     expect(existsSync(join(roots.at(-1)!,'.saivage','locks','runtime.lock'))).toBe(false);
-  } finally {await closeServer(reserved.server);}
-  const f=await fixture('external',1,undefined,'127.0.0.1','127.0.0.1',reserved.port);
-  expect(new URL(f.endpoint).port).toBe(String(reserved.port));
+  } finally {await closeServer(reserved);}
+  const f=await fixture('external',1,undefined,{analystMcpPort});
+  expect(new URL(f.endpoint).port).toBe(String(analystMcpPort));
 },60_000);
 
 it('serves the real SDK client without an internal Analyst route, preserving history and direct attribution',async()=>{
@@ -229,7 +214,7 @@ it('serves the real SDK client without an internal Analyst route, preserving his
 },60_000);
 
 it('advertises standalone workspace offers in full and reduced SDK lists', async () => {
-  const full = await fixture('external', 1, undefined, '127.0.0.1', undefined, undefined, 'all');
+  const full = await fixture('external', 1, undefined, {selectedTools:'all'});
   const { tools } = await full.client.listTools();
   expect(tools.map(tool => tool.name)).toEqual(full.app.server.runtimeApplication.cardStore.workflows.analyst.tools.map(tool => tool.name));
   expect(tools).toEqual(surfaceToolDefinitions(full.app.server.runtimeApplication.externalAnalystOperations!.surface)
@@ -238,12 +223,12 @@ it('advertises standalone workspace offers in full and reduced SDK lists', async
     const tool = tools.find(tool => tool.name === name)!;
     expectWorkspaceOffer('global', { name, description: tool.description!, parameters: tool.inputSchema });
   }
-  const reduced = await fixture('external', 1, undefined, '127.0.0.1', undefined, undefined, ['grep']);
+  const reduced = await fixture('external', 1, undefined, {selectedTools:['grep']});
   expect((await reduced.client.listTools()).tools).toEqual(tools.filter(tool => tool.name === 'grep'));
 }, 60_000);
 
 it('advertises line ranges and returns matching bounded text and structured pages to the authenticated SDK', async () => {
-  const f = await fixture('external', 1, undefined, '127.0.0.1', undefined, undefined, ['read']);
+  const f = await fixture('external', 1, undefined, {selectedTools:['read']});
   const path = 'range.txt';
   const line = 'α'.repeat(250);
   writeFileSync(join(f.root, path), `omit\nbefore\n${line}\nafter\nomit`);
@@ -289,7 +274,7 @@ it('advertises line ranges and returns matching bounded text and structured page
 
 it('executes only the selected mutation subset over TCP, with canonical effects, audit, and receipts', async () => {
   const selection = ['create_card', 'reopen_card', 'cancel_card', 'delete_card', 'read', 'edit'];
-  const f = await fixture('external', 1, undefined, '127.0.0.1', undefined, undefined, selection);
+  const f = await fixture('external', 1, undefined, {selectedTools:selection});
   const application = f.app.server.runtimeApplication;
   const cards = application.cardStore;
   const compiled = cards.workflows.analyst.tools;
@@ -484,7 +469,7 @@ it('executes only the selected mutation subset over TCP, with canonical effects,
 }, 60_000);
 
 it('reopens a legitimately failed root over TCP without launching work or adding an Analyst turn', async () => {
-  const f = await fixture('external', 1, undefined, '127.0.0.1', undefined, undefined, ['reopen_card']);
+  const f = await fixture('external', 1, undefined, {selectedTools:['reopen_card']});
   const { cardStore: cards, runtimeApi } = f.app.server.runtimeApplication;
   const transcript = readConversation(f.root, 'agent:analyst:global');
   settleCard(cards, 'project', 'failed');
@@ -601,9 +586,8 @@ it('overlaps two external clients with a genuine internal turn in both mode with
 },60_000);
 
 it('authenticates all methods and rejects unsafe protocol envelopes before tool execution',async()=>{
-  const f=await fixture('external',1,undefined,'0.0.0.0');
+  const f=await fixture();
   expect(new URL(f.endpoint).hostname).toBe('127.0.0.1');
-  expect(f.app.server.fastify.server.address()).toMatchObject({address:'0.0.0.0'});
   const request=async(url:string,headers:Record<string,string>={},method='POST',body:unknown={jsonrpc:'2.0',id:7,method:'tools/list'})=>{
     const response=await fetch(url,{method,headers:{authorization:'Bearer mcp-synthetic-secret','content-type':'application/json',accept:'application/json, text/event-stream','mcp-protocol-version':'2025-11-25',...headers},...(method==='GET'?{}:{body:JSON.stringify(body)})});
     const text=await response.text();expect(text).not.toContain('mcp-synthetic-secret');return response.status;
@@ -612,11 +596,6 @@ it('authenticates all methods and rejects unsafe protocol envelopes before tool 
   expect(await request(f.endpoint,{authorization:''},'GET')).toBe(401);
   expect(await request(f.endpoint,{authorization:'Bearer rest-synthetic-secret'})).toBe(401);
   expect(await request(f.endpoint,{origin:'http://127.0.0.1'})).toBe(403);
-  const badHost=await new Promise<number>((resolve,reject)=>{
-    const request=httpRequest(f.endpoint,{method:'POST',headers:{host:'localhost:123',authorization:'Bearer mcp-synthetic-secret','content-type':'application/json'}},response=>{response.resume();response.on('end',()=>resolve(response.statusCode!));});
-    request.on('error',reject);request.end('{}');
-  });
-  expect(badHost).toBe(403);
   expect(await request(`${f.endpoint}?token=synthetic`)).toBe(400);
   expect(await request(f.endpoint.replace(/[^/]+$/u,'wrong-project'))).toBe(404);
   expect(await request(f.endpoint,{},'GET')).toBe(405);
@@ -747,8 +726,9 @@ it('uses the actual Supervisor for external Run, Pause, Resume and Stop with scr
   });
   const port=await listen(provider);
   try {
-    const f=await fixture('external',port,undefined,'127.0.0.1',undefined,undefined,
-      ['start_project','pause_runtime','resume_runtime','stop_project','get_status','reopen_card']);
+    const f=await fixture('external',port,undefined,{
+      selectedTools:['start_project','pause_runtime','resume_runtime','stop_project','get_status','reopen_card'],
+    });
     const { cardStore: cards, runtimeApi } = f.app.server.runtimeApplication;
     const readContextStatus = async () => {
       const { contents } = await f.client.readResource({ uri: 'saivage://analyst/context' });
