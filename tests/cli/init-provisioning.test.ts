@@ -41,6 +41,16 @@ function customizeGuidance(root: string) {
   return { path, bytes };
 }
 
+function checkLeanRoutes(workflows: ReturnType<typeof compileProjectWorkflows>, revise: 'plan' | 'manage') {
+  for (const type of ['project', 'goal']) {
+    const process = workflows.cardTypes.get(type)!;
+    const challenge = process.states.get('node:design-review')!;
+    if (challenge.kind !== 'node') throw new Error(type);
+    expect(challenge.on.get('result:revise')!.targetStateId).toBe(`node:${revise}`);
+    expect(challenge.on.get('result:approved')!.targetStateId).toBe('node:manage');
+  }
+}
+
 function checkInstallation(root: string, profile: 'classic-typed' | 'classic-git') {
   const template = resolveSystemTemplate(profile);
   const installed = join(root, '.saivage/config/prompts');
@@ -127,6 +137,7 @@ describe('init provisioning before-effects admission', () => {
       projectRoot: root, artifactObserver: artifact => observed.add(artifact.path),
     });
     const installed = join(root, '.saivage/config/prompts');
+    checkLeanRoutes(workflows, 'manage');
     expect([...observed].sort()).toEqual(promptFiles(installed));
     for (const file of observed)
       expect(readFileSync(file, 'utf8')).toBe(readFileSync(join(template.promptRoot, file.slice(installed.length)), 'utf8'));
@@ -257,6 +268,12 @@ describe('init provisioning before-effects admission', () => {
     expect(config.models.routes.planner).toEqual(freshPlanner);
     delete config.agents.reviewer.project_descendant_delivery;
     config.models.routes.planner.candidates = ['operator-planner'];
+    const host = join(root, '.saivage/config/prompts/process/_shared/design-review.md');
+    if (profile === 'lean') {
+      for (const type of ['project', 'goal'])
+        config.card_types[type].workflow.nodes['design-review'].edges.revise.target.node = 'plan';
+      writeFileSync(host, readFileSync(host, 'utf8').replace(' ', '   '));
+    }
     writeFileSync(configPath, stringify(config));
     const metadata = join(root, '.saivage/config/template.json');
     const head = join(root, '.saivage/cards/project/card-head.json');
@@ -276,6 +293,25 @@ describe('init provisioning before-effects admission', () => {
     expect(native.status).toBe(1);
     expect(native.stderr).toContain('existing OFF configuration');
     expect(paths.map(path => readFileSync(path))).toEqual(before);
+    if (profile === 'lean') {
+      const load = (path: string) => createResolvedConfigAuthority({
+        path, projectRoot: root, interpolationEnvironment: {},
+      }).loadEffective().workflows;
+      const retained = load(configPath);
+      checkLeanRoutes(retained, 'plan');
+      const local = readFileSync(host, 'utf8');
+      expect(local).not.toBe(readFileSync(join(resolveSystemTemplate('lean').promptRoot, 'process/_shared/design-review.md'), 'utf8'));
+      for (const type of ['project', 'goal']) {
+        const selected = [...retained.cardTypes.get(type)!.processPrompts.values()]
+          .find(prompt => prompt.reference === 'design-review');
+        expect(selected).toMatchObject({ path: host, source: 'override-shared' });
+        expect(selected!.text.trim()).toBe(local.trim());
+      }
+      delete config.card_types;
+      const omitted = join(root, 'omitted.yaml');
+      writeFileSync(omitted, stringify(config));
+      checkLeanRoutes(load(omitted), 'manage');
+    }
   });
 
   it.each([undefined,'classic-typed','lean'] as const)('compiles selected %s overrides before materializing any configuration or bundle prompts', (profile) => {

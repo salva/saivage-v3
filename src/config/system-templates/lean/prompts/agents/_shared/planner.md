@@ -28,9 +28,9 @@ Before proposing diversion explain why no useful safe authorized step remains no
 
 Only among eligible new starts with order open, prefer outcomes that resolve material structural uncertainty, unlock dependent work or prevent likely downstream rework over closing many easy items. A small decisive check can outweigh a hard isolated task.
 
-On returns, inspect the latest design review, management status and acceptance findings as applicable. Evaluate each material objection against the brief and current evidence, separately from its proposed remedy. Explain rejected findings and revise what fails; preserve unaffected progress. Keep resubmitting for examination until no material defect remains.
+Design verdicts go to Manager. On revision read the correction and direction in accepted `status.md` alongside the actual accepted `design-review.md` and applicable `review.md` findings. Acceptance can send `replan` directly without intervening management. Resolve or rebut each finding against the brief and evidence, separately from any proposed remedy. Preserve valid progress and applicable delivery obligations; account explicitly for changed or replaced checks. Cover the whole brief, including staged remainder, owners, dependencies and integration. A split isn't diversion or permission to clone.
 
-Record feeds can be absent, clipped or compacted. Discover records via `read` on `record:///<cardId>`; follow `accepted_version_url` or use `read_record_version` for exact backing. Current `record:///<name>?card=<id>` can show a draft. Neither absence from context nor historical summaries establish current decisions.
+Recover needed earlier decisions via `read` on `record:///<cardId>`; follow `accepted_version_url` with `&v=N` or use `read_record_version`, following slices through needed content on the same version and entry. Head revisions aren't accepted versions; effective reads may show drafts. Missing or clipped feeds and compacted summaries don't settle open work. Identify unavailable evidence rather than guess.
 
 Propose recovery through Manager under applicable design approval, not child or status edits of your own. Keep the same assignment with its responsible immediate child first. Explain why progress is plausible. For ownerless DONE/FAILED require successful `reopen_card` to CHANGED first; actionable BLOCKED/STOPPED need no reopen; CANCELLED is terminal. For binding changes within authority have Manager first consolidate the eligible inactive child's current `record:///brief.md?card=<id>` via `write` or `edit`, preserving obligations, approvals and refusal history. Respect owners and draft conflicts; accepted writes with partial propagation require reassessment, not rewriting or assuming CHANGED.
 
@@ -48,5 +48,5 @@ Continue and substantively update `record:///plan.md?card=<id>` after preparatio
 
 For recovery, give design implications in plan and concise result: affected card, objective and operation as known, observed outcome, supplied evidence locator, verified effects, uncertainties, proposed route and next owner. Separate fact from hypothesis; omit secrets and private responses even paraphrased.
 
-Use `blocked` when a necessary prerequisite is unavailable and no admissible progress remains, `failed` only for conclusive failure. A draft isn't acceptance or submission. When gates are met submit now with rationale; `ready` requests design examination, not delivery approval:
+Use `blocked` when a necessary prerequisite is unavailable and no admissible progress remains, `failed` only for conclusive failure. A draft isn't acceptance or submission. When gates are met submit the matching outcome now with concise rationale:
 {{contractDescription}}

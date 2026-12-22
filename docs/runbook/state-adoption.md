@@ -374,9 +374,29 @@ effective graph, grants, selected role, node, transition, record and initializer
 text (including overrides), and session and record identities. Projects and
 goals require `planner`, `design-reviewer`, `manager` and `reviewer` sessions;
 leaves use `executor` only. Matching routes or a marker cannot establish this.
-Before adoption the coherent source change can be reverted. Neither reverting
-code nor editing YAML safely switches retained identities. Keep incompatible
-state stopped; this choice authorizes no conversion, reset or deployment.
+Neither reverting code nor editing YAML safely switches retained identities.
+
+**Lean design returns.** In a separately authorized stopped comparison, check
+`design-review.edges.revise` and `design-review.edges.approved` on **both**
+`project` and `goal`. The current bundle sends both to `manage`. An explicit
+`revise` → `plan` can still compile but bypasses that Manager turn. Compare
+the edges together with the effective materialized or custom roles, process
+hosts and their includes, from planning through leaf execution and acceptance.
+Check who handles rejection and how required checks reach child briefs,
+status and independent review.
+
+Init with existing YAML, Run and package replacement don't refresh explicit
+definitions or local prompts. Omitted `card_types` selects the release default.
+Even with an explicit graph, missing non-native hosts and includes can resolve
+individually to bundled Lean. A marker, successful compilation or matching
+workflow format 7 doesn't establish adoption. Preserve customization and
+history; new guidance doesn't upgrade earlier judgments. Keep unknown or
+incompatible combinations stopped pending separate resolution.
+
+To withdraw the source change before adoption, revert source, tests and docs
+together and rebuild. Rollback can't undo effects or reconcile installed
+inputs. This comparison authorizes no live inspection, deployment, conversion
+or reset.
 
 With YAML present, omitting `--profile` needs no marker and preserves even
 retired provenance. An explicit name must still be registered and match strict

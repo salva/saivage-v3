@@ -1077,6 +1077,31 @@ Compare explicit `classic-typed` separately: staged leaves and Planner
 assessment are not Lean defaults. Check omitted maps, missing local hosts,
 shared-name fallback and retained overrides against the selected configuration.
 
+For Lean design returns, compare three witnesses:
+
+- In `tests/cli/init-provisioning.test.ts`, contrast fresh implicit and explicit
+  Lean and omitted `card_types` with re-init of an explicit `revise` → `plan`
+  on both types. Check preserved local host bytes and effective compilation,
+  not just the marker.
+- In `tests/e2e/lean-flows.e2e.test.ts`, compare each `revise` and `approved`
+  handoff to Manager by outcome, accepted URL and summary. Follow normal
+  direction queued during a later challenge through Manager delivery, status,
+  `replan` and Planner input on project and goal. Check that the script delays
+  dispatch until fresh approval. In the STOPPED case, check Manager's unfinished
+  `status.md` draft for v2 **before** graceful Stop. Stop discards the draft
+  written during that activation but preserves accepted `status.md` v1 and
+  the `revise` verdict in accepted `design-review.md` v2. Neither that draft
+  nor one that survives a different interruption counts as acceptance. On
+  reentry, Manager uses `replan` despite the older approval. Contrast
+  `review_plan` after interruption before a verdict with no outstanding revision.
+- Trace the loader and runner checks through redesign, goal and leaf briefs,
+  command receipts, `proof.json` and status. Compare Manager's excerpt of the
+  assessment over 32,768 bytes with the acceptance status descriptor. Check
+  that both readers recover the middle obligation from paged accepted evidence
+  and that acceptance catches the gap despite incomplete parent status.
+  Follow missing proof through `repair`,
+  correction by the same child and fresh examination of both values.
+
 The specialized card-type suite uses fixture-local context pressure to exercise
 real compaction and check retained raw and summary evidence. It does not change
 production compaction policy.

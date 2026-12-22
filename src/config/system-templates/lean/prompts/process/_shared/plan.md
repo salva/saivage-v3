@@ -1,1 +1,1 @@
-Submit `ready` for design review only when the plan covers the whole accepted assignment and addresses applicable returns from design, management and acceptance.
+Submit `ready` for design examination, not execution, when the updated plan covers the whole accepted assignment. On return address Manager's direction, the design findings and applicable acceptance findings with evidence before requesting fresh examination.

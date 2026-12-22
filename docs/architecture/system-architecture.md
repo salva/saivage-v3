@@ -508,6 +508,17 @@ only Executor. The compiler selects the [Lean prompt closure](prompts.md#lean-co
 independently; neither route sharing nor common tool names select another
 profile's prompts.
 
+On both Lean planning types, `card-process-config.ts` keys transitions by
+`result:${edge.routeId}`, not by destination. `design-review` therefore
+retains distinct `revise` and `approved` events into `manage`. Neither edge
+needs a prompt: `AgentExecutor.routeContext` uses the transition and staged
+result to identify the predecessor, actual verdict, accepted version URLs
+and quoted summary. Manager is the card's notification recipient. Routing
+both outcomes there gives pending direction a recipient turn before another
+planning round without changing mailbox handling. This is separate from the
+pending-notification alternative on final `review` approval. Manager already
+has child controls; routing doesn't enforce the decision to withhold dispatch.
+
 In `classic-typed`, code `green / still_red → green` and research
 `explore / evidence_ready → assess` are promptless authored edges; the three test
 routes into `verify` retain their shared evidence-qualification prompt.

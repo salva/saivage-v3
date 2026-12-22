@@ -11,6 +11,7 @@ import type { PreparedLlmInvocationInput } from '../../src/runtime/actors/llm-in
 import { testNotificationAuthority } from '../helpers/capability-grants.js';
 import { unusedSummarizerProvider } from '../helpers/llm-test-helpers.js';
 import { notificationTextFor, pendingNotificationFailure } from '../helpers/notification-presentation.js';
+import { decodeTransition, isTransitionRow } from '../helpers/transition-presentation.js';
 import { deterministicSummarySerialization } from '../helpers/summary-serialization.js';
 import {
   scriptedWorkflowFixture, selectedNode, verdict, type ScriptedWorkflowFixture, type Step,
@@ -54,6 +55,22 @@ const command = (card: string, js: string) => call('execute', 'run_command', {
 }, card);
 const text = (input: PreparedLlmInvocationInput) =>
   input.providerConversation.messages.map(row => row.content).join('\n');
+function newRows(input: PreparedLlmInvocationInput) {
+  const previous = f.requests.slice(0, f.requests.indexOf(input)).reverse().find(r => r.sessionId === input.sessionId);
+  const seen = new Set(previous?.providerConversation.messages.flatMap(row =>
+    row.kind === 'synthetic_context' ? [] : [row.id]));
+  return input.providerConversation.messages.filter(row => row.kind !== 'synthetic_context' && !seen.has(row.id));
+}
+function handoff(input: PreparedLlmInvocationInput, node: Node, outcome: string, version: number) {
+  const { card } = selectedNode(input);
+  const record = node === 'manage' ? 'status' : node;
+  const rows = newRows(input);
+  expect(rows.filter(isTransitionRow).map(row => decodeTransition(row.content))).toEqual([{
+    node, outcome, urls: [`record:///${record}.md?card=${card}&v=${version}`],
+    summary: `${card}/${node}: ${outcome}`,
+  }]);
+  return rows.map(row => row.content).join('\n');
+}
 const receipt = (input: PreparedLlmInvocationInput) => {
   const row = input.providerConversation.messages.filter(message => message.role === 'tool').at(-1);
   if (!row) throw new Error('Missing tool receipt');
@@ -115,6 +132,7 @@ it('runs installed Lean through two design challenges, all seven leaf owners and
   const challenge = (card: string) => [
     ...decide('plan', 'ready', 'Prepare sample output without naming its units.', card),
     ...decide('design-review', 'revise', 'Unit omission makes the result ambiguous.', card),
+    ...decide('manage', 'replan', 'Specify output units and conversion before delivery.', card),
     ...design('Centimetre conversion with explicit input, sample check and usage.', card),
   ];
   const steps = [
@@ -145,12 +163,12 @@ it('runs installed Lean through two design challenges, all seven leaf owners and
   }
   for (const card of [goal, 'project']) {
     steps.push(...ready(`Internal delivery detail for ${card}: sample check exited zero.`, card),
-      readVersion('review', 'status.md', 1, card));
+      readVersion('review', 'status.md', 2, card));
     checks.set(steps.length, observed(`Internal delivery detail for ${card}: sample check exited zero.`));
     if (card === 'project') {
       steps.push(call('review', 'read', { path: `record:///${goal}` }));
       checks.set(steps.length, { success: true });
-      steps.push(call('review', 'read', { path: `record:///status.md?card=${goal}&v=1` }));
+      steps.push(call('review', 'read', { path: `record:///status.md?card=${goal}&v=2` }));
       checks.set(steps.length, observed(`Internal delivery detail for ${goal}: sample check exited zero.`));
     }
     for (const [, name, content] of assets) {
@@ -166,18 +184,22 @@ it('runs installed Lean through two design challenges, all seven leaf owners and
     const own = requests.filter(r => selectedNode(r).card === card);
     const first = text(own.find(r => r.agentName === 'reviewer')!);
     expect(first).toContain(brief);
-    expect(first).toContain(`record:///status.md?card=${card}&v=1`);
+    expect(first).toContain(`record:///status.md?card=${card}&v=2`);
     expect(first).toContain('Reference only.');
     expect(first).not.toMatch(/Internal delivery detail|Design verdict:|Proposal:|Unit omission/);
-    expect(text(own.find(r => r.agentName === 'manager')!)).toContain('Design verdict:');
-    expect(text(own.filter(r => r.agentName === 'planner')[2]!)).toContain('Unit omission');
+    expect(handoff(own[4]!, 'design-review', 'revise', 1)).toContain('Unit omission');
+    const revision = handoff(own[6]!, 'manage', 'replan', 1);
+    expect(revision).toContain('Specify output units');
+    expect(revision).toContain('Unit omission');
+    expect(handoff(own[10]!, 'design-review', 'approved', 2)).toContain('Design verdict:');
     for (const [name, agent] of [['plan', 'planner'], ['design-review', 'design-reviewer'],
       ['status', 'manager'], ['review', 'reviewer']] as const) {
       expect(f.record(`${name}.md`, card)!.accepted).toMatchObject({
-        source_version: agent === 'planner' || agent === 'design-reviewer' ? 2 : 1,
+        source_version: agent === 'reviewer' ? 1 : 2,
         author: { kind: 'card-agent', card_id: card, agent },
       });
     }
+    expect(f.record('status.md', card)!.accepted!.content).toBe(`Internal delivery detail for ${card}: sample check exited zero.`);
   }
   for (const [i, [, name, content]] of assets.entries()) {
     const card = f.cards.read(goal)!.active_child_order[i]!;
@@ -195,6 +217,212 @@ it('runs installed Lean through two design challenges, all seven leaf owners and
       });
     }
   }
+});
+
+it('delivers normal direction between the late rejection and replanning on project and goal', async () => {
+  const goal = 'card-a', leaf = 'card-a-a';
+  const brief = 'Supply a centimetre sample and a compatible client fixture.';
+  f = scriptedWorkflowFixture([], brief);
+  const rounds = (card: string, type: string, child: string): Step[] => {
+    const notice = `${card}: preserve the numeric client and stage its check after conversion.`;
+    const blocker = 'Late client parses a number; a labelled string will fail.';
+    const correction = `${notice} Split: emit numeric cm first; retain client integration and verification next.`;
+    const plan = 'Convert to numeric cm; then verify the client parses 200 for two metres.';
+    const approval = 'Approved plan v3: numeric output satisfies the client; verify both stages.';
+    return [
+      ...decide('plan', 'ready', 'Convert without specifying units.', card),
+      ...decide('design-review', 'revise', 'Units are ambiguous.', card),
+      ...decide('manage', 'replan', 'Define centimetres.', card),
+      ...decide('plan', 'ready', 'Emit a string labelled cm.', card),
+      write('design-review', blocker, card),
+      { ...verdict('design-review', 'revise', card), before: async () => {
+        await expect(notify(card, notice)).resolves.toMatchObject({ queued: true });
+        expect(f.cards.read(card)!.pending_notifications).toHaveLength(1);
+      } },
+      { ...write('manage', correction, card), before: input => {
+        const current = handoff(input, 'design-review', 'revise', 2);
+        expect(current).toContain(blocker);
+        expect(current).toContain(notificationTextFor(notice));
+        expect(f.cards.read(card)!.active_child_order).toEqual([]);
+      } },
+      verdict('manage', 'replan', card),
+      { ...write('plan', plan, card), before: input => {
+        const current = handoff(input, 'manage', 'replan', 2);
+        expect(current).toContain(correction);
+        expect(current).toContain(blocker);
+        expect(f.cards.read(card)!.pending_notifications).toEqual([]);
+        expect(f.record('status.md', card)!.accepted).toMatchObject({ source_version: 2, content: correction });
+      } },
+      verdict('plan', 'ready', card),
+      { ...write('design-review', approval, card), before: input => {
+        expect(handoff(input, 'plan', 'ready', 3)).toContain(plan);
+      } },
+      verdict('design-review', 'approved', card),
+      { ...create(type, brief, card), before: input => {
+        expect(handoff(input, 'design-review', 'approved', 3)).toContain(approval);
+        expect(f.record('plan.md', card)!.accepted).toMatchObject({ source_version: 3, content: plan });
+        expect(f.record('design-review.md', card)!.accepted).toMatchObject({ source_version: 3, content: approval });
+        expect(f.cards.read(card)!.active_child_order).toEqual([]);
+      } },
+      { ...dispatch(child, 'Complete both stages.', card), before: input => {
+        expect(receipt(input)).toMatchObject({ success: true });
+        expect(f.cards.read(card)!.active_child_order).toEqual([child]);
+      } },
+    ];
+  };
+  const requests = await run([
+    ...rounds('project', 'goal', goal), ...rounds(goal, 'test', leaf),
+    command(leaf, "const cm=2*100;require('node:assert/strict').equal(JSON.parse(JSON.stringify(cm)),200)"),
+    ...decide('execute', 'done', 'Numeric sample and client round trip checked.', leaf),
+    ...ready('Client fixture passed.', goal), ...approve('Both stages covered.', goal),
+    ...ready('Goal verified numeric client.'), ...approve('Client and sample agree.'),
+  ]);
+  expect(receipt(requests.filter(r => r.agentName === 'executor')[1]!)).toMatchObject(exited);
+});
+
+it('carries fixed-rule callers through redesign and recovers omitted proof from paged accepted evidence', async () => {
+  const goal = 'card-a', leaf = 'card-a-a';
+  const rule = 'Convert metres to numeric cm by multiplying by 100.';
+  f = scriptedWorkflowFixture([], `${rule} Deliver and check both client conversions.`);
+  const first = 'Loader: 2 m -> 200 cm.';
+  const second = 'Runner: 3 m -> 300 cm.';
+  const checks = `${first} ${second}`;
+  const source = `record:///design-review.md?card=${goal}&v=3`;
+  const obligation = 'Runner proof must include the observed conversion in proof.json.';
+  const assignment = `${rule} ${checks} Publish clients.cjs and both observed values in proof.json.`;
+  const finalPlan = `${rule} ${checks} Publish clients.cjs; reject nonfinite inputs.`;
+  const padding = 'Comparison of measured inputs (m → cm). '.repeat(420);
+  const assessment = `Approved plan v3. ${checks} ${padding}${obligation}${padding}End of assessment.`;
+  expect(Buffer.byteLength(assessment)).toBeGreaterThan(32768);
+  const leafBrief = `${source} ${assignment} ${obligation}`;
+  const missing = 'Runner evidence absent from proof.json; return to the same test owner.';
+  const partial = { loader: 200 };
+  const complete = { ...partial, runner: 300 };
+  const clients = `const cm=m=>{if(!Number.isFinite(m))throw Error('invalid');return m*100};
+exports.loader=m=>cm(m);exports.runner=m=>cm(m);`;
+  const verify = (both: boolean) => command(leaf,
+    `const c=require('./clients.cjs'), assert=require('node:assert/strict');` +
+    `const values={loader:c.loader(2)${both ? ',runner:c.runner(3)' : ''}};` +
+    `assert.equal(values.loader,200);assert.throws(()=>c.loader(Infinity));` +
+    (both ? `assert.equal(values.runner,300);assert.throws(()=>c.runner(NaN));` : '') +
+    `const proof=JSON.stringify(values);require('node:fs').writeFileSync('proof.json',proof);process.stdout.write(proof)`);
+
+  // Three bounded responses for this fixture. Only the receipt supplies the next byte offset.
+  function recover(node: 'manage' | 'review', next: Step): Step[] {
+    let body = '';
+    const consume = (input: PreparedLlmInvocationInput) => {
+      const result = receipt(input);
+      expect(result).toMatchObject({ success: true, data: {
+        version_url: source, version: 3, entry_id: f.record('design-review.md', goal)!.accepted!.source_entry_id,
+        total_bytes: Buffer.byteLength(assessment), content: { offset_bytes: Buffer.byteLength(body) },
+      } });
+      const { content, total_bytes } = result.data;
+      body += content.content;
+      expect(content.next_offset_bytes).toBe(Buffer.byteLength(body));
+      return { offset: content.next_offset_bytes, total: total_bytes };
+    };
+    const page = (firstPage: boolean): Step => ({
+      ...readVersion(node, 'design-review.md', 3, goal),
+      args: (input: PreparedLlmInvocationInput) => {
+        const { offset, total } = firstPage ? { offset: 0, total: Buffer.byteLength(assessment) } : consume(input);
+        expect(offset).toBeLessThan(total);
+        return { card_id: goal, record_name: 'design-review.md', version: 3, byte_offset: offset, response_bytes: 14000 };
+      },
+    });
+    return [page(true), page(false), page(false), { ...next, before: input => {
+      const { offset, total } = consume(input);
+      expect(offset).toBe(total);
+      expect(body).toBe(assessment);
+      expect(body).toContain(obligation);
+    } }];
+  }
+  const checksByRequest = new Map<number, object>();
+  const steps: Step[] = [
+    ...decide('plan', 'ready', `${rule} Replace the existing client module.`),
+    ...decide('design-review', 'revise', `No overwrite authority. Additional caller check: ${first}`),
+    ...decide('manage', 'replan', `Deliver separately without replacing existing code. Retain ${first}`),
+    ...decide('plan', 'ready', `${rule} Deliver a separate module with checks for all clients, including ${first}`),
+    ...decide('design-review', 'approved', `Separate delivery resolves overwrite risk. Include the runner too. ${checks}`),
+    create('goal', `record:///design-review.md?card=project&v=2 ${assignment}`),
+    dispatch(goal, 'Coordinate the conversion checks.'),
+    ...decide('plan', 'ready', `${rule} Output destination unspecified.`, goal),
+    ...decide('design-review', 'revise', `Destination undecided. Required delivery checks: ${checks}`, goal),
+    ...decide('manage', 'replan', `Choose the module destination. Retain ${checks}`, goal),
+    ...decide('plan', 'ready', `${rule} Publish clients.cjs. ${checks}`, goal),
+    ...decide('design-review', 'revise', `Nonfinite input behavior undecided. Required delivery checks: ${checks}`, goal),
+    ...decide('manage', 'replan', `Define nonfinite failure behavior. Retain ${checks}`, goal),
+    ...decide('plan', 'ready', finalPlan, goal),
+    ...decide('design-review', 'approved', assessment, goal),
+    ...recover('manage', create('test', leafBrief, goal)),
+    dispatch(leaf, 'Implement and check the assigned conversions.', goal),
+    call('execute', 'write', { path: 'project:///clients.cjs', content: clients }, leaf),
+    verify(false), statusFromCommand(leaf, partial), verdict('execute', 'done', leaf),
+  ];
+  function observe(step: Step, expected: object) {
+    steps.push(step);
+    checksByRequest.set(steps.length, expected);
+  }
+  const leafStatus = (node: Node, version: number) =>
+    call(node, 'read_record_version', { card_id: leaf, record_name: 'status.md', version }, goal);
+  const incomplete = 'Loader checked at 200 cm.';
+  const integrated = `${source} ${checks} Combined proof.json: ${JSON.stringify(complete)}`;
+  const firstReview = steps.length + 4;
+  for (const [version, values, status] of [[1, partial, incomplete], [2, complete, integrated]] as const) {
+    checksByRequest.set(steps.length, returned(leaf));
+    observe(leafStatus('manage', version), observed(JSON.stringify(values)));
+    observe(read('manage', 'proof.json', goal), observed(JSON.stringify(values)));
+    steps.push(...ready(status, goal));
+    observe(readVersion('review', 'status.md', version + 2, goal), observed(status));
+    observe(readVersion('review', 'plan.md', 3, goal), observed(finalPlan));
+    steps.push(...recover('review', leafStatus('review', version)));
+    checksByRequest.set(steps.length, observed(JSON.stringify(values)));
+    observe(read('review', 'clients.cjs', goal), observed(clients));
+    observe(read('review', 'proof.json', goal), observed(JSON.stringify(values)));
+    if (version === 1) {
+      steps.push(...decide('review', 'repair', missing, goal),
+        { ...call('manage', 'reopen_card', { card_id: leaf }, goal), before: input => {
+          expect(handoff(input, 'review', 'repair', 1)).toContain(missing);
+          expect(f.record('review.md', goal)!.accepted!.content).toBe(missing);
+          expect(f.record('status.md', goal)!.accepted!.content).toBe(incomplete);
+        } },
+        dispatch(leaf, 'Supply the omitted runner check against the same module.', goal),
+        verify(true), statusFromCommand(leaf, complete), verdict('execute', 'done', leaf));
+    } else {
+      steps.push(...approve(`Rechecked both values in proof.json; ${missing} Resolved: runner=300.`, goal));
+    }
+  }
+  checksByRequest.set(steps.length, returned(goal));
+  observe(call('manage', 'read_record_version', { card_id: goal, record_name: 'status.md', version: 4 }), observed(integrated));
+  observe(read('manage', 'proof.json'), observed(JSON.stringify(complete)));
+  steps.push(...ready(integrated));
+  observe(readVersion('review', 'status.md', 2), observed(integrated));
+  observe(read('review', 'clients.cjs'), observed(clients));
+  observe(read('review', 'proof.json'), observed(JSON.stringify(complete)));
+  steps.push(...approve(`Both conversions verified at destination. ${checks}`));
+  const requests = await run(steps);
+  for (const [index, expected] of checksByRequest) expect(receipt(requests[index]!)).toMatchObject(expected);
+  expect(handoff(requests[4]!, 'design-review', 'revise', 1)).toContain(`Additional caller check: ${first}`);
+  expect(handoff(requests[10]!, 'design-review', 'approved', 2)).toContain(checks);
+  const delegated = requests.filter(r => selectedNode(r).card === goal);
+  expect(handoff(delegated[4]!, 'design-review', 'revise', 1)).toContain(`Required delivery checks: ${checks}`);
+  expect(handoff(delegated[10]!, 'design-review', 'revise', 2)).toContain(`Required delivery checks: ${checks}`);
+  expect(handoff(delegated[12]!, 'manage', 'replan', 2)).toContain(`Retain ${checks}`);
+  expect(handoff(delegated[14]!, 'plan', 'ready', 3)).toContain(finalPlan);
+  const preview = handoff(delegated[16]!, 'design-review', 'approved', 3);
+  expect(preview).toContain('Approved plan v3.');
+  expect(preview).toContain('End of assessment.');
+  expect(preview).not.toContain(obligation);
+  const initial = handoff(requests[firstReview]!, 'manage', 'ready_for_review', 3);
+  expect(initial).toContain(`record:///status.md?card=${goal}&v=3`);
+  expect(initial).toContain('Reference only.');
+  for (const absent of [incomplete, finalPlan, 'Approved plan v3.', obligation]) expect(initial).not.toContain(absent);
+  expect(f.record('brief.md', goal)!.accepted!.content).toContain(checks);
+  expect(f.record('brief.md', leaf)!.accepted!.content).toBe(leafBrief);
+  expect(text(requests.find(r => r.agentName === 'executor')!)).toContain(leafBrief);
+  expect(f.cards.read(goal)!.active_child_order).toEqual([leaf]);
+  expect(f.record('status.md', leaf)!.accepted).toMatchObject({ source_version: 2, content: JSON.stringify(complete) });
+  expect(f.record('review.md', goal)!.accepted).toMatchObject({ source_version: 2, content: expect.stringContaining('runner=300') });
+  expect(JSON.parse(readFileSync(join(f.root, 'proof.json'), 'utf8'))).toEqual(complete);
 });
 
 it('repairs in place, redesigns on acceptance and Manager findings, then incorporates only the examined candidate', async () => {
@@ -296,8 +524,11 @@ it('rejects unauthorized writes, an untouched starter, unchanged plan and premat
     verdict('plan', 'ready'),
     ...decide('plan', 'ready', 'Compare sources.'),
     ...decide('design-review', 'revise', 'Specify the comparison source.'),
+    verdict('manage', 'replan'),
+    ...decide('manage', 'replan', 'Name the supplied measurement as the source.'),
     verdict('plan', 'ready'),
     ...design('Use the supplied measurement as the only source.'),
+    verdict('manage', 'ready_for_review'),
     create('doc', 'Write the note.'), ...ready('Claimed completion without a note.'),
     ...approve('Premature verdict.'),
     ...decide('review', 'repair', 'The note is still missing.'),
@@ -305,10 +536,10 @@ it('rejects unauthorized writes, an untouched starter, unchanged plan and premat
   ], 'blocked');
   expect(receipt(requests[1]!)).toMatchObject({ success: false });
   expect(existsSync(join(f.root, 'forbidden.txt'))).toBe(false);
-  for (const index of [2, 7]) expect(receipt(requests[index]!)).toMatchObject({
+  for (const index of [2, 7, 10, 15]) expect(receipt(requests[index]!)).toMatchObject({
     success: false, error: 'Record validation failed.',
   });
-  expect(text(requests[7]!)).toContain('must be updated');
+  for (const index of [10, 15]) expect(newRows(requests[index]!).map(row => row.content).join('\n')).toContain('must be updated');
   const correction = requests.filter(r => r.agentName === 'reviewer')[2]!;
   expect(receipt(correction)).toMatchObject({ success: false });
   expect(JSON.stringify(receipt(correction))).toContain('descendant');
@@ -464,6 +695,61 @@ it('resumes a blocked assignment through Manager, then uses accepted evidence af
   expect(receipt(requests[2]!)).toMatchObject(observed(`Design verdict: verified ${plan}`));
   expect(receipt(requests[3]!)).toMatchObject(observed('42'));
   expect(receipt(requests[6]!)).toMatchObject(observed('42'));
+});
+
+it('resumes STOPPED at Manager with an unresolved rejection after older approval and an unfinished draft', async () => {
+  const original = 'Publish the numeric sample to output.txt.';
+  const redesign = 'A text-only client requires units in the file; redesign the output.';
+  const rejected = 'Publish the sample with a unit suffix.';
+  const rejection = 'Revise plan v2: client requires the literal cm, not an arbitrary suffix.';
+  const draft = 'Unfinished assessment of whether v1 could still apply.';
+  const correction = 'Discard the v1 assumption; specify the exact cm suffix.';
+  f = scriptedWorkflowFixture([
+    ...design(original), ...decide('manage', 'replan', redesign),
+    ...decide('plan', 'ready', rejected), ...decide('design-review', 'revise', rejection),
+    write('manage', draft),
+  ], 'Publish 200 centimetres to output.txt in the required client format.');
+  const owner = await f.launch();
+  await Promise.race([f.atEnd, owner.settlement.promise]);
+  expect(handoff(f.requests[10]!, 'design-review', 'revise', 2)).toContain(rejection);
+  expect(receipt(f.requests[11]!)).toMatchObject({ success: true });
+  const unfinished = f.record('status.md')!;
+  expect(unfinished).toMatchObject({
+    state: 'open', accepted: { source_version: 1, content: redesign },
+    draft: { target_version: 2, content: draft },
+  });
+  await expect(f.supervisor.stopProject()).resolves.toMatchObject({ status: 'stopped', contained: true });
+  await expect(owner.settlement.promise).rejects.toThrow('stopped');
+  expect(f.record('status.md')).toMatchObject({ state: 'closed', accepted: unfinished.accepted, draft: null });
+  expect(f.record('design-review.md')!.accepted).toMatchObject({ source_version: 2, content: rejection });
+  expect(f.cards.read('project')!.active_child_order).toEqual([]);
+  const proposal = 'Write exactly 200 cm to output.txt and inspect the destination.';
+  const requests = await run([
+    { ...readVersion('manage', 'design-review.md', 1), before: () => {
+      const active = f.cards.read('project')!;
+      expect(active.lifecycle.status).toBe('running');
+      expect(f.cards.readCardVersion('project', active.version_seq - 1)).toMatchObject({
+        kind: 'found', value: { card: { lifecycle: { status: 'stopped' } } },
+      });
+      expect(f.record('design-review.md')!.accepted).toMatchObject({ source_version: 2, content: rejection });
+    } },
+    readVersion('manage', 'status.md', 1), readVersion('manage', 'plan.md', 2),
+    readVersion('manage', 'design-review.md', 2),
+    ...decide('manage', 'replan', correction), ...design(proposal),
+    { ...create('doc', proposal), before: input => {
+      expect(handoff(input, 'design-review', 'approved', 3)).toContain(proposal);
+      expect(f.cards.read('project')!.active_child_order).toEqual([]);
+    } },
+    dispatch('card-a', 'Publish the checked format.'),
+    call('execute', 'write', { path: 'project:///output.txt', content: '200 cm' }, 'card-a'),
+    ...decide('execute', 'done', 'Published 200 cm.', 'card-a'),
+    ...ready('Client format delivered.'), read('review', 'output.txt'), ...approve('Exact suffix verified.'),
+  ]);
+  expect(requests.slice(1, 5).map(receipt)).toMatchObject(
+    [`Design verdict: verified ${original}`, redesign, rejected, rejection].map(observed));
+  expect(handoff(requests[6]!, 'manage', 'replan', 2)).toContain(correction);
+  expect(handoff(requests[8]!, 'plan', 'ready', 3)).toContain(proposal);
+  expect(receipt(requests.at(-2)!)).toMatchObject(observed('200 cm'));
 });
 
 it('interrupts before approval, requests only design review, then stops after an effect and resumes without replay', async () => {

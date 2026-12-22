@@ -1524,8 +1524,28 @@ primary requests can resend the role and current node. A new task prepares
 its own selection. The summarizer sees the node, not the primary role.
 Parent direction is an activation-wide advisory delta. Ordinary promptless
 edges still carry predecessor, outcome, quoted summary and accepted record
-links. `approval-to-manager` frames accepted evidence; it does not prescribe
-the next decision.
+links. Both `design-review` verdicts use that handoff into `manage`.
+`approval-to-manager` belongs only to final acceptance diverted by pending
+notifications, not design approval.
+
+The Design Reviewer role traces a representative input through producers,
+callers, delivery and proof. On return it starts with dispositions and changed
+assumptions, without excluding late demonstrated blockers or replacing required
+exhaustive, fresh or independent checks. The node asks whether the accepted
+design is executable. An undefined failure effect can require `revise`; a
+test of an already specified effect belongs among required delivery checks
+even on `approved`. Each assessment reconciles prior checks. Referenced
+status is available by retrieval, not an automatic design-review input.
+
+Manager considers delivered direction on both outcomes and reassesses later
+context on continuation or correction. After rejection the `manage` task
+calls for a concrete correction or split in `status.md` and `replan` when
+possible, not another examination of the rejected plan. Planner combines
+that status with the actual design findings and applicable acceptance returns;
+`review` can also send `replan` directly. Under applicable approval Manager
+tracks checks against their sources and assigns them through binding child
+briefs or retains responsibility for integration. Executor reports actual
+inputs, evidence and gaps against its own brief.
 
 For project and goal, the Lean roles apply the
 [same sequencing principles](#sequence-unfinished-work) at different decisions. Planner proposes
@@ -1569,8 +1589,20 @@ not clean reviews or accepted inputs. Unchanged observations can be suppressed,
 bodies over 32,768 bytes excerpted and history compacted. No plan, design
 verdict or previous accepted review body is automatically fed to acceptance.
 The project cue and goal inventory point to evidence. `read` on
-`record:///<cardId>` exposes accepted links; `read_record_version` retrieves
-exact backing. Paging `list_card_versions` and `get_card_version` supports
+`record:///<cardId>` exposes `accepted_version_url` with `&v=N`. A head
+revision isn't an accepted version; a versionless read can show a draft.
+For sliced `read_record_version` results, `data.content.next_offset_bytes`
+supplies the next `byte_offset` on the same version and `entry_id`, up to
+`data.total_bytes`. A missing feed, excerpt, summary or clean draft doesn't
+establish absence or resolution.
+
+Acceptance Reviewer independently retrieves accepted status, plan and design
+assessment, checks correspondence with the brief and follows relevant earlier
+decisions. An omitted check calls for investigation of actual work and proof,
+not automatic success or repetition of proven work. Missing proof calls for
+`repair`; a design defect calls for `replan`. Descendant freshness doesn't
+cover the reviewing card's own status, plan, design assessment or workspace
+bytes. Paging `list_card_versions` and `get_card_version` supports
 tracing committed descendants past the cited examples, skipping tombstones.
 
 `correct-result` targets the reported violation. Stale review calls for fresh

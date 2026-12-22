@@ -154,7 +154,7 @@ function planningCardType(): CardType {
           'design-reviewer',
           'design-review.md',
           [accepted('plan.md', 'required'), accepted('design-review.md')],
-          { approved: route('manage'), revise: route('plan') },
+          { approved: route('manage'), revise: route('manage') },
         ),
         manage: node(
           'manage',

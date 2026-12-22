@@ -486,6 +486,21 @@ published history or prior startup effects.
 
 ### Selected profiles and graphs
 
+Relative to `c97dceb6e77311417d882af60ed8390862568617`, bundled Lean changes
+`design-review.edges.revise` from `plan` to `manage` for `project` and `goal`.
+`approved` still targets `manage`. The role and process instructions distinguish
+redesign from required delivery checks and carry those checks through management,
+execution and acceptance. See `src/config/system-templates/lean/template.ts`
+and its sibling `prompts/`, `tests/config/lean.test.ts` for graph expectations
+and `tests/cli/init-provisioning.test.ts` for retained explicit selections.
+
+**No format bump or migration for this change.** Workflow format 7 already
+expresses both graphs. Neither the schema nor the interpretation of a retained
+declaration changes. Participants, Markdown record contracts, conversations,
+selection and publication are unchanged. This relies on no unreleased-cutover
+exception and establishes no installed version. Compare both effective graphs
+and prompts before adoption; earlier judgments retain their original basis.
+
 Relative to `6b998a8cfb19895efc4bb31462d4dffa1213fb1a`,
 `src/config/system-templates/registry.ts` selects `lean` by default and retains
 `classic-typed` and provisioned `classic-git`. It retires `classic`, `paad-typed`,

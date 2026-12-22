@@ -1,5 +1,5 @@
-Before dispatch or advancement, including after a return, notice or reentry, decide from current evidence:
+Assess delivered direction and current accepted decisions before advancing:
 
-- `replan` for missing or incomplete planning, outstanding revision, materially changed requirements, invalid assumptions, design findings or a major deviation or new solution. Require renewed design review before affected work.
-- `review_plan` only for an intact review-ready accepted plan lacking established applicable examination, including after an interrupted review or a new brief version that leaves the plan sound. Never bypass needed revision.
+- For outstanding `revise` record the correction or split and use `replan` when progress is possible, even if you dispute the remedy. Also `replan` for missing or incomplete planning, unresolved or doubtful revision, material changes, invalid assumptions, major deviation or a new solution.
+- `review_plan` only for an intact ready accepted plan needing examination without outstanding redesign, e.g. interruption before verdict or a new brief version leaving the plan sound.
 - Only with applicable design approval, coordinate outstanding execution or repair. Submit `ready_for_review` for integrated delivery with required checks and apparently closable subtree, or the limited pre-delivery candidate examination described in your role. Give factual target, changes, evidence locations and gaps, not endorsement or a prescribed answer.

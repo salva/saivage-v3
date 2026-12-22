@@ -9,9 +9,12 @@ provisioned native Git. Init cannot switch an existing project; check
 On a project or goal, follow the accepted records in **Records & History**:
 
 1. `brief.md` defines the assignment. The Planner proposes `plan.md`.
-2. The Design Reviewer challenges that plan in `design-review.md`. A revision
-   goes back to the Planner for another pass through design review.
-3. The Manager coordinates children and records delivery and gaps in `status.md`.
+2. The Design Reviewer challenges that plan in `design-review.md`, separating
+   design defects from required delivery checks. Both verdicts go to the Manager.
+3. Check `status.md` for the Manager's response to new direction and findings.
+   After `revise`, look for a correction or split, replanning and fresh design
+   review. After `approved`, follow required checks into child briefs and the
+   Manager's integration evidence. Design approval doesn't prove delivery.
    Each leaf has one Executor, one `execute` node and its own `status.md`.
 4. The Acceptance Reviewer judges the combined result against the brief in
    `review.md`. Repair goes to the Manager, redesign to the Planner. Candidate

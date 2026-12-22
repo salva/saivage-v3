@@ -97,7 +97,7 @@ const planning = [
     record: 'design-review.md',
     mode: 'clean',
     inputs: ['plan.md', 'design-review.md'],
-    exits: { approved: 'node:manage', revise: 'node:plan' },
+    exits: { approved: 'node:manage', revise: 'node:manage' },
   },
   {
     id: 'manage',

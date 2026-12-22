@@ -5990,7 +5990,7 @@ non-goal child types are childless and enter `execute` from every eligible state
 | Node | Agent | Required record | Outcomes and destinations |
 | --- | --- | --- | --- |
 | `plan` | `planner` | `plan.md` | `ready` → `design-review` |
-| `design-review` | `design-reviewer` | `design-review.md` | `revise` → `plan`; `approved` → `manage` |
+| `design-review` | `design-reviewer` | `design-review.md` | `revise` or `approved` → `manage` |
 | `manage` | `manager` | `status.md` | `replan` → `plan`; `review_plan` → `design-review`; `ready_for_review` → `review` |
 | `review` | `reviewer` | `review.md` | `repair` or `candidate_approved` → `manage`; `replan` → `plan`; `approved` → DONE unless pending notices divert it to `manage` |
 | `execute` | `executor` | `status.md` | `done` → DONE |
@@ -6011,7 +6011,25 @@ the parent owns whether to pursue a delegated objective. Direction cannot amend
 an accepted brief. Planner resolves ordinary choices, explains the design, work
 and verification, and evaluates findings on revision. Design Reviewer examines
 fit, simplicity, feasibility and omissions against the exact brief and plan.
-Approval of an investigation covers only that investigation.
+`revise` identifies a material defect or unresolved choice that changes what
+can be built, authorized, integrated or verified. A caller that needs incompatible
+units can invalidate the design. Another caller that needs the same specified
+conversion adds mandatory work, not by itself a reason to revise. The assessment
+separates blockers from required work (callers, conditions and observable proof)
+and optional improvements. Each fresh assessment accounts for prior findings
+and carries forward or explicitly reconciles earlier checks. `approved` means
+the exact plan is executable, not that delivery passed. Approval of an
+investigation covers only that investigation.
+
+Both verdicts give Manager a turn to consider delivered direction before
+another planning round. Queued context identifies a channel, not an authenticated
+change of intent. Manager records material direction, evidence, disposition,
+remaining scope and next action in `status.md`. After `revise`, even disagreement
+with a proposed remedy calls for a concrete correction or split and `replan`
+when progress is possible. A split preserves the whole brief, dependencies,
+owners and integration. Planner resolves or rebuts findings with evidence,
+including on a direct `replan` from acceptance. Rejected work needs a substantive
+accepted plan update, `ready` and fresh applicable design approval.
 
 For both project and goal, Planner proposes the order of work in each initial
 or revised `plan.md`. Manager chooses what to advance as circumstances change
@@ -6040,20 +6058,40 @@ decision together, but cannot treat a pending child result as settled or
 start another assignment to fill out the response.
 
 Only Manager among the four controls children and amends eligible inactive
-child briefs. Manager checks the latest applicable decisions before advancing.
+child briefs. On either handoff, direct reentry, urgent interruption or child
+return, Manager compares the exact accepted brief, plan, design assessment,
+status and applicable acceptance findings, following earlier decisions as
+needed. Correspondence and disposition matter, not version order across records.
+A draft, interrupted submission, silence or new version alone clears nothing.
 A missing or incomplete plan, unresolved redesign request, material change or
 invalidated assumption calls for `replan` and renewed review, even with an older
-matching approval. `review_plan` is for an intact ready plan lacking applicable
-examination, including a new brief version that leaves the plan sound. Otherwise
-only outstanding work or acceptance needs resuming. This judgment is guidance:
-`manage` has child powers even after early interruption. No approval parser
-proves that dispatch is warranted.
+matching approval. Doubt about resolution also calls for `replan`. `review_plan` is only for an
+intact ready accepted plan needing examination without outstanding redesign,
+as after interruption before a verdict or a new brief version leaving it sound.
+Manager should not create, amend, reopen or dispatch children for rejected
+work or submit it for acceptance. The graph enforces the visit and record
+gates, not that judgment: `manage` retains child powers. No round limit forces
+approval or guarantees convergence, timely notice delivery or proof coverage.
+
+Under applicable approval, Manager assigns each check and its exact accepted
+source to parent integration or an immediate child's binding `brief.md`, through
+intermediate goals to leaves as needed. Scope, conditions, proof and destination
+belong in the bootstrap or authorized inactive-child amendment before activation,
+not just activation instructions. Manager commissions commands and independent
+checks through authorized children. Leaf status reports actual inputs, results,
+evidence, limits and missing or failed checks. Parent status tracks owners and
+dispositions through corrections, replacement, replanning, changed inputs and
+incorporation. Before `ready_for_review`, Manager reconciles these against
+accepted sources. Omission or unexplained replacement doesn't discharge a check.
 
 Executor chooses methods and checks for the asset; even architecture has no
 separate leaf review. Acceptance Reviewer independently compares actual combined
 delivery, checks, destination and remaining obligations with the accepted
-objective, not just the plan. Missing execution or checks return through Manager,
-including separate non-author work where needed. Reviewers cannot run commands
+objective, not just the plan. Review independently retrieves applicable accepted
+status and design evidence, checks their basis and investigates omissions.
+Missing execution or proof returns via `repair` to Manager, including separate
+non-author work where needed; demonstrated design defects take `replan` to
+Planner for renewed design review. Reviewers cannot run commands
 or repair the workspace. A verified private candidate may be the entire brief.
 When independent review must precede required incorporation, the intermediate
 verdict is `candidate_approved`. It grants no write authority. Manager
@@ -6065,7 +6103,7 @@ fulfillment; DONE requires every descendant DONE or CANCELLED.
 navigation on demand at project, inventory at goal. Freshness covers the
 reviewed accepted bootstrap, subtree card stamps (including mailbox changes)
 and selected descendant bootstrap/status, not workspace bytes, the reviewed
-card's own plan/status pair or correctness. Stale input calls for reassessment
+card's own plan, status, design assessment or correctness. Stale input calls for reassessment
 and a rewritten clean review before any accepted diversion. Only Manager and
 leaf Executor receive queued notices. Approval diverted by pending notices
 remains evidence, not completion; even unchanged work needs fresh final review.

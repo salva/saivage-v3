@@ -98,8 +98,10 @@ project review back to the Planner for completion assessment. Neither a
 child's success nor review approval alone decides project completion.
 
 Compare the default [Lean projects and goals](../reference/configuration.md#lean-record-permissions).
-The Planner handles design and replanning. After design review the Manager
-dispatches children and coordinates repairs. Follow the review edges:
+Trace both `design-review` edges to `manage`. After `revise`, the Manager
+records the correction and returns `replan` to the Planner when work can
+proceed. Dispatch calls for applicable design approval; the graph doesn't
+disable child tools after rejection. Follow the separate acceptance edges:
 `repair` leads to `manage`, while `replan` leads to `plan`. Only undiverted
 `approved` at `review` completes the project, exporting `review.md`.
 

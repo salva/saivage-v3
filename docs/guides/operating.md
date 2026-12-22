@@ -57,9 +57,13 @@ finished children might still leave integration undone.
   Don't resubmit. If you need work to end, [choose a control](#pause-resume-stop-and-catch-up).
 - If the team has what it needs, let it work. The Planner (Manager in
   `lean`) coordinates corrections. A return to a previous step needn't be
-  an approval request. In Lean projects and goals compare accepted `plan.md`
-  and `design-review.md` with `status.md` and `review.md`: even candidate
-  approval can lead back to the Manager. Check [who decides completion](../overview.md#execution-and-review).
+  an approval request. In Lean projects and goals, compare the accepted
+  `plan.md` and `design-review.md`. Both verdicts go to the Manager. After
+  `revise`, look in `status.md` for how the Manager handled new direction
+  and what needs replanning. Design `approved` means the plan is executable.
+  Trace required checks through child briefs and status to the evidence in
+  `review.md`. Even candidate approval returns to the Manager for delivery.
+  Check [who decides completion](../overview.md#execution-and-review).
 
 ## Orient in the cockpit
 

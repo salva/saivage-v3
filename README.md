@@ -22,8 +22,9 @@ brief with both originals. When you're ready to begin,
 [ask the Analyst in a separate chat message to start the project](docs/guides/getting-started.md#start-this-task).
 
 Fresh `saivage init` selects `lean`: the Planner proposes a design, the
-Design Reviewer challenges it, the Manager dispatches work and coordinates
-repairs, and the Acceptance Reviewer judges delivery. Native Git is off.
+Design Reviewer challenges it, and both verdicts go to the Manager. The
+Manager sends rejected designs back for revision and coordinates work under
+an approved design. The Acceptance Reviewer judges delivery. Native Git is off.
 [Choose `classic-typed` for staged work or `classic-git` for native Git](docs/guides/configuration.md#choose-a-fresh-profile)
 before init. For retained work, [check adoption first](docs/runbook/state-adoption.md#selected-configuration-and-prompts).
 
