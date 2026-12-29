@@ -1032,6 +1032,11 @@ hints, auto-scroll and current refresh failures do not take over an accepted
 explicit selection. Loading, error and retained-stale states for current
 content belong to the current reader.
 
+Only after Cockpit accepts the current segment does it show **Refreshing
+conversation…** beside the orientation label during a refresh. This status
+is independent of **Loading earlier history…** at the older edge. If the
+refresh fails, the status clears and a separate warning explains the failure.
+
 Cockpit, Analyst Chat and System's Conversation pane initially show the
 current segment without fetching predecessors. At the older edge, **Load
 older messages** or upward scrolling near the top requests one direct source
@@ -1274,6 +1279,9 @@ reader is at the bottom.
   above the bottom as the pane grows, show **Jump to latest** without counting
   an arrival. While the reader stays there, new entries increase the count
   without scrolling past the evidence.
+- Cockpit reserves space for the inline refresh status even when its text
+  is hidden. Showing or hiding it must not shift the transcript, even if
+  earlier history arrives during the refresh.
 - Scrolling away stops following. Scrolling back to the bottom or choosing
   **Jump to latest** clears the pane's count and resumes following. While not
   following, count only new physical entries within the same live segment.

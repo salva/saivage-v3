@@ -3353,6 +3353,11 @@ never inferred success/liveness; disclosures stay in one transcript scroll surfa
 no invented virtualizer or persisted reading-position model. Same selection retains
 ephemeral state; departure resets. Request/Result safe originals are not raw secrets.
 
+In Cockpit, `AgentConversationView.vue` reserves inline space beside the
+accepted current segment's orientation label for **Refreshing conversation…**.
+Hiding the text while idle keeps the transcript in place without asking the
+shared timeline to compensate for refresh status changes.
+
 `useAgentTimeline` counts growth of the live physical tail, not changes in
 displayed history. It measures the pane just before Vue patches the transcript.
 After initial positioning, it follows accepted live tail updates and replacements
@@ -3361,8 +3366,10 @@ only if the follower's scroll offset is unchanged and the current content
 would still end in view at the old height. Opening inline evidence can grow
 both the pane and its content without triggering a scroll to the end.
 Away from the bottom, a splice preserves the first visible row or boundary
-by its measured offset within that pane. A **Compaction** toggle anchors its
-summary. An unmappable replacement shows the older edge and reports the lost
+by its measured offset within that pane. For both **Compaction** and
+**Conversation restarted**, `SelectedSegmentContext.vue` passes the toggled
+summary through `ConversationTimeline.vue` to `useAgentTimeline` as the anchor.
+An unmappable replacement shows the older edge and reports the lost
 position rather than matching by ID alone. Image inspection and Cockpit
 navigation take precedence; newer positioning cancels deferred scroll work.
 

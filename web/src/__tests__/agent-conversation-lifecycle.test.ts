@@ -150,6 +150,7 @@ const frame = (visible_message_id: string) => ({
   segment_id: successorId, segment_version: 2, visible_message_id,
 });
 
+const refreshCue = '.segment-context > [role="status"] > span';
 let evidenceLookups = 0;
 let centerScrolls = 0;
 let originalQuerySelectorAll: typeof Element.prototype.querySelectorAll;
@@ -451,6 +452,7 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     const { wrapper, callback } = await mountConversation('');
 
     expect(wrapper.text()).toContain('Waiting for conversation');
+    expect(wrapper.find(refreshCue).exists()).toBe(false);
     expect(wrapper.text()).toContain('Live sync is not connected');
     expect(wrapper.find('.conv-rounds').exists()).toBe(true);
     expect(wrapper.find('.conversation-timeline').exists()).toBe(false);
@@ -590,9 +592,13 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     const wrapper = mount(CockpitView, { global: { plugins: [pinia, router] } });
     await flushPromises();
     expect(wrapper.get('.targeted-conversation-entry').attributes('data-entry-id')).toBe(toolId(id));
-    useAgentStore(pinia).entries = [...toolRows('current-first', 2), ...toolRows('current-call', 2)];
-    useAgentStore(pinia).conversationError = 'current failed';
+    const store = useAgentStore(pinia);
+    store.entries = [...toolRows('current-first', 2), ...toolRows('current-call', 2)];
+    store.conversationBaselineAccepted = true;
+    store.conversationRefreshing = true;
+    store.conversationError = 'current failed';
     await flushPromises();
+    expect(wrapper.find(refreshCue).exists()).toBe(false);
     expect(wrapper.get('.targeted-conversation-entry').attributes('data-entry-id')).toBe(toolId(id));
     expect(wrapper.text()).not.toContain('current failed');
     const expectNoJumpAwayFromBottom = async () => {
@@ -606,6 +612,7 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     await router.push({ query: { segment: 'bad', entry: toolId(id) } });
     await flushPromises();
     expect(wrapper.text()).toContain('Invalid segment selection');
+    expect(wrapper.find(refreshCue).exists()).toBe(false);
     await expectNoJumpAwayFromBottom();
     expect(wrapper.find('.tool-group-body').exists()).toBe(false);
     api.getAgentConversationVersion.mockResolvedValue({ session_id: 'agent:planner:project', version: 2, segment_context: null, entries: [...toolRows('first', 1), ...toolRows(id, 1), { ...activation('agent:planner:project', '0123456789abcdef'), content: '{"event":"activation_open"}' }] });
@@ -744,6 +751,7 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     await expect(initial.callback(null)).rejects.toBe(unauthorized);
     await flushPromises();
     expect(initial.wrapper.text()).toContain('Conversation unavailable');
+    expect(initial.wrapper.find(refreshCue).exists()).toBe(false);
     expect(initial.wrapper.find('.conversation-timeline').exists()).toBe(false);
     initial.wrapper.unmount();
 
@@ -806,6 +814,8 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     const { wrapper, store, callback } = await mountConversation('target');
     await callback(null);
     await flushPromises();
+    const cue = wrapper.get<HTMLSpanElement>(refreshCue);
+    expect(cue.element.style.visibility).toBe('hidden');
     evidenceLookups = 0;
     centerScrolls = 0;
 
@@ -814,6 +824,9 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
 
     expect(store.entries.map(({ id }) => id)).toEqual(['target', 'prior']);
     expect(store.conversationRefreshing).toBe(true);
+    expect(wrapper.find('[data-entry-id="prior"]').exists()).toBe(true);
+    expect(cue.text()).toBe('Refreshing conversation…');
+    expect(cue.element.style.visibility).toBe('visible');
     expect(api.getAgentConversation).toHaveBeenLastCalledWith(
       'agent:planner:project',
       expect.any(AbortSignal),
@@ -831,9 +844,12 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     expect(centerScrolls).toBe(1);
     expect(wrapper.text()).not.toContain('requested conversation entry was not found');
     expect(wrapper.find('[data-entry-id="authoritative"]').exists()).toBe(true);
+    expect(wrapper.get(refreshCue).element).toBe(cue.element);
+    expect(cue.element.style.visibility).toBe('hidden');
   });
 
   it('retains mounted rows and reports refresh error when the cursorless conflict retry fails', async () => {
+    const retry = deferred<AgentConversationResponse>();
     api.getAgentConversation
       .mockResolvedValueOnce(response([textEntry('target', 1)]))
       .mockRejectedValueOnce(
@@ -844,18 +860,23 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
           current_segment_id: '22222222-2222-4222-8222-222222222222', current_segment_version: 2,
         }),
       )
-      .mockRejectedValueOnce(new Error('cursorless retry failed'));
+      .mockImplementationOnce(() => retry.promise);
     const { wrapper, store, callback } = await mountConversation('target');
     await callback(null);
     await flushPromises();
 
-    await expect(callback({
+    const recovery = callback({
       t: 'invalidate',
       resource: 'conversation',
       id: 'agent:planner:project',
       segment_id: '11111111-1111-4111-8111-111111111111', segment_version: 1,
       visible_message_id: 'next',
-    })).rejects.toThrow('cursorless retry failed');
+    });
+    await flushPromises();
+    expect(wrapper.get<HTMLSpanElement>(refreshCue).element.style.visibility).toBe('visible');
+    expect(wrapper.find('[data-entry-id="target"]').exists()).toBe(true);
+    retry.reject(new Error('cursorless retry failed'));
+    await expect(recovery).rejects.toThrow('cursorless retry failed');
     await flushPromises();
     expect(api.getAgentConversation).toHaveBeenLastCalledWith(
       'agent:planner:project',
@@ -864,6 +885,8 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     );
     expect(store.entries.map(({ id }) => id)).toEqual(['target']);
     expect(store.conversationRefreshError).toBe('cursorless retry failed');
+    expect(wrapper.get<HTMLSpanElement>(refreshCue).element.style.visibility).toBe('hidden');
+    expect(wrapper.get('.conv-rounds > .status-banner.tone-warning').text()).toBe('cursorless retry failed');
     expect(wrapper.find('[data-entry-id="target"]').exists()).toBe(true);
   });
 

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Response } from '@playwright/test';
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
 import { installOperatorRestRoutes, publicToolPolicies, retainedInstructionContext, smokeCardId } from './fixtures/operator-rest-fixtures.js';
 import { assertPreviewRequestFailures, observePreviewRequestFailures, seedTokenBeforeNavigation } from './fixtures/operator-preview-sync.js';
@@ -177,19 +177,69 @@ async function position(row: Locator) {
   return offset(row);
 }
 
-for (const width of [1440, 390]) {
-  test(`reads twenty overlapping compactions on demand at ${width}px`, async ({ page, baseURL }) => {
-    await page.setViewportSize({ width, height: 844 });
-    const { pages, order } = generations(card);
-    const fixture = await preview(page, baseURL!, pages);
-    const pane = page.locator('.conv-rounds');
-    const last = pane.locator(`${boundary}[data-compaction-version="21"]`);
-    const line = last.locator(':scope > summary');
-    await page.goto(path(card));
+async function paint(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+}
+
+async function expandedReader(page: Page, fixture: Awaited<ReturnType<typeof preview>>, isolateShell = false) {
+  const pane = page.locator('.conv-rounds');
+  const last = pane.locator(`${boundary}[data-compaction-version="21"]`);
+  const line = last.locator(':scope > summary');
+  const responses: string[] = [];
+  const recordResponse = (response: Response) => {
+    const url = decodeURIComponent(new URL(response.url()).pathname);
+    if (url === `/api/cards/${smokeCardId}`) responses.push('card');
+    if (url === `/api/cards/${smokeCardId}/agent-sessions`) responses.push('rail');
+    if (url.startsWith('/api/workflows/') && url.endsWith('/presentation')) responses.push('workflow');
+    if (url === `/api/agents/${card}`) responses.push('session');
+    if (url === `/api/agents/${card}/conversation`) responses.push('conversation');
+  };
+  page.on('response', recordResponse);
+  let stage = 'navigation';
+  const initial = isolateShell ? gate() : null;
+  try {
+    if (initial) {
+      fixture.hold.set('current', initial.wait);
+      try {
+        await page.goto(path(card));
+        stage = 'shell before initial response';
+        await expect.poll(() => fixture.cursors).toEqual([null]);
+        const rail = page.locator('.participant-rail');
+        const selected = rail.locator('.rail-session.selected');
+        await expect(selected.locator('.rail-session-identity')).toHaveText(card);
+        const group = rail.locator('.rail-group').filter({ has: page.locator('.rail-session.selected') });
+        await expect(group.locator('.rail-node-label .mono')).toHaveText('execute');
+        await expect(page.locator('.focused-reader .conv-header h2')).toHaveText('executor');
+        await paint(page);
+        expect(fixture.cursors).toEqual([null]);
+        expect(await pane.locator(boundary).count()).toBe(0);
+        expect(fixture.history).toEqual([]);
+      } finally {
+        fixture.hold.delete('current');
+        initial.release();
+      }
+    } else {
+      await page.goto(path(card));
+    }
+    stage = 'closed compaction';
     await expect(line).toHaveText('Compaction');
     await expect(last).not.toHaveAttribute('open', '');
+    stage = 'automatic bottom';
     await expect.poll(() => gap(pane)).toBeLessThanOrEqual(1);
     expect(fixture.history).toEqual([]);
+    if (isolateShell) {
+      stage = 'unassisted bottom after paint';
+      await paint(page);
+      await expect(pane).toBeVisible();
+      expect(await pane.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+      expect(await page.locator('.conv-jump-latest').count()).toBe(0);
+      expect(await gap(pane)).toBeLessThanOrEqual(1);
+      expect(fixture.history).toEqual([]);
+    }
+    stage = 'expand compaction and instructions';
     const before = await position(line);
     await line.click();
     await expect(line).toBeFocused();
@@ -208,6 +258,29 @@ for (const width of [1440, 390]) {
     expect(await protectedContext.locator('li pre').last().textContent()).toBe(instruction);
     expect(await pane.evaluate(el => [...el.querySelectorAll('.conversation-timeline, .round-card, .selected-context, .selected-context pre')]
       .filter(node => /auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1).length)).toBe(0);
+    return { pane, last, protectedContext };
+  } catch (error) {
+    const geometry = await page.evaluate(() => {
+      const pane = document.querySelector('.conv-rounds');
+      const bounds = (selector: string) => document.querySelector(selector)?.getBoundingClientRect().toJSON();
+      return {
+        clientHeight: pane?.clientHeight, scrollHeight: pane?.scrollHeight, scrollTop: pane?.scrollTop,
+        rail: bounds('.participant-rail'), header: bounds('.conv-header'), jump: !!document.querySelector('.conv-jump-latest'),
+      };
+    });
+    console.error('Reader setup failed', { stage, responses, geometry });
+    throw error;
+  } finally {
+    page.off('response', recordResponse);
+  }
+}
+
+for (const width of [1440, 390]) {
+  test(`reads twenty overlapping compactions on demand at ${width}px`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const { pages, order } = generations(card);
+    const fixture = await preview(page, baseURL!, pages);
+    const { pane, last, protectedContext } = await expandedReader(page, fixture);
 
     const pending = gate();
     fixture.hold.set(20, pending.wait);
@@ -261,6 +334,103 @@ for (const width of [1440, 390]) {
     await expect(pane.locator(boundary)).toHaveCount(1);
     fixture.check();
   });
+}
+
+async function checkNarrowCue(cue: Locator) {
+  const layout = await cue.evaluate(el => {
+    const section = el.closest('.segment-context')!;
+    const pane = section.closest('.conv-rounds')!;
+    const label = [...section.querySelector('strong')!.getClientRects()];
+    const disclosure = section.querySelector('summary')!.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const text = [...range.getClientRects()];
+    return {
+      wrapped: text.some(rect => rect.top >= label[0]!.bottom),
+      overlaps: text.some(rect => [...label, disclosure].some(other =>
+        rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top)),
+      paneOverflow: pane.scrollWidth - pane.clientWidth,
+      sectionOverflow: section.scrollWidth - section.clientWidth,
+    };
+  });
+  expect(layout).toEqual({ wrapped: true, overlaps: false, paneOverflow: 0, sectionOverflow: 0 });
+}
+
+for (const width of [1440, 390]) {
+  for (const first of ['history', 'live']) {
+    test(`held refresh across prepend: ${first} first at ${width}px`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width, height: 844 });
+      const { pages } = generations(card);
+      const fixture = await preview(page, baseURL!, pages);
+      const { pane, last, protectedContext } = await expandedReader(page, fixture, width === 390);
+      const history = gate();
+      const live = gate();
+      fixture.hold.set(20, history.wait);
+      try {
+        await pane.evaluate(el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); });
+        const edge = pane.locator('.history-edge');
+        await expect(edge).toHaveText('Loading earlier history…');
+        await expect.poll(() => fixture.history).toEqual([20]);
+        const anchor = pane.locator('[data-entry-id="m21-3"]');
+        const atSettlement = await position(anchor);
+        const orientation = pane.locator('section.segment-context').filter({ hasText: 'Conversation · current segment 21' });
+        const status = orientation.getByRole('status');
+        const cue = status.locator('span');
+        const messageText = 'Refreshing conversation…';
+        async function sample(stage: string, joined: boolean, refresh: 'idle' | 'pending' | 'arrived') {
+          const refreshing = refresh === 'pending';
+          await expect(pane.locator(boundary)).toHaveCount(joined ? 2 : 1);
+          await expect(edge).toHaveText(joined ? 'Load older messages' : 'Loading earlier history…');
+          await expect(pane.locator('[data-entry-id="arrival"]')).toHaveCount(refresh === 'arrived' ? 1 : 0);
+          await expect(cue).toHaveText(messageText);
+          await expect(cue).toBeVisible({ visible: refreshing });
+          const accessible = await status.ariaSnapshot();
+          expect(accessible.includes(messageText), stage).toBe(refreshing);
+          await paint(page);
+          const measurement = await anchor.evaluate(el => {
+            const pane = el.closest('.conv-rounds')!;
+            const top = pane.getBoundingClientRect().top;
+            return {
+              offset: el.getBoundingClientRect().top - top,
+              origin: pane.querySelector('.conversation-timeline')!.getBoundingClientRect().top - top + pane.scrollTop,
+            };
+          });
+          return { stage, ...measurement };
+        }
+
+        const before = await sample('before publish', false, 'idle');
+        const tail = pages.at(-1)!;
+        fixture.hold.set('current', live.wait);
+        await fixture.publish(append(tail, message(card, 'arrival', 900)));
+        await expect.poll(() => fixture.cursors.at(-1)).toBe(tail.entries.at(-1)!.id);
+        const held = await sample('both held', false, 'pending');
+        if (width === 390) await checkNarrowCue(cue);
+
+        const historyFirst = first === 'history';
+        (historyFirst ? history : live).release();
+        const partial = await sample(`${first} rendered`, historyFirst, historyFirst ? 'pending' : 'arrived');
+        (historyFirst ? live : history).release();
+        const settled = await sample('both settled', true, 'arrived');
+        for (const point of [before, held, partial, settled]) {
+          expect(Math.abs(point.offset - atSettlement), point.stage).toBeLessThanOrEqual(1);
+        }
+        expect(held.origin).toBe(before.origin);
+        if (historyFirst) expect(settled.origin).toBe(partial.origin);
+        else expect(partial.origin).toBe(held.origin);
+        await stay(anchor, atSettlement);
+        await expect(pane.locator(`${boundary}[data-compaction-version="20"]`)).toHaveCount(1);
+        await expect(last).toHaveAttribute('open', '');
+        await expect(protectedContext).toHaveAttribute('open', '');
+        await expect(protectedContext.locator('li > details')).toHaveAttribute('open', '');
+        await expect(page.locator('.conv-header .conv-jump-latest')).toHaveText('Jump to latest · 1 new');
+        expect(fixture.history).toEqual([20]);
+        fixture.check();
+      } finally {
+        history.release();
+        live.release();
+      }
+    });
+  }
 }
 
 async function navigate(page: Page, query: string) {

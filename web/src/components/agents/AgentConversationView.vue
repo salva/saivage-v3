@@ -9,7 +9,10 @@
     <div :ref="setTimelineScrollArea" class="conversation-reading-surface conv-rounds" tabindex="0" aria-label="Conversation" @scroll="timelineControls.handleTimelineScroll">
       <SelectedSessionStatus />
       <section class="segment-context">
-        <strong>Conversation · {{ exactVersion === null ? 'current' : 'exact' }} segment {{ readerVersion ?? 'pending' }}</strong>
+        <strong>Conversation · {{ exactVersion === null ? 'current' : 'exact' }} segment {{ readerVersion ?? 'pending' }}</strong> <span
+          v-if="exactVersion === null && !invalidSegment && readerAccepted" class="conversation-refresh" role="status">
+          <span :style="{ visibility: conversationRefreshing ? 'visible' : 'hidden' }">Refreshing conversation…</span>
+        </span>
         <details><summary>About this conversation</summary><p>Retained conversation and inherited context, not the exact original or current model request. Matched results are displayed with their earlier request. Prepared instructions are privacy-filtered historical evidence at recorded activation boundaries, not delivery receipts. Tool definitions, wire encoding, arbitrary dynamic context and private replay are not reconstructed. No inherited context does not mean no system prompt was supplied.</p></details>
       </section>
       <CurrentInstructions :session-id="props.sessionId" :historical="exactVersion !== null" />
@@ -63,7 +66,6 @@
         tone="warning"
         :message="conversationRefreshError"
       />
-      <StatusBanner v-if="!segmentVersion && conversationRefreshing" tone="stale" message="Refreshing conversation…" />
       <StatusBanner v-if="entryId && entryTargetState === 'missing' && !projection.error" tone="warning" :message="`The requested conversation entry was not found in ${segmentVersion ? 'the selected exact' : 'the current'} segment.`" />
          <ConversationTimeline v-if="!projection.error" :key="exactVersion ? readerIdentity! : sessionId"
           :edge="history.edge.value" @older="history.load"
@@ -260,6 +262,7 @@ watch([target, readerIdentity, readerAccepted, readerLoading, readerError, () =>
   gap: 6px;
 }
 .segment-context, .version-history, .technical-details { margin:0; padding:6px; border:1px solid var(--border); border-radius:6px; background:var(--surface-2); color:var(--text); }
+.conversation-refresh { color: var(--warn); overflow-wrap: anywhere; }
 .conversation-reading-surface { font-size:15px; line-height:1.5; color:var(--text); }
 .conversation-reading-surface > * { flex-shrink:0; min-width:0; }
 .conversation-reading-surface summary { cursor:pointer; }
