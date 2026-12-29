@@ -1,19 +1,23 @@
 <template>
-  <details class="selected-context" data-testid="conversation-segment-context" :data-compaction-version="page?.segment_version"
+  <details class="selected-context" data-testid="conversation-segment-context"
+    :data-compaction-version="context.kind === 'compacted' ? page?.segment_version : undefined"
+    :data-restart-version="context.kind === 'restarted' ? page?.segment_version : undefined"
     :open="page ? expanded : undefined">
-    <summary v-if="page" @click.prevent="emit('disclose', $event.currentTarget as HTMLElement)">Compaction</summary>
+    <summary v-if="page" @click.prevent="emit('disclose', $event.currentTarget as HTMLElement)">{{ context.kind === 'restarted' ? 'Conversation restarted' : 'Compaction' }}</summary>
+    <summary v-else-if="context.kind === 'restarted'">Conversation restarted · from segment {{ context.source_version }}</summary>
     <summary v-else>Compacted context · from segment {{ context.source_version }}</summary>
     <template v-if="!page || expanded">
-    <p>Selected segment {{ version }} · {{ context.continuation.kind === 'between_rounds' ? 'between rounds' : 'inherited open round' }}</p>
+    <p v-if="context.kind === 'restarted'">Selected segment {{ version }} · prior dialogue was left behind. Work and restrictions remain. This did not launch the agent.</p>
+    <p v-else>Selected segment {{ version }} · {{ context.continuation.kind === 'between_rounds' ? 'between rounds' : 'inherited open round' }}</p>
     <span>{{ context.protected_prompts.length }} retained instructions · recovery fact {{ context.required_model_facts.latestRecovery ? 'present' : 'absent' }} · refusal fact {{ context.required_model_facts.latestContentPolicyRefusal ? 'present' : 'absent' }}</span>
-    <p>Current readers can include notices derived from compacted facts; these do not prove a newly recorded event.</p>
-    <details data-testid="compacted-summary" :open="!!page"><summary>Accumulated summary</summary>
+    <p>Current readers can include notices derived from retained facts; these do not prove a newly recorded event.</p>
+    <details v-if="context.kind === 'compacted'" data-testid="compacted-summary" :open="!!page"><summary>Accumulated summary</summary>
       <p>Compacted historical summary, not a transcript row or execution/acceptance evidence.</p>
       <pre>{{ context.summary_text }}</pre>
     </details>
     <RetainedInstructionContext :context="context" />
     <template v-if="page">
-      <details class="carried-entries">
+      <details v-if="context.kind === 'compacted'" class="carried-entries">
         <summary>Retained entries ({{ context.timeline.retained_entry_count }})</summary>
         <p>Carried context, not new messages or evidence of delivery.</p>
         <ol>
@@ -32,16 +36,16 @@
       </div>
       <RouterLink :to="{ name: 'agent-detail', params: { id: page.session_id }, query: { segment: String(context.source_version) } }">Inspect source segment {{ context.source_version }}</RouterLink>
     </template>
-    <details data-testid="compacted-facts"><summary>Required model facts</summary>
-      <p>Facts retained by compaction, not new recovery/refusal occurrences or liveness.</p>
-      <p>Latest record descriptors retain original coordinates and time, not new observations or reconstructed prompt/body bytes.</p>
+    <details :data-testid="context.kind === 'compacted' ? 'compacted-facts' : 'restart-facts'"><summary>Required model facts</summary>
+      <p>Retained facts, not new recovery/refusal occurrences or liveness.</p>
+      <p v-if="context.kind === 'compacted'">Latest record descriptors retain original coordinates and time, not new observations or reconstructed prompt/body bytes.</p>
       <RecordObservations v-for="fact in context.required_model_facts.latestRecordObservations" :key="`${fact.source.segmentVersion}:${fact.source.rowIndex}:${fact.observation.observed.view}`" :observations="[fact.observation]" :timestamp="fact.source.timestamp" :source-label="`segment ${fact.source.segmentVersion}, row ${fact.source.rowIndex}, ${fact.source.messageId}`" />
       <strong>Latest recovery notice — {{ context.required_model_facts.latestRecovery ? 'present' : 'absent' }}</strong>
       <pre v-if="context.required_model_facts.latestRecovery"><JsonText :text="JSON.stringify(context.required_model_facts.latestRecovery, null, 2)" /></pre>
       <strong>Latest content-policy refusal — {{ context.required_model_facts.latestContentPolicyRefusal ? 'present' : 'absent' }}</strong>
       <pre v-if="context.required_model_facts.latestContentPolicyRefusal"><JsonText :text="JSON.stringify(context.required_model_facts.latestContentPolicyRefusal, null, 2)" /></pre>
     </details>
-    <details data-testid="compacted-source"><summary>Source and continuation</summary>
+    <details v-if="context.kind === 'compacted'" data-testid="compacted-source"><summary>Source and continuation</summary>
       <p>Source segment {{ context.source_version }} · covered through {{ context.covered_through_message_id }}</p>
       <p>Continuation context, not another activation entry.</p>
       <pre><JsonText :text="JSON.stringify(context.continuation, null, 2)" /></pre>

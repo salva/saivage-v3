@@ -99,15 +99,16 @@ const workflowResultSchema: z.ZodType<WorkflowResult> = z
 const runtimeFailureResultSchema: z.ZodType<RuntimeFailureResult> = z
   .object({ kind: z.literal('runtime-failure'), summary: nonEmptyStringSchema })
   .strict();
-const contentPolicyRefusalBlockedResultSchema: z.ZodType<ContentPolicyRefusalBlockedResult> = z
-  .object({
-    kind: z.literal('content-policy-refusal'),
-    summary: z.literal(CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY),
-    session_id: ConversationSessionIdSchema,
-    marker_id: nonEmptyStringSchema,
-    evidence_url: nonEmptyStringSchema,
-  })
-  .strict();
+export const contentPolicyRefusalBlockedResultSchema: z.ZodType<ContentPolicyRefusalBlockedResult> =
+  z
+    .object({
+      kind: z.literal('content-policy-refusal'),
+      summary: z.literal(CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY),
+      session_id: ConversationSessionIdSchema,
+      marker_id: nonEmptyStringSchema,
+      evidence_url: nonEmptyStringSchema,
+    })
+    .strict();
 export const compactionSummaryBlockedResultSchema: z.ZodType<CompactionSummaryBlockedResult> = z
   .object({
     kind: z.literal('compaction-summary-blocked'),

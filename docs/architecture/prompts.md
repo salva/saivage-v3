@@ -461,7 +461,7 @@ and the [configuration guide](../guides/configuration.md) own examples and use.
 
 | Request | What orients it | What history contributes |
 | --- | --- | --- |
-| Primary card operation | Role with generated result contract, separately bound tools, card identity, full node, any parent direction, optional project notices and current accepted bootstrap | Selected summary, protected instructions and uncovered conversation |
+| Primary card operation | Role with generated result contract, separately bound tools, card identity, full node, any parent direction, optional project notices and current accepted bootstrap | Restart warning and summary when applicable, latest recovery and refusal notices, protected instructions and uncovered conversation |
 | Summary refinement | Its own instructions, read-only card, node, direction and bootstrap blocks, any prepared project notices and protected instructions; no primary role, generated contract or tools | Inherited summary and newly covered source ranges, not primary-only substitutions |
 
 This is why the node describes the task even when the role already
@@ -472,8 +472,9 @@ compaction. A new node prepares its own pair.
 
 The projector shares row selection between primary requests and refine increments.
 `composeContextProjection` emits primary messages directly: prepared dynamic blocks first,
-any current accepted-record supplements, then one
-system provenance boundary when non-dynamic context exists, accumulated-summary
+any current accepted-record supplements and the conditional covered direct
+refusal receipt, then one system provenance boundary when non-dynamic context
+exists, the latest restart warning when applicable, accumulated-summary
 context with exact source segment/cutoff, newest recovery/refusal facts, retained
 instructions and uncovered suffix. Latest record observations remain internal
 bookkeeping, not a generated ledger in primary composition, summarizer orientation
@@ -489,7 +490,10 @@ delimit a historical prefix, not all origins or a cutoff date. Later continuatio
 may supersede old status/authorization claims; still-applicable requirements and
 one-time accepted handoff obligations do not expire. Summary/replay grants no
 approval. Uncovered tool/private bundles remain atomic and visible according to
-their policy until successful compaction covers a strict source prefix.
+their policy until successful compaction covers a strict source prefix or
+an explicit child conversation restart leaves the old segment behind.
+Restart clears record observations; current record feeds can recur even
+without a change to the selection.
 
 Suppose activation A is interrupted, B completes normally and C starts in the
 same card session. C still sees A's warning, even after a summary covering B.
@@ -1163,6 +1167,36 @@ grants. `evidence_url` points operators to evidence; it gives the parent no
 reader, explanation or permission. The parent need not access it and does
 not seek private responses. Admission denial, internal `compaction-summary-blocked` and a transient
 failure are distinct. Clearing a transient obstacle isn't a safety verdict.
+
+**Lean Manager only in shipped grants.** The direct `activate_card` return
+(`success:true`, `data.outcome:'blocked'`,
+`data.result.kind:'content-policy-refusal'`) identifies the refusing primary
+in `data.result.session_id`, formatted `agent:<agent_name>:<card_id>`.
+For `data.card_id:'card-a'` matching the invoked child,
+`agent:design-reviewer:card-a` means `design-reviewer`, not the `reviewer`
+route or the `manager` that handles BLOCKED re-entry. `marker_id` and
+`evidence_url` remain operator evidence. When compaction covers the result
+before the next live Manager input, a budgeted quote supplies the same safe
+fields instead of the tool row for that input only. Summary prose, propagated
+blocks, internal refusals, failure and missing or inconsistent identities
+don't identify that participant. No quote is reconstructed after interruption.
+
+The Manager role distinguishes stale reasoning from stale direction or a
+refusal alone. `restart_child_conversation` names one goal participant
+(`planner`, `design-reviewer`, `manager` or `reviewer`) or explicitly
+`executor` on a leaf. It is never automatic. The role relies on current
+authorized records and fresh direction for approvals, known effects, open
+questions, restrictions, independent checks and needed output references.
+Essential gaps or unclear authority call for clarification, not a restart
+based on assumptions.
+
+Only still-protected instructions and the latest recovery and refusal facts
+cross this boundary. A synthetic system warning persists through subsequent
+compaction: old reasoning isn't available, but work, restrictions, uncertainty
+and verification duties still count. It doesn't authorize replay or bypass.
+The role waits for selection before considering separate activation with
+current nonblank instructions. DONE and FAILED first need reopening; actionable
+BLOCKED and STOPPED do not. The workflow may never select that agent again.
 
 An unexplained refusal leaves cause and applicability unknown. A false
 positive is a planning hypothesis only. Missing detail neither authorizes

@@ -28,6 +28,7 @@ import {
   createPlannerCreateCardInputSchema,
   plannerEditCardInputSchema,
   plannerReopenCardInputSchema,
+  restartChildConversationInputSchema,
   type ToolActionOutcome,
 } from '../contracts/index.js';
 import type { ToolExecutionContext } from './invocation.js';
@@ -93,6 +94,35 @@ export const plannerControlToolBinders: readonly ToolBinder<PlannerControlProvid
       resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
       inputSchema: () => plannerReopenCardInputSchema,
       executor: (ctx, args) => executeToolAction('none', async () => reopenCard(ctx, args)),
+    }),
+    defineToolBinder({
+      name: 'restart_child_conversation',
+      description:
+        "As the active parent, restart one named workflow agent’s working conversation on an immediate child with no activation owner. Use only for obstructive stale reasoning, not stale direction or a refusal alone. Prior dialogue and summary leave working context; protected instructions, safety facts, obligations and prior effects remain. For a direct activate_card return or its quoted copy with success:true, data.outcome:'blocked' and data.result.kind:'content-policy-refusal', match data.card_id and the card in data.result.session_id (agent:<agent_name>:<card_id>) to the activated child. The full agent_name identifies the refusing agent but grants no permission. Never guess from summary prose. Success selects a segment only. Wait for the result before deciding on separate activation; restart neither reopens nor starts work.",
+      resultPolicyTemplate: OPERATIONAL_RESULT_POLICY_TEMPLATE,
+      inputSchema: () => restartChildConversationInputSchema,
+      executor: (ctx, args, signal, invocation) =>
+        executeToolAction('none', async () => {
+          signal.throwIfAborted();
+          if (
+            invocation?.kind !== 'llm' ||
+            invocation.toolName !== 'restart_child_conversation' ||
+            invocation.sessionId !== ctx.sessionId
+          )
+            return failure('restart_child_conversation requires a current parent LLM invocation.');
+          if (cardParentId(args.card_id) !== ctx.parentCardId)
+            return failure(
+              'restart_child_conversation can target only an immediate child of the invoking card.',
+            );
+          return toolSucceeded(
+            ctx.parentControl.restartChildConversation({
+              authority: ctx.authority,
+              sessionId: invocation.sessionId,
+              childCardId: args.card_id,
+              agentName: args.agent_name,
+            }),
+          );
+        }),
     }),
   ]);
 

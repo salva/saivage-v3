@@ -1,4 +1,9 @@
-import type { AgentName, ConversationSessionId } from '../../schemas/index.js';
+import type {
+  AgentName,
+  CardId,
+  ContentPolicyRefusalBlockedResult,
+  ConversationSessionId,
+} from '../../schemas/index.js';
 import type {
   ProviderConversationProjection,
   ToolDefinition,
@@ -23,7 +28,14 @@ export type RecordContextSupplier = (
   rows: readonly AgentMessage[];
 }>;
 
+export type DirectRefusalReceipt = Readonly<{
+  resultRowId: string;
+  cardId: CardId;
+  result: Readonly<ContentPolicyRefusalBlockedResult>;
+}>;
+
 interface LlmInvocationInputBase {
+  directRefusalReceipt?: DirectRefusalReceipt;
   inputId: string;
   agentId: string;
   agentName: AgentName;

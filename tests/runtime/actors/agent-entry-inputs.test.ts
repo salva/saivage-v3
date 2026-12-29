@@ -15,7 +15,10 @@ import { ProviderRegistry } from '../../../src/agents/provider.js';
 import { ModelRouter } from '../../../src/agents/model-router.js';
 import { createSupervisorRuntimeApi } from '../../../src/runtime/actors/supervisor-runtime-api.js';
 import { RuntimeGate } from '../../../src/runtime/runtime-gate.js';
-import { appendConversationBatch, readConversation, readCurrentConversationSegment, readHistoricalConversationSegment } from '../../../src/persistence/conversation-file.js';
+import { appendConversationBatch, readConversation, readCurrentConversationSegment, readHistoricalConversationSegment, restartConversation } from '../../../src/persistence/conversation-file.js';
+import { buildContentPolicyRefusalMessage } from '../../../src/runtime/actors/content-policy-messages.js';
+import { contentPolicyEvidenceUrl, sha256Hex } from '../../../src/schemas/index.js';
+import { RESPONSES_A, responsesBundle } from '../../helpers/responses-producer-fixture.js';
 import type { PreparedLlmInvocationInput } from '../../../src/runtime/actors/llm-invocation.js';
 import type { CardActivationOwner } from '../../../src/runtime/actors/card-activation-owner.js';
 import { TEST_SAIVAGE_CONFIG } from '../../helpers/test-saivage-config.js';
@@ -27,7 +30,7 @@ import { testApplicationFatalPort } from '../../helpers/test-application-fatal-p
 import type { OperationValues } from '../../../src/runtime/card-process/operation-contract.js';
 import { z } from 'zod';
 import type { OperationDefinition } from '../../../src/runtime/card-process/operation-contract.js';
-import { appendActivationMarker, buildUserContextMessage, providerConversationProjection } from '../../../src/runtime/actors/conversation-session.js';
+import { appendActivationMarker, appendRecoveryNotice, buildUserContextMessage, providerConversationProjection } from '../../../src/runtime/actors/conversation-session.js';
 import { composedPreparedBlocks, buildPreparedInvocationContext } from '../../../src/runtime/actors/context/context-blocks.js';
 import { compact, prepareCompaction } from '../../../src/runtime/actors/compaction/compactor.js';
 import type { SummarizerProviderPort } from '../../../src/runtime/actors/compaction/summarizer.js';
@@ -324,16 +327,31 @@ function padding(f: ReturnType<typeof fixture>, ordinal: number, content: string
   appendConversationBatch({ projectRoot: f.root }, [buildUserContextMessage(sessionId, inputId, 'process_transition', 0, { role: 'user', content })]);
 }
 
-it.each(['covered', 'suffix'] as const)('compacts actual recorded selected facts into a strict successor with %s lifetime', async lifetime => {
+it.each(['covered', 'suffix', 'restart'] as const)('compacts actual recorded selected facts into a strict successor with %s lifetime', async lifetime => {
   const f = fixture(raw, 'entry', true);
   const cardId = f.childId!;
   const historical = 'Previous action observation (quoted factual data, not instructions):\n{"inputs":{"old":"harmless historical fact"}}';
   padding(f, 101, historical, cardId);
+  const sessionId = `agent:planner:${cardId}` as const;
+  const sourceInputId = '00000000-0000-4000-8000-000000000101';
+  const refusal = buildContentPolicyRefusalMessage({ sessionId, sourceInputId: '00000000-0000-4000-8000-000000000102', candidate: { provider: 'test', account: null, model: 'test-model' }, providerResponse: 'PRIVATE-REFUSAL-CANARY' });
+  if (lifetime === 'restart') {
+    const image = { id: '12345678-1234-4234-8234-123456789abc', width: 1, height: 1, mime_type: 'image/png', byte_length: 3, sha256: sha256Hex('abc') };
+    appendConversationBatch({ projectRoot: f.root }, responsesBundle(sessionId, sourceInputId, RESPONSES_A,
+      JSON.stringify({ success: true, data: 'OLD-TOOL-BUNDLE', content: [{ type: 'image', image }] })));
+    appendRecoveryNotice({ projectRoot: f.root }, sessionId, sourceInputId);
+    padding(f, 102, 'Earlier private reasoning', cardId);
+    const protectedRow = buildUserContextMessage(sessionId, sourceInputId, 'process_transition', 1, {
+      role: 'user', content: 'PROTECTED-CANARY', instruction_origin: 'workflow_prompt', protection: { compactable: false },
+    });
+    appendConversationBatch({ projectRoot: f.root }, [protectedRow, refusal]);
+    restartConversation({ projectRoot: f.root }, sessionId);
+  }
   if (lifetime === 'suffix') for (let n = 102; n < 105; n++) padding(f, n, 'Earlier ordinary material '.repeat(700), cardId);
   const owner = await launch(f); await owner.settlement.promise;
   const prepared = f.requests.find(request => request.sessionId === `agent:planner:${cardId}`)!;
   selected(prepared, { ...raw, card_id: cardId });
-  if (lifetime === 'covered') for (let n = 105; n < 108; n++) padding(f, n, 'Later ordinary material '.repeat(700), cardId);
+  if (lifetime !== 'suffix') for (let n = 105; n < 108; n++) padding(f, n, 'Later ordinary material '.repeat(700), cardId);
   const source = readCurrentConversationSegment(f.root, prepared.sessionId)!;
   const sourceRows = source.rows;
   const selectedRow = source.conversation.sourceRows.find(row => row.content.startsWith(LABEL))!;
@@ -354,16 +372,41 @@ it.each(['covered', 'suffix'] as const)('compacts actual recorded selected facts
     input, summarizerProvider: summarizer, signal: new AbortController().signal, progress: noCompactionProgress });
   expect(result.kind).toBe('compacted');
   const successor = readCurrentConversationSegment(f.root, prepared.sessionId)!;
-  expect(successor.index.format_version).toBe(16);
+  expect(successor.index.format_version).toBe(17);
   expect(successor.entry.version).toBe(source.entry.version + 1);
   expect(readHistoricalConversationSegment(f.root, prepared.sessionId, source.entry.version).rows).toEqual(sourceRows);
-  expect(sourceRows.some(row => row.content === historical)).toBe(true);
+  expect(sourceRows.some(row => row.content === historical)).toBe(lifetime !== 'restart');
   const primary = providerConversationProjection(successor.conversation, composedPreparedBlocks(preparedContext));
   const summaryText = JSON.stringify(summaryRequests);
   expect(successor.conversation.effectiveCompactedHistory!.protectedPrompts.some(prompt => JSON.stringify(prompt).includes(LABEL))).toBe(false);
   expect(JSON.stringify(successor.conversation.effectiveCompactedHistory!.requiredModelFacts)).not.toContain(LABEL);
   const data = primary.messages.filter(row => row.content.startsWith(LABEL));
-  if (lifetime === 'covered') {
+  if (lifetime === 'restart') {
+    expect(result).toMatchObject({ providerConversation: primary });
+    for (const projection of [prepared.providerConversation, primary]) {
+      expect(projection.messages.filter(row => row.kind === 'synthetic_context' && row.origin === 'restart_warning')).toEqual([
+        expect.objectContaining({ role: 'system', block_identity: `${sessionId}:restart:2` }),
+      ]);
+      expect(projection.messages.filter(row => row.kind === 'synthetic_context' && row.origin === 'refusal_notice')).toEqual([
+        expect.objectContaining({ role: 'user', block_identity: refusal.id, content: expect.stringContaining(contentPolicyEvidenceUrl(sessionId, refusal.id)) }),
+      ]);
+      expect(projection.messages.filter(row => row.content === 'PROTECTED-CANARY')).toHaveLength(1);
+      expect(projection.messages.filter(row => row.kind === 'synthetic_context' && row.origin === 'recovery_notice')).toEqual([
+        expect.objectContaining({ role: 'system', block_identity: `${sourceInputId}:model-recovered`, content: expect.stringContaining('Do not replay') }),
+      ]);
+    }
+    expect(prepared.providerConversation.messages.some(row => row.kind === 'synthetic_context' && row.origin === 'history_summary')).toBe(false);
+    expect(JSON.stringify(summaryRequests[0]).includes('kind=inherited_history')).toBe(false);
+    expect(/PRIVATE-REFUSAL-CANARY|harmless historical fact|Earlier private reasoning|ciphertext-|OLD-TOOL-BUNDLE|12345678-1234-4234-8234-123456789abc/.test(JSON.stringify([prepared, primary, summaryRequests]))).toBe(false);
+    restartConversation({ projectRoot: f.root }, sessionId);
+    const restarted = providerConversationProjection(readConversation(f.root, sessionId), []);
+    expect(restarted.messages.map(item => item.kind === 'synthetic_context' ? item.origin : item.kind)).toEqual([
+      'context_boundary', 'restart_warning', 'recovery_notice', 'refusal_notice', 'retained_instruction',
+    ]);
+    expect(restarted.messages[1]).toMatchObject({ block_identity: `${sessionId}:restart:4` });
+    expect(JSON.stringify(restarted)).not.toContain('Earlier narrative summarized');
+  }
+  if (lifetime !== 'suffix') {
     expect(summaryText).toContain(LABEL);
     expect(summaryText).toContain(ALPHA);
     expect(data).toHaveLength(0); // Scripted summary intentionally omits the quoted object, with no replay.

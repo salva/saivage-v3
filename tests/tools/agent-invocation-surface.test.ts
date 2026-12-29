@@ -121,6 +121,7 @@ afterEach(() => {
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
 });
 const unusedParentControl: PlannerChildControlPort = {
+  restartChildConversation() { throw new Error('unused parent control'); },
   activateChild() {
     throw new Error('unused parent control');
   },
@@ -402,8 +403,10 @@ describe('named-agent inventories and composition', () => {
         'reviewer',
         'executor',
       ]);
-      const inventory = lean ? {
-        ...expected, manager: expected.planner, 'design-reviewer': expected.reviewer,
+      const inventory: Record<string, readonly string[]> = lean ? {
+        ...expected, manager: expected.planner.flatMap(tool =>
+          tool === 'reopen_card' ? [tool, 'restart_child_conversation'] : [tool]),
+        'design-reviewer': expected.reviewer,
         planner: expected.planner.filter(tool => !['create_card', 'edit_card', 'cancel_card', 'activate_card', 'reopen_card'].includes(tool)),
       } : expected;
       for (const [name, originalTools] of Object.entries(inventory)) {
@@ -438,6 +441,8 @@ describe('named-agent inventories and composition', () => {
 
   it('keeps global/card same-name authority distinct and rejects duplicate scope/name catalog entries', () => {
     expect(resolveRuntimeTool('global', 'reopen_card', [{kind:'card',scopes:['all']}]).name).toBe('reopen_card');
+    expect(() => resolveRuntimeTool('global', 'restart_child_conversation', [{kind:'card',scopes:['all']}])).toThrow();
+    expect(() => resolveRuntimeTool('card', 'restart_child_conversation', [{kind:'workspace'}])).toThrow();
     const plannerReopen = resolveRuntimeTool('card', 'reopen_card', [{kind:'card',scopes:['children']}]);
     expect(plannerReopen.name).toBe('reopen_card');
     expect(plannerReopen.providerGroupId).not.toBe(

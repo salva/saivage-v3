@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentOperatorReadModelService, AgentCurrentStateUnavailableError } from '../../src/application/read-models/agent-operator-read-model.js';
-import { appendConversationBatch } from '../../src/persistence/conversation-file.js';
+import { appendConversationBatch, restartConversation } from '../../src/persistence/conversation-file.js';
 import { STRUCTURAL_ROW_POLICY, MODEL_RECOVERY_NOTICE_TEXT, type AgentMessage, type ConversationSessionId } from '../../src/schemas/index.js';
 import { readCurrentConversationSegment } from '../../src/persistence/index.js';
 import { DiscoveryBudgetTooSmallError, DiscoveryCollectionPositionError } from '../../src/tools/response-packer.js';
@@ -280,6 +280,22 @@ describe('global agent-session observation tools', () => {
     appendFileSync(cardConversationVersionFile(root, 'project', 'planner', segment.entry.filename), '{"complete":"malformed-envelope"}\n');
     await expect(diagnosticData(root, 'agent:planner:project')).rejects.toThrow();
     await expect(invokeAgentObservation(root, 'read_agent_session', { session_id: 'agent:planner:project', section: 'message', message_id: 'first' })).rejects.toThrow();
+  });
+  it('returns restart context without REST timeline and distinguishes inherited refusal from diagnostic rows', async () => {
+    const root = setup();
+    const child = new CardService(root).create({ type: 'code', parent: 'project', title: 'worker', bootstrap_content: 'brief', created_by: 'analyst' });
+    const session_id = `agent:executor:${child.id}` as const;
+    const refusal = buildContentPolicyRefusalMessage({ sessionId: session_id, sourceInputId, candidate: { provider: 'test', account: null, model: 'test' }, providerResponse: 'private-response' });
+    appendConversationBatch({ projectRoot: root }, [preparedActivation(session_id, sourceInputId, timestamp, child.id), refusal]);
+    restartConversation({ projectRoot: root }, session_id);
+    const result = await invokeAgentObservation(root, 'read_agent_session', { session_id, section: 'context' });
+    if (result.kind !== 'succeeded') throw new Error(result.error);
+    expect((result.data as any).context.items).toEqual([{ kind: 'restarted', source_version: 1, protected_prompts: [],
+      required_model_facts: { latestRecovery: null, latestRecordObservations: [], latestContentPolicyRefusal: { markerId: refusal.id, activationInputId: sourceInputId } } }]);
+    expect((await diagnosticData(root, session_id)).diagnostics.items).toEqual([]);
+    const detail = await invokeAgentObservation(root, 'read_agent_session', { session_id, section: 'message', message_id: refusal.id });
+    expect(detail).toMatchObject({ kind: 'succeeded', data: { entry_origin: 'carried_synthesized_notice', original_event_metadata: 'not_available' } });
+    expect(JSON.stringify(detail)).not.toContain('private-response');
   });
   it('navigates stale parent/worker evidence in two bounded reads, then distinguishes a fresh worker activation', async () => {
     const root = setup();

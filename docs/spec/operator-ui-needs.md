@@ -314,7 +314,7 @@ card flow against the same identity and unavailability rules. A global session s
 Analyst or Oversight shows global scope, not a fabricated card context.
 
 **F12 — Must — Inspect the recorded conversation.** Read back through one session's
-compactions on one conversation-owned scroll surface, with legible prose and secondary author,
+compactions and restarts on one conversation-owned scroll surface, with legible prose and secondary author,
 entry identity, source coordinates and time. Fit more complete short turns in view where
 space permits, without losing attribution or hiding any prose. Keep the full prose
 selectable and give it the full reading width when it cannot fit beside its author label.
@@ -340,6 +340,8 @@ For an entry target in current Cockpit mode, use **Jump to latest** to release t
 Opening or closing details does not force a jump. Preserve the visible position
 when earlier messages appear. If a segment change makes that impossible, say so.
 Retained content is request-assembly basis, not an exact request or private reasoning viewer.
+Keep inherited recovery and refusal notices distinct from physical evidence.
+An entry-only link checks current context, not a namesake in earlier history.
 
 **F13 — Must — Understand tool effects.** Distinguish a tool call, successful result,
 failed result, and each call with no recorded result; inspect the safe projected request
@@ -350,6 +352,9 @@ result. Distinguish an explicit skip before execution from a recovery failure
 with unknown effects and from independently observed live waiting. A delivered
 `activate_card` result can report a failed or blocked child. A bounded view
 may omit the other half of an exchange.
+For `restart_child_conversation`, identify the child and agent. Distinguish
+selection of a new segment without launch from denial, unknown effects and
+no recorded result. Preserve both segment identities for inspection.
 Always-visible compact summaries identify the action, its target when applicable
 and the most useful recorded fact, such as a section's status or the number of
 matches returned from a selection. A recorded name helps identify the target
@@ -375,7 +380,7 @@ another input's snapshot. Check process exit
 versus tool settlement, draft versus acceptance, output-head coverage and confirmation
 without inventing completion, delivery or unavailable content.
 
-**F14 — Must — Compaction and historical context.** Scroll up or choose **Load older
+**F14 — Must — Compaction, restart and historical context.** Scroll up or choose **Load older
 messages** without leaving the live conversation. Show each carried message once.
 Place one initially closed **Compaction** line after the messages already recorded
 at each loaded compaction, before later arrivals. Opening it reveals the full safe
@@ -393,6 +398,11 @@ Unauthorized, absent/unconfigured and required-current-state-unavailable views m
 retained history usable. Summary is historical context, not execution/acceptance evidence.
 Check a segment transition while earlier history is loading or unavailable: current
 messages and current entry links must work immediately. Never guess across a gap.
+Show **Conversation restarted** before any new messages, even when there
+are none. Let operators inspect retained instructions, facts and the exact
+source without suggesting a summary, activation or model recall. There is
+no overlap: every physical public entry of the direct source belongs before
+the boundary. An empty source is valid too.
 
 **F15 — Should — Provider evidence.** From an exact session, inspect its latest available
 settled primary exchange's safe provider/model/account and settlement/request-parameter

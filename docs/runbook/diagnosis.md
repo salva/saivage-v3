@@ -490,6 +490,20 @@ Repeated HTTP 500 responses don't establish whether the session remains
 usable. Have the service owner [reconcile the affected route or summarizer](./state-adoption.md#selected-configuration-and-prompts)
 while stopped. There's no manual compaction step.
 
+**Conversation restarted** is not a failed summary, a server restart or a
+provider retry. Check the named child and agent in the parent tool exchange.
+The shipped Lean Manager can select a fresh segment for that one inactive
+participant. It starts no work and clears no block, restriction or uncertainty.
+There may be no new messages. Open **Inspect source segment N** for old
+dialogue; current records can recur but that dialogue isn't recalled.
+
+For a direct blocked `activate_card` return of kind `content-policy-refusal`,
+match `data.result.session_id` to `data.card_id`, not the re-entry node.
+If compaction covers the return, only the next live Manager input gets the
+substitute quote, subject to admission. It's not a new refusal event or
+recoverable after interruption. Neither a refusal nor missing evidence
+calls for automatic restart, replay or investigation of private responses.
+
 ## Network exchange observations
 
 On [publication uncertainty](#publication-uncertainty), do not inspect logs.

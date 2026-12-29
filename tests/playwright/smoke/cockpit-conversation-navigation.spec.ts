@@ -138,6 +138,54 @@ for (const [width, height, scale] of [[1440, 900, 1], [390, 844, 1], [640, 720, 
   });
 }
 
+test('empty restart remains visible in Cockpit and System; source entries are exact, not current targets', async ({ page }) => {
+  const rest = await setup(page);
+  const { timeline, protected_prompts, required_model_facts } = retainedInstructionContext(executor);
+  const restarted = { kind: 'restarted', source_version: 1, timeline, protected_prompts, required_model_facts };
+  const original = protected_prompts[0]!.message;
+  const versions = [
+    { entry_id: timeline.source_segment_id, version: 1, published_at: now, genesis_kind: 'ordinary', source_version: null },
+    { entry_id: marker, version: 2, published_at: now, genesis_kind: 'restarted', source_version: 1 },
+  ];
+  await page.route('**/api/agents/*/conversation**', route => {
+    const url = new URL(route.request().url());
+    if (decodeURIComponent(url.pathname.split('/')[3]!) !== executor) return route.fallback();
+    if (url.pathname.endsWith('/versions')) return route.fulfill({ json: parseOperatorResponse('agents.conversationVersions.list', 200, {
+      session_id: executor, versions, total: 2,
+    }) });
+    const exact = versions.find(item => url.pathname.endsWith(`/versions/${item.version}`));
+    if (exact) return route.fulfill({ json: parseOperatorResponse('agents.conversationVersions.get', 200, {
+      session_id: executor, version: exact.version, entry_id: exact.entry_id, published_at: now,
+      segment_context: exact.version === 1 ? null : restarted, entries: exact.version === 1 ? [original] : [],
+    }) });
+    return route.fulfill({ json: parseOperatorResponse('agents.conversation', 200, {
+      session_id: executor, segment_version: 2, segment_id: marker, segment_context: restarted, entries: [],
+      cursor: { segment_version: 2, segment_id: marker, message_id: null },
+    }) });
+  });
+  await page.goto(`/agents/${executor}?entry=${original.id}`);
+  const pane = page.locator('.conversation-container');
+  const boundary = pane.locator('[data-restart-version="2"]');
+  await expect(pane).toContainText('not found in the current segment');
+  await boundary.locator(':scope > summary').click();
+  await expect(boundary).toContainText('Conversation restarted');
+  await expect(boundary).toContainText('Retained instructions (1)');
+  await expect(boundary).not.toContainText(/Accumulated summary|Retained entries|Compaction/);
+  await pane.getByRole('button', { name: 'Load older messages' }).click();
+  await expect(pane.locator(`[data-entry-id="${original.id}"]`)).toHaveCount(1);
+  await expect(pane.locator('.targeted-conversation-entry')).toHaveCount(0);
+  await boundary.getByRole('link', { name: 'Inspect source segment 1' }).click();
+  await expect(pane).toContainText('Conversation · exact segment 1');
+  await page.goto(`/agents/${executor}?segment=1&entry=${original.id}`);
+  await expect(pane.locator('.targeted-conversation-entry')).toHaveAttribute('data-entry-id', original.id);
+  await page.goto(`/agents/${executor}?segment=2`);
+  await expect(pane.getByTestId('conversation-segment-context').locator(':scope > summary')).toHaveText('Conversation restarted · from segment 1');
+  await page.goto('/system?section=participants');
+  await page.locator('.agent-debug-session').filter({ hasText: executor }).click();
+  await expect(page.locator('.agent-debug-conversation [data-restart-version="2"] > summary')).toHaveText('Conversation restarted');
+  expect(rest.unknown).toEqual([]);
+});
+
 test('narrow Cockpit wraps a full agent identity above a counted Jump', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const rest = await setup(page);

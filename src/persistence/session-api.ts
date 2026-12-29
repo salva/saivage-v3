@@ -9,6 +9,7 @@ export {
   publishCompactedConversationSegment,
   readConversation,
   readCurrentConversationSegment,
+  restartConversation,
 } from './conversation-file.js';
 export {
   publishConversationImage,
@@ -19,4 +20,5 @@ export type {
   CompactionPublicationOptions,
   CompactionSuccessorIdentity,
   ConversationFileContext,
+  ConversationRestartResult,
 } from './conversation-file.js';

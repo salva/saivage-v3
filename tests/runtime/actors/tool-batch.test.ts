@@ -8,6 +8,7 @@ import type { ChildInvocationLease } from '../../../src/runtime/actors/child-inv
 import type { ToolSlot } from '../../../src/runtime/actors/llm-actor.js';
 import type { LlmToolInvocationContext } from '../../../src/runtime/actors/executing-llm-snapshot.js';
 import type { InvocationSurface } from '../../../src/tools/invocation.js';
+import type { PlannerChildControlPort } from '../../../src/runtime/actors/card-activation-owner.js';
 
 type Read = (
   fd: number,
@@ -18,11 +19,20 @@ type Read = (
   cb: (err: NodeJS.ErrnoException | null, n: number, data: Buffer) => void,
 ) => void;
 const read = jest.fn<Read>(fs.read);
-jest.unstable_mockModule('node:fs', () => ({ ...fs, read }));
-const { initProjectTree, CardService } = await import('../../helpers/canonical-project.js');
+const renameSync = jest.fn(fs.renameSync);
+const fsyncSync = jest.fn(fs.fsyncSync);
+jest.unstable_mockModule('node:fs', () => ({ ...fs, read, renameSync, fsyncSync }));
+const { initProjectTree, CardService, TEST_RUNTIME_WORKFLOWS } = await import('../../helpers/canonical-project.js');
+const { compileProjectWorkflows } = await import('../../../src/runtime/card-process/card-process-config.js');
+const { typedPromptRoot } = await import('../../helpers/system-template-config.js');
+const { TEST_SAIVAGE_CONFIG } = await import('../../helpers/test-saivage-config.js');
+const { createSupervisorRuntimeApi } = await import('../../../src/runtime/actors/supervisor-runtime-api.js');
+const { CardActivationOwner } = await import('../../../src/runtime/actors/card-activation-owner.js');
+const { RuntimeStoppedInterruption } = await import('../../../src/runtime/actors/runtime-stopped-interruption.js');
+const { appendActivationMarker } = await import('../../../src/runtime/actors/conversation-session.js');
 const { scriptedAdmissionProvider, testCompactor, unusedSummarizerProvider } =
   await import('../../helpers/llm-test-helpers.js');
-const { testApplicationFatalPort } = await import('../../helpers/test-application-fatal-port.js');
+const { testApplicationFatalPort, testApplicationFatalDelivery } = await import('../../helpers/test-application-fatal-port.js');
 const { testWorkspaceAuthority, testPlannerAuthority } =
   await import('../../helpers/capability-grants.js');
 const { TEST_SELECTED_CONFIG_PATH } = await import('../../helpers/workspace-selected-config.js');
@@ -47,18 +57,42 @@ const { z } = await import('zod');
 const roots: string[] = [];
 afterEach(() => {
   read.mockReset().mockImplementation(fs.read);
+  renameSync.mockReset().mockImplementation(fs.renameSync);
+  fsyncSync.mockReset().mockImplementation(fs.fsyncSync);
   while (roots.length) fs.rmSync(roots.pop()!, { recursive: true, force: true });
 });
 const sessionId = 'agent:planner:project';
 const file = ['read', { path: 'a.txt' }] as const;
 const child = ['activate_card', { card_id: 'card-a', instructions: 'work' }] as const;
 const probe = ['probe', {}] as const;
+const restart = ['restart_child_conversation', { card_id: 'card-a', agent_name: 'executor' }] as const;
+const target = 'agent:executor:card-a';
+const inputId = '00000000-0000-4000-8000-000000000001';
+const configured = structuredClone(TEST_SAIVAGE_CONFIG);
+configured.agents.planner!.capabilities.grants.push({
+  tools: [restart[0]], resources: [{ kind: 'card', scopes: ['children'] }],
+});
+const restartWorkflows = compileProjectWorkflows(configured, { defaultPromptRoot: typedPromptRoot });
 async function fixture(calls: readonly (readonly [string, object])[]) {
   const projectRoot = fs.mkdtempSync(join(tmpdir(), 'batch-'));
   roots.push(projectRoot);
   initProjectTree(projectRoot);
   fs.writeFileSync(join(projectRoot, 'a.txt'), 'before');
   const store = new CardService(projectRoot);
+  const restartChildConversation = jest.fn<PlannerChildControlPort['restartChildConversation']>();
+  const withRestart = calls.some(([name]) => name === restart[0]);
+  const authority = withRestart
+    ? { anchorCardId: 'project', tools: restartWorkflows.agents.get('planner')!.tools }
+    : testPlannerAuthority();
+  if (withRestart) {
+    store.create({ type: 'code', parent: 'project', title: 'Child', bootstrap_content: 'Brief', created_by: 'analyst' });
+    store.setStatus('project', 'running');
+    for (const [agent_name, card_id] of [['planner', 'project'], ['executor', 'card-a']] as const)
+      appendActivationMarker({ projectRoot }, `agent:${agent_name}:${card_id}`, {
+        event: 'activation_open', agent_name, card_id, input_id: inputId,
+        instructions: { kind: 'unavailable', reason: 'not_recorded' },
+      });
+  }
   const tools = workspaceToolBinders
     .filter((b) => ['read', 'grep', 'glob', 'write'].includes(b.name))
     .map((b) =>
@@ -78,10 +112,10 @@ async function fixture(calls: readonly (readonly [string, object])[]) {
     return invocation.activation;
   });
   tools.push(
-    plannerControlToolBinders
-      .find((b) => b.name === 'activate_card')!
-      .bind({
-        authority: testPlannerAuthority(),
+    ...plannerControlToolBinders
+      .filter((b) => b.name === 'activate_card' || (withRestart && b.name === restart[0]))
+      .map(b => b.bind({
+        authority,
         agentName: 'planner',
         projectRoot,
         parentCardId: 'project',
@@ -93,10 +127,11 @@ async function fixture(calls: readonly (readonly [string, object])[]) {
           activateChild: ({ invocation }) => activation(invocation),
           cancelChild: jest.fn<never>(),
           reopenChild: jest.fn<never>(),
+          restartChildConversation,
         },
         childActivationTypes: new Set(['code']),
         childCreationTypes: new Set(),
-      }),
+      })),
   );
   const execute = jest.fn(async (_context: LlmToolInvocationContext) =>
     executedToolOutcome('none', toolSucceeded()),
@@ -166,7 +201,7 @@ async function fixture(calls: readonly (readonly [string, object])[]) {
   const controller = new AbortController();
   const turn = await llm.turn(
     {
-      inputId: '00000000-0000-4000-8000-000000000001',
+      inputId,
       agentId: sessionId,
       sessionId,
       agentName: 'planner',
@@ -216,6 +251,7 @@ async function fixture(calls: readonly (readonly [string, object])[]) {
     controller.abort(reason);
   };
   return {
+    projectRoot, store, restartChildConversation,
     llm,
     turn,
     surface,
@@ -234,6 +270,121 @@ async function fixture(calls: readonly (readonly [string, object])[]) {
     activation,
   };
 }
+
+async function restartFixture(calls: Parameters<typeof fixture>[0]) {
+  const f = await fixture(calls);
+  const { projectRoot, store } = f;
+  const selected = jest.fn<() => void>();
+  const publicationOutcomeUnknown = jest.fn(testApplicationFatalPort.publicationOutcomeUnknown);
+  const supervisor = createSupervisorRuntimeApi({
+    actorStore: store, projectRoot, runtimeGate: new RuntimeGate(), fatalPort: { publicationOutcomeUnknown },
+    conversations: { projectRoot, changes: { conversationChanged: selected, agentMembershipChanged: jest.fn() } },
+    workflows: restartWorkflows,
+  } as never);
+  const parent = new CardActivationOwner({
+    card: store.read('project')!, activationId: 'owner', entry: 'BACKLOG', phase: 'prepared_root',
+    processor: {
+      processPosition: () => ({ kind: 'node', cardType: 'project', stateId: 'node:plan', executionOrdinal: 1 }),
+      canInterruptNode: () => true,
+      executingLlmSnapshot: () => ({ sessionId, activity: f.llm.executingActivity() }),
+    } as never,
+  });
+  parent.phase = 'active';
+  const internals = supervisor as unknown as {
+    activationOwners: Map<string, InstanceType<typeof CardActivationOwner>>;
+    status: string;
+    halt: unknown;
+    boundParentControl(parent: string, activation: string): PlannerChildControlPort;
+  };
+  internals.status = 'running';
+  internals.activationOwners.set('project', parent);
+  const port = internals.boundParentControl('project', parent.activationId);
+  f.restartChildConversation.mockImplementation(port.restartChildConversation);
+  return { ...f, selected, publicationOutcomeUnknown, internals };
+}
+
+it('does not enter restart dispatch on a stopped signal', async () => {
+  const f = await restartFixture([restart]);
+  const stop = new RuntimeStoppedInterruption();
+  f.controller.abort(stop);
+  await expect(f.run()).rejects.toBe(stop);
+  expect(f.restartChildConversation).not.toHaveBeenCalled();
+  expect(f.selected).not.toHaveBeenCalled();
+  expect(f.results()).toHaveLength(0);
+});
+
+it('serializes selection between reads, then denies duplicate restart and skips later effects', async () => {
+  const f = await restartFixture([file, restart, file, restart, child, probe]);
+  const held = holdRead();
+  const run = f.run();
+  await held.entered;
+  expect(f.restartChildConversation).not.toHaveBeenCalled();
+  held.release();
+  await run;
+  expect(f.selected).toHaveBeenCalledTimes(1);
+  expect(f.activation).not.toHaveBeenCalled();
+  expect(f.execute).not.toHaveBeenCalled();
+  expect(f.results().map(r => JSON.parse(r.content).success)).toEqual([true, true, true, false, false, false]);
+  expect(JSON.parse(f.results()[1]!.content).data).toMatchObject({ session_id: target, segment_version: 2 });
+  expect(f.results()[4]!.context_policy).toMatchObject({ settlement_origin: 'rejected_before_execution' });
+});
+
+it.each(['before', 'after'])('keeps selection across interruption %s parent receipt and fresh startup without replay', async timing => {
+  const f = await restartFixture([restart, probe]);
+  const stop = new RuntimeStoppedInterruption();
+  const interrupt = () => f.controller.abort(stop);
+  if (timing === 'before') f.selected.mockImplementationOnce(interrupt);
+  else f.changed.mockImplementationOnce(interrupt);
+  await expect(f.run()).rejects.toBe(stop);
+  expect(f.results()).toHaveLength(timing === 'before' ? 0 : 1);
+  const { projectRoot } = f;
+  const boundary = readConversation(projectRoot, target);
+  expect(boundary).toMatchObject({ segmentVersion: 2, physicalRows: [] });
+  const fresh = createSupervisorRuntimeApi({
+    actorStore: new CardService(projectRoot), projectRoot, runtimeGate: new RuntimeGate(),
+    processIdentity: { pid: 1, startedAt: '2026-08-10T00:00:00.000Z' },
+    fatalPort: testApplicationFatalPort, workflows: TEST_RUNTIME_WORKFLOWS, conversations: { projectRoot },
+  } as never);
+  await fresh.start();
+  expect(fresh.getStatus()).toMatchObject({ status: 'stopped' });
+  expect(readConversation(projectRoot, target)).toEqual(boundary);
+  expect(f.history().outstandingCalls).toHaveLength(0);
+  const [receipt, skipped] = f.results().map(r => JSON.parse(r.content));
+  expect(receipt.success).toBe(timing === 'after');
+  if (timing === 'before') expect(receipt).toMatchObject({ data: { outcome_unknown: true } });
+  expect(skipped).toMatchObject({ success: false, data: { outcome_unknown: true } });
+  expect(f.restartChildConversation).toHaveBeenCalledTimes(1);
+  expect(f.execute).not.toHaveBeenCalled();
+  expect(f.complete).toHaveBeenCalledTimes(1);
+});
+
+it('routes actual index rename uncertainty through Supervisor fatal before hints, halt or parent publication', async () => {
+  const f = await restartFixture([restart, probe]);
+  renameSync.mockClear().mockImplementation((from, to) => {
+    if (String(to).endsWith('/index.json')) throw new Error('injected rename');
+    fs.renameSync(from, to);
+  });
+  await expect(f.run()).rejects.toBe(testApplicationFatalDelivery);
+  expect(f.publicationOutcomeUnknown).toHaveBeenCalledTimes(1);
+  expect(renameSync).toHaveBeenCalledTimes(2);
+  expect(f.internals.halt).toBeNull();
+  expect(f.selected).not.toHaveBeenCalled();
+  expect(f.changed).not.toHaveBeenCalled();
+  expect(f.execute).not.toHaveBeenCalled();
+});
+
+it('delivers parent result append uncertainty fatally without another tool, publication or continuation', async () => {
+  const f = await restartFixture([restart, probe]);
+  f.selected.mockImplementationOnce(() => {
+    fsyncSync.mockClear().mockImplementationOnce(() => { throw new Error('injected append sync'); });
+  });
+  await expect(f.run()).rejects.toBe(testApplicationFatalDelivery);
+  expect(fsyncSync).toHaveBeenCalledTimes(1);
+  expect(f.selected).toHaveBeenCalledTimes(1);
+  expect(f.changed).not.toHaveBeenCalled();
+  expect(f.execute).not.toHaveBeenCalled();
+  expect(f.complete).toHaveBeenCalledTimes(1);
+});
 
 function holdRead() {
   const entered = deferred<void>();

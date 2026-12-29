@@ -27,6 +27,7 @@ const unusedParentControl: PlannerChildControlPort = {
   activateChild() { throw new Error('unused parent control'); },
   cancelChild() { throw new Error('unused parent control'); },
   reopenChild() { throw new Error('unused parent control'); },
+  restartChildConversation() { throw new Error('unused parent control'); },
 };
 
 function surfaces(vocabulary:readonly string[],read:ReturnType<typeof jest.fn>){

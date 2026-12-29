@@ -52,7 +52,7 @@ export function useConversationHistory(current: Ref<ConversationPage | null>, de
         const earlier = detached?.earlier ?? [];
         const prior = earlier.at(-1);
         const end = seam(source, oldest.value!);
-        if (!end || (prior && seam(prior.page, source) !== prior.end)) throw new Error('Incomplete history');
+        if (end === null || (prior && seam(prior.page, source) !== prior.end)) throw new Error('Incomplete history');
         accept([...earlier, { page: source, end }, ...history.value]);
       } catch {
         status.value = 'changed';
@@ -75,7 +75,8 @@ export function useConversationHistory(current: Ref<ConversationPage | null>, de
     if (!directSource(previous, page)) return;
     detached = { observed: previous, earlier };
     try {
-      const end = seam(previous, page);
+      // Restart has no cutoff to prove we saw the former current's final append.
+      const end = page.context?.kind === 'restarted' ? null : seam(previous, page);
       if (end === null) void load();
       else accept([...earlier, { page: { ...previous, notices: [] }, end }]);
     } catch {

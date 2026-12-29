@@ -58,7 +58,10 @@ import type { ProcessRunner } from '../process-runner.js';
 import type { ManagedProcessScope } from '../managed-process-group-registry.js';
 import type { PromptTemplateRegistry } from '../../utils/prompt-api.js';
 import type { ExecutingLlmSnapshot } from './executing-llm-snapshot.js';
-import type { ConversationFileContext } from '../../persistence/session-api.js';
+import {
+  restartConversation,
+  type ConversationFileContext,
+} from '../../persistence/session-api.js';
 import type { FreshnessEffects } from '../../contracts/index.js';
 import type { McpToolInvocationPort } from '../../mcp/manager-api.js';
 import { RuntimeStoppedInterruption } from './runtime-stopped-interruption.js';
@@ -969,12 +972,19 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     };
   }
   private boundParentControl(parentCardId: string, activationId: string): PlannerChildControlPort {
-    const requireParent = (): CardActivationOwner => {
+    const requireParent = (denial?: string): CardActivationOwner => {
       const parent = this.activationOwners.get(parentCardId);
       if (parent?.activationId === activationId && this.halt?.owners.includes(parent))
         throw this.halt.interruption;
-      if (!parent || parent.activationId !== activationId || parent.phase !== 'active' || this.halt)
+      if (
+        !parent ||
+        parent.activationId !== activationId ||
+        parent.phase !== 'active' ||
+        this.halt
+      ) {
+        if (denial) throw new ToolArgumentValidationError(denial);
         throw new Error(`Parent activation '${parentCardId}' is no longer active.`);
+      }
       return parent;
     };
     return Object.freeze({
@@ -1037,6 +1047,124 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
         authority: DirectObjectAuthority;
         childCardId: string;
       }) => this.reopenChild(requireParent(), childCardId, authority),
+      restartChildConversation: (
+        request: Parameters<PlannerChildControlPort['restartChildConversation']>[0],
+      ) => {
+        const closed =
+          'restart_child_conversation requires the current running parent activation to be open for child control.';
+        const parent = requireParent(closed);
+        this.requireOwnerAuthority(parent);
+        if (
+          parent.terminalWinner !== 'open' ||
+          parent.abortController.signal.aborted ||
+          this.inOwnershipTransition
+        )
+          throw new ToolArgumentValidationError(closed);
+        if (
+          !this.applicationAdmissionOpen ||
+          this.status !== 'running' ||
+          this.workGcHold ||
+          parent.childCardId ||
+          parent.sourceTask
+        )
+          throw new ToolArgumentValidationError(
+            'The runtime is not admitting conversation restarts for this parent now.',
+          );
+        const position = parent.processor.processPosition();
+        if (
+          position.kind === 'node' &&
+          !parent.processor.canInterruptNode(position.executionOrdinal)
+        )
+          throw new ToolArgumentValidationError(closed);
+        const { authority, sessionId, childCardId, agentName } = request;
+        const { cardTypes } = this.behavior.workflows;
+        const node = cardTypes.get(position.cardType)!.states.get(position.stateId);
+        const snapshot = parent.processor.executingLlmSnapshot();
+        if (
+          position.kind !== 'node' ||
+          node?.kind !== 'node' ||
+          node.execution.kind !== 'agent' ||
+          snapshot?.sessionId !== sessionId ||
+          snapshot.activity.mode !== 'active' ||
+          sessionId !== cardAgentSessionId(node.execution.agent.name, parent.cardId)
+        )
+          throw new ToolArgumentValidationError(
+            'Only the LLM session executing the current parent node can restart a child conversation.',
+          );
+        const agent = node.execution.agent;
+        if (
+          authority.anchorCardId !== parent.cardId ||
+          authority.tools.some((tool) => !agent.tools.includes(tool))
+        )
+          throw new ToolArgumentValidationError(
+            'The current parent node lacks matching authority for restart_child_conversation.',
+          );
+        if (cardParentId(childCardId) !== parent.cardId)
+          throw new ToolArgumentValidationError(
+            'restart_child_conversation can target only an immediate child of the invoking card.',
+          );
+        if (this.activationOwners.has(childCardId))
+          throw new ToolArgumentValidationError(
+            'The child still has an activation owner. Wait for settlement before reconsidering a restart.',
+          );
+        if (this.requireKnownCard(parent).lifecycle.status !== 'running')
+          throw new ToolArgumentValidationError(closed);
+        const child = this.behavior.actorStore.read(childCardId);
+        if (!child)
+          throw new ToolArgumentValidationError(
+            'No live immediate child is linked at that card ID.',
+          );
+        assertReachedObjectAuthority(authority, 'restart_child_conversation', {
+          kind: 'card',
+          cardId: child.id,
+        });
+        if (
+          !['backlog', 'changed', 'blocked', 'stopped', 'done', 'failed'].includes(
+            child.lifecycle.status,
+          )
+        )
+          throw new ToolArgumentValidationError(
+            'Only children in BACKLOG, CHANGED, BLOCKED, STOPPED, DONE or FAILED can have a conversation restarted.',
+          );
+        if (!cardTypes.get(child.type)!.cardSessionAgentNames.has(agentName))
+          throw new ToolArgumentValidationError(
+            'That agent is not configured for this child’s workflow. Use the exact name of a workflow agent on this child.',
+          );
+        const target = cardAgentSessionId(agentName, child.id);
+        const selection = this.publish(parent, () =>
+          restartConversation(this.behavior.conversations, target),
+        );
+        if (!selection) {
+          this.requireOwnerAuthority(parent);
+          throw new Error(
+            'Conversation publication returned no result without stopping the runtime.',
+          );
+        }
+        switch (selection.kind) {
+          case 'empty_catalog':
+            throw new ToolArgumentValidationError(
+              'This agent has no conversation segment to restart.',
+            );
+          case 'already_restarted':
+            throw new ToolArgumentValidationError(
+              'This conversation has already been restarted with no subsequent entries. No further restart is needed.',
+            );
+          case 'outstanding_calls':
+            throw new ToolArgumentValidationError(
+              'This conversation has unanswered tool calls. Restart cannot settle them. Preserve uncertainty about their effects and do not replay them.',
+            );
+          case 'restarted':
+            return {
+              card_id: child.id,
+              agent_name: agentName,
+              session_id: target,
+              previous_segment_id: selection.previous_segment_id,
+              previous_segment_version: selection.previous_segment_version,
+              segment_id: selection.segment_id,
+              segment_version: selection.segment_version,
+            };
+        }
+      },
     });
   }
 

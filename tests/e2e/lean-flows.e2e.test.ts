@@ -6,6 +6,9 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appendConversationBatch, readConversation } from '../../src/persistence/conversation-file.js';
+import { publishProjectBroadcast } from '../../src/persistence/project-notices.js';
+import { cardWorkRoot, noticeCursorFile } from '../../src/persistence/layout.js';
+import { closeServer, createServer, listen } from '../helpers/production-composition-e2e.js';
 import { appendActivationMarker, buildUserContextMessage } from '../../src/runtime/actors/conversation-session.js';
 import type { PreparedLlmInvocationInput } from '../../src/runtime/actors/llm-invocation.js';
 import { testNotificationAuthority } from '../helpers/capability-grants.js';
@@ -14,7 +17,7 @@ import { notificationTextFor, pendingNotificationFailure } from '../helpers/noti
 import { decodeTransition, isTransitionRow } from '../helpers/transition-presentation.js';
 import { deterministicSummarySerialization } from '../helpers/summary-serialization.js';
 import {
-  scriptedWorkflowFixture, selectedNode, verdict, type ScriptedWorkflowFixture, type Step,
+  inspectRestart, restartWitness, scriptedWorkflowFixture, selectedNode, verdict, type ScriptedWorkflowFixture, type Step,
 } from '../helpers/scripted-workflow-fixture.js';
 
 jest.setTimeout(60000);
@@ -108,13 +111,113 @@ async function run(steps: Step[], status = 'done') {
     expect(request.agentName).toBe(role);
     expect(request.preparedCompaction.triggerMessageThreshold).toBeGreaterThan(0);
     const tools = request.tools.map(tool => tool.function.name);
-    for (const control of ['create_card', 'activate_card', 'edit_card', 'reopen_card', 'cancel_card'])
+    for (const control of ['create_card', 'activate_card', 'edit_card', 'reopen_card', 'restart_child_conversation', 'cancel_card'])
       expect(tools.includes(control)).toBe(role === 'manager');
     expect(tools.includes('run_command')).toBe(role === 'executor');
     if (role === 'reviewer' || role === 'design-reviewer') expect(tools).toContain('view_image');
   }
   return requests;
 }
+
+it('restarts only the named non-entry reviewer of a completed goal across actual stopped startup', async () => {
+  const goal = 'card-a', leaf = 'card-a-a', session = 'agent:design-reviewer:card-a';
+  const provider = createServer((_req, res) => res.writeHead(500).end());
+  const traffic = jest.fn();
+  provider.on('request', traffic);
+  const refusalPort = await listen(provider);
+  let stale = true;
+  const summaries: string[] = [];
+  const options = {
+    refusalPort,
+    shouldCompact: (input: PreparedLlmInvocationInput) => input.sessionId === session &&
+      text(input).includes(stale ? 'OLD-DETAIL-' : 'NEW-DETAIL-'),
+    summarizerProvider: {
+      ...unusedSummarizerProvider, serializeSummaryRequest: deterministicSummarySerialization,
+      completeTurn: async (input: Parameters<typeof deterministicSummarySerialization>[0]) => {
+        summaries.push(JSON.stringify(input.providerConversation));
+        return { result: { kind: 'message' as const, content: stale ? 'OLD-SUMMARY' : 'NEW-SUMMARY' },
+          chatFinishControl: 'absent' as const, provider_exchanges: [] as [] };
+      },
+    },
+  };
+  const brief = 'Verify the current delivery; preserve the single artifact.';
+  try {
+    f = scriptedWorkflowFixture([], brief, { ...options, freshInit: true });
+    publishProjectBroadcast(f.root, 'Keep the original artifact intact.');
+    for (const node of ['plan', 'manage', 'review', 'design-review'])
+      writeFileSync(join(f.root, `${node}.txt`), `history-only-${node}-canary`);
+    for (const key of ['OLD', 'NEW'])
+      writeFileSync(join(f.root, `${key}.txt`), `${key}-DETAIL-` + 'measurement '.repeat(700));
+    const work = join(cardWorkRoot(f.root, leaf), 'tmp', 'artifact.txt');
+    let unchanged!: () => void;
+    const restart = call('manage', 'restart_child_conversation', { card_id: goal, agent_name: 'design-reviewer' });
+    await run([
+      ...design(brief), create('goal', brief), dispatch(goal, 'Original coordination.'),
+      read('plan', 'plan.txt', goal), ...decide('plan', 'ready', 'Compare the bounded artifact.', goal),
+      read('design-review', 'OLD.txt', goal), read('design-review', 'design-review.txt', goal),
+      ...decide('design-review', 'approved', 'Original checks agreed.', goal),
+      read('manage', 'manage.txt', goal), create('doc', 'Produce the artifact.', goal),
+      dispatch(leaf, 'Publish once.', goal),
+      ...decide('execute', 'done', 'Artifact available.', leaf),
+      ...ready('Original delivery.', goal), read('review', 'review.txt', goal),
+      ...approve('Original verification.', goal),
+      { ...restart, before: input => {
+        expect(receipt(input)).toMatchObject(returned(goal));
+        mkdirSync(join(work, '..'), { recursive: true });
+        writeFileSync(work, 'unchanged artifact');
+        expect(existsSync(noticeCursorFile(f.root, session))).toBe(true);
+        unchanged = restartWitness(f, goal, 'design-reviewer', work);
+      } },
+      { ...write('manage', 'Await separate authorization.'), before: input => {
+        expect(receipt(input)).toMatchObject({ success: true, data: { session_id: session,
+          previous_segment_version: 2, segment_version: 3 } });
+        expect(f.cards.read(goal)!.lifecycle.status).toBe('done');
+        unchanged();
+      } },
+      verdict('manage', 'blocked'),
+    ], 'blocked');
+    const { current, history } = await inspectRestart(f, session);
+    expect(current.entries).toEqual([]);
+    expect(JSON.stringify(history[0])).toContain('OLD-DETAIL-');
+    expect(JSON.stringify(history[1])).toContain('OLD-SUMMARY');
+    expect(JSON.stringify(history[1])).toContain('history-only-design-review-canary');
+    expect(traffic).not.toHaveBeenCalled();
+    unchanged();
+    stale = false;
+    const oldFolds = summaries.length;
+    expect(oldFolds).toBeGreaterThan(0);
+    f = scriptedWorkflowFixture([], brief, { ...options, existingRoot: f.root });
+    unchanged();
+    const next = await run([
+      reopen(goal), dispatch(goal, 'Independently verify; preserve the single artifact.'),
+      ...decide('manage', 'replan', 'Recheck the current artifact independently.', goal),
+      ...decide('plan', 'ready', 'CURRENT-PLAN: verify without republishing.', goal),
+      read('design-review', 'NEW.txt', goal),
+      ...decide('design-review', 'approved', 'Second independent assessment.', goal),
+      ...ready('Verified the preserved artifact.', goal), ...approve('No second publication.', goal),
+      ...ready('Child reassessed.'), ...approve('Delivery checked.'),
+    ]);
+    expect(receipt(next[1]!)).toMatchObject({ success: true });
+    expect(text(next[2]!)).toContain('Independently verify');
+    for (const node of ['plan', 'manage', 'review'] as const)
+      expect(text(next.find(input => input.sessionId === `agent:${roles[node]}:${goal}`)!))
+        .toContain(`history-only-${node}-canary`);
+    const refreshed = next.filter(input => input.sessionId === session);
+    expect(text(refreshed[0]!)).toContain('CURRENT-PLAN');
+    expect(text(refreshed[1]!)).toContain('NEW-SUMMARY');
+    expect(summaries.length).toBeGreaterThan(oldFolds);
+    const staleContent = /OLD-DETAIL-|OLD-SUMMARY|history-only-design-review-canary/;
+    expect(summaries.slice(oldFolds).join()).not.toMatch(staleContent);
+    for (const input of refreshed) {
+      expect(text(input)).not.toMatch(staleContent);
+      expect(input.providerConversation.messages).toContainEqual(expect.objectContaining({ origin: 'restart_warning' }));
+    }
+    expect(readFileSync(work, 'utf8')).toBe('unchanged artifact');
+    expect(traffic).not.toHaveBeenCalled();
+  } finally {
+    await closeServer(provider);
+  }
+});
 
 it('runs installed Lean through two design challenges, all seven leaf owners and both independent acceptances', async () => {
   const brief = 'Publish the measured sample, its conversion, verification and operating notes.';

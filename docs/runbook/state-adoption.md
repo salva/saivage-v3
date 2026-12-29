@@ -224,9 +224,12 @@ state together; don't downgrade the binary alone.
 
 ## Current conversation cutover
 
-Keep earlier or mixed conversation state stopped. This source requires **16**
-for current and previous indexes (even empty ones), ordinary and compacted
-genesis, and segment envelopes. Refusal marker version **3** is unchanged.
+Keep earlier or mixed conversation state stopped. This source requires **17**
+for every project, including profiles without `restart_child_conversation`
+and sessions never restarted. Both index slots (even empty), ordinary,
+compacted and restarted genesis, and all segment envelopes including history
+must match. Format 16 cannot represent the new boundary. Don't invent a
+restart to convert history. Refusal marker version **3** is unchanged.
 Even singleton-only format 15 is incompatible: the [ordered tool turn contract](../architecture/durable-format-changes.md#ordered-tool-turns)
 changes call policy, positions, private projection links and how an interrupted
 turn is interpreted. Installed applicability is unknown. Startup, repair and
@@ -234,12 +237,13 @@ work GC do not convert state.
 
 Compare the exact source and target releases. Adoption of incompatible state
 requires an explicitly requested [external offline migration](#explicit-external-offline-migration)
-with a complete preserved stopped backup and strict complete candidate validation
+under verified exclusion with a complete preserved stopped backup and strict complete candidate validation
 against the matching release, or a separately consented [destructive reset](#destructive-reset)
 that loses generated history. Don't infer execution from missing results.
-After format 16 writes, do not downgrade the binary alone. Revert coordinated
-source, tests and docs together and use only a release matching the retained
-state. Source rollback cannot undo effects or restore lost bytes.
+After format 17 writes, do not downgrade the binary alone. Revert coordinated
+source, tests and docs together and use only a release matching the selected
+inputs and retained state. Source rollback cannot undo effects, revoke exposure
+or restore lost bytes.
 
 ### Earlier conversation changes
 
@@ -318,7 +322,7 @@ Installed applicability is unknown.
    grants, with unique exact names. Startup does not silently drop names,
    substitute a binding, widen authority or change mode.
 
-This input change alone needs no retained-state migration. Card history remains
+This input change alone needed no retained-state migration. At that cutover card history used
 format 8, card heads format 1, conversations format 16 and the shared app log
 envelope version 2. Existing sibling sequences, historical reorder transitions,
 calls, results and audit rows remain intact. The live tree filters tombstones and
@@ -375,6 +379,12 @@ text (including overrides), and session and record identities. Projects and
 goals require `planner`, `design-reviewer`, `manager` and `reviewer` sessions;
 leaves use `executor` only. Matching routes or a marker cannot establish this.
 Neither reverting code nor editing YAML safely switches retained identities.
+
+**Lean conversation restart.** Reconcile the installed Manager grant and
+matching Manager role text together. The bundle adds `restart_child_conversation`
+after `reopen_card` on `children`, not to Planner or Analyst. Neither name
+alone nor a prompt gives authority. Capabilities format 3 and workflow format 7
+haven't changed; they don't establish that these inputs match.
 
 **Lean design returns.** In a separately authorized stopped comparison, check
 `design-review.edges.revise` and `design-review.edges.approved` on **both**
@@ -626,7 +636,9 @@ When the previous selection passes inspection, check the proposed order:
 | Newest conversation body | With a strict-valid index, roll back only to its immediate **wholly valid** indexed predecessor. No first-segment rollback, corrupt predecessor salvage or historical-tail truncation to qualify. |
 | Current torn suffix | Only an identifiable unterminated suffix after complete retained-prefix validation. Tail-only proposal leaves selector unchanged. Complete malformed prefix fails unchanged, even if followed by a torn suffix. |
 
-Conversation rollback can lose potentially days of interactions since compaction.
+Check the reported segment kind. Restoring a previous index or rolling back
+one segment can remove a restart boundary, bring stale reasoning back into
+use and lose days of later interactions. Neither rewinds project notice progress.
 Known coverage/time is reported, unknown loss stays unknown; external effects are
 not undone. Missing/unusable previous slots and unsupported global/record damage
 are blockers, not permission for discovery, normalization or synthetic history.

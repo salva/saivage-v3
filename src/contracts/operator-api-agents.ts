@@ -203,16 +203,31 @@ const CompactedContextSchema = z
     continuation: continuationSchema,
   })
   .strict();
-const OperatorSegmentContextSchema = CompactedContextSchema.extend({
-  timeline: z.strictObject({
-    source_segment_id: z.uuid(),
-    retained_entry_count: z.number().int().safe().nonnegative(),
-    notice_ids: z
-      .array(z.string().min(1))
-      .max(2)
-      .refine((ids) => new Set(ids).size === ids.length),
+const RestartedContextSchema = CompactedContextSchema.pick({
+  source_version: true,
+  protected_prompts: true,
+}).extend({
+  kind: z.literal('restarted'),
+  required_model_facts: CompactedContextSchema.shape.required_model_facts.extend({
+    latestRecordObservations: z.array(publicLatestRecordObservationSchema).max(0),
   }),
-}).nullable();
+});
+const timelineSchema = z.strictObject({
+  source_segment_id: z.uuid(),
+  retained_entry_count: z.number().int().safe().nonnegative(),
+  notice_ids: z
+    .array(z.string().min(1))
+    .max(2)
+    .refine((ids) => new Set(ids).size === ids.length),
+});
+const OperatorSegmentContextSchema = z
+  .discriminatedUnion('kind', [
+    CompactedContextSchema.extend({ timeline: timelineSchema }),
+    RestartedContextSchema.extend({
+      timeline: timelineSchema.extend({ retained_entry_count: z.literal(0) }),
+    }),
+  ])
+  .nullable();
 
 function matchesSourceVersion(version: number, context: ConversationSegmentContext): boolean {
   return context === null ? version === 1 : context.source_version === version - 1;
@@ -414,7 +429,7 @@ const ConversationVersionMetadataSchema = z
     entry_id: z.guid(),
     version: positiveSafeIntegerSchema,
     published_at: utcTimestampSchema,
-    genesis_kind: z.enum(['ordinary', 'compacted']),
+    genesis_kind: z.enum(['ordinary', 'compacted', 'restarted']),
     source_version: positiveSafeIntegerSchema.nullable(),
   })
   .strict();
@@ -521,7 +536,8 @@ const AgentConversationBadRequestSchema = z.union([
 
 export type AgentSessionSummary = z.infer<typeof AgentSessionSummarySchema>;
 export type AgentConversationEntry = z.infer<typeof AgentConversationEntrySchema>;
-export type ConversationSegmentContext = z.infer<typeof CompactedContextSchema> | null;
+export type ConversationSegmentContext =
+  z.infer<typeof CompactedContextSchema> | z.infer<typeof RestartedContextSchema> | null;
 export const agentOperatorApiContracts = {
   'agents.conversationImage': {
     operationId: 'agents.conversationImage',

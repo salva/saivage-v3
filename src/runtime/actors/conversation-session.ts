@@ -18,6 +18,7 @@ import {
 import type { ValidatedConversation } from '../../contracts/index.js';
 import type { ProviderConversationProjection } from '../../contracts/index.js';
 import { composeContextProjection } from './context/composition-projector.js';
+import type { DirectRefusalReceipt } from './llm-invocation.js';
 import { classifyConversationRowPolicy } from './context/row-policy.js';
 import type { ContextBlock, PreparedRecordProjection } from '../../contracts/index.js';
 import {
@@ -220,6 +221,7 @@ export function providerConversationProjection(
   conversation: ValidatedConversation,
   preparedDynamicBlocks: readonly ContextBlock[],
   recordProjections: readonly PreparedRecordProjection[] = [],
+  directRefusalReceipt?: DirectRefusalReceipt,
 ): ProviderConversationProjection {
   const genesis = conversation.compactedGenesis;
   const history = conversation.effectiveCompactedHistory;
@@ -235,7 +237,9 @@ export function providerConversationProjection(
             requiredModelFacts: history.requiredModelFacts,
             protectedPrompts: history.protectedPrompts,
           }
-        : null,
+        : conversation.inheritedContext,
+    latestRestartVersion: conversation.latestRestartVersion,
+    directRefusalReceipt,
     dynamicBlocks: preparedDynamicBlocks,
     recordProjections,
     uncoveredRows: conversation.sourceRows,

@@ -197,6 +197,11 @@ than adding a broad global grant. This reduced `classic-typed` Planner example
 illustrates the grammar, not a complete inventory. Don't copy it to Lean:
 the Manager controls children and writes status and child briefs there,
 and neither Planner nor Manager can write workspace files or save fetches.
+Only Lean Manager ships with `restart_child_conversation` after `reopen_card`
+in the `kind: card`, `scopes: [children]` grant. Activation and reopening
+don't confer it. For an existing Lean installation, compare both that grant
+and the matching Manager prompt with the intended release; init won't
+upgrade either. The tool selects one named session, not the whole child.
 
 ```yaml
 planner:

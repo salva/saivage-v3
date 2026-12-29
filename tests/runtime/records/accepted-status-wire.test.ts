@@ -217,7 +217,7 @@ it.each(cases)('measures admitted accepted-status plans: $name', async scenario 
       const prospective = validateConversation(sessionId,
         source.sourceRows.slice(source.sourceRows.length - accepted.tailIds.length),
         { markerId: marker.id, inputId: JSON.parse(marker.content).input_id, activeSegmentKind: 'initial', startOrdinal: 0 },
-        { ...reloaded.compactedGenesis!, history: reloaded.effectiveCompactedHistory! });
+        { ...reloaded.compactedGenesis!, latestRestartVersion: reloaded.latestRestartVersion, history: reloaded.effectiveCompactedHistory! });
       for (const conversation of [prospective, reloaded]) {
         const projected = providerConversationProjection(conversation, recordBlocks, recordProjections);
         expect(canonicalJson(projected) === canonicalJson(result.providerConversation)).toBe(true);

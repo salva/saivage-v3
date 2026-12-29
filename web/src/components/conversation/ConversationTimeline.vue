@@ -19,7 +19,7 @@
       data-testid="round-card"
       :class="[`round-${round.kind}`, { 'continues-author': !isAuthorBoundary(index), 'opens-with-prose': round.opensWithProse }]"
     >
-      <SelectedCompactedContext v-if="round.boundary" :context="round.boundary.context!" :version="round.boundary.segment_version"
+      <SelectedSegmentContext v-if="round.boundary" :context="round.boundary.context!" :version="round.boundary.segment_version"
         :page="round.boundary" :data-anchor="round.id" :expanded="expandedIds.has(round.id)"
         @disclose="emit('toggle', round.id, $event)" />
       <CompactedCluster v-else-if="round.kind === 'compacted'" :entries="round.entries" :data-anchor="round.id" />
@@ -87,7 +87,7 @@
 <script setup lang="ts">
 import type { AgentTimeline } from '../../utils/agent-timeline';
 import type { ConversationHistory } from '../../composables/useConversationHistory';
-import SelectedCompactedContext from '../agents/SelectedCompactedContext.vue';
+import SelectedSegmentContext from '../agents/SelectedSegmentContext.vue';
 import { activationEntry } from '../../utils/agent-timeline/activation';
 import { buildToolDisplay } from '../../utils/tool-friendly';
 import CompactedCluster from './CompactedCluster.vue';
@@ -132,7 +132,7 @@ const presentedRounds = computed(() => props.timeline.rounds.map(round => {
     }),
   };
 }));
-const firstSourceRow = computed(() => presentedRounds.value.find(round => round.kind !== 'compacted')?.rows[0]);
+const firstSourceRow = computed(() => presentedRounds.value.find(round => !round.boundary && round.kind !== 'compacted')?.rows[0]);
 const emit = defineEmits<{ toggle: [id: string, summary?: HTMLElement]; inspecting: [open: boolean]; older: [] }>();
 const inspection = ref<{ images: ImageSelection[]; index: number } | null>(null);
 const previewSelection = computed(() => inspection.value ? { kind: 'conversation' as const, image: inspection.value.images[inspection.value.index] } : null);

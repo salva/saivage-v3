@@ -2,7 +2,7 @@ import { asRecord, cardPart, oneLine, pathLabel, pathParts, summaryPathParts, ur
 import type { InlinePart, ResultPresenterContext, ResultPresenterResult, SemanticSection, ToolPresenter } from './types';
 import { workspaceNavigationIntentSchema } from '@saivage/contracts/workspace-navigation';
 import { ConversationSessionIdSchema } from '@saivage/schemas/conversation-session-id';
-import { mcpAccessPolicySchema } from '@saivage/schemas';
+import { agentNameSchema, cardAgentSessionId, mcpAccessPolicySchema, nonRootCardIdSchema, positiveSafeIntegerSchema, uuidV4Schema } from '@saivage/schemas';
 
 type Facts = Record<string, unknown>;
 type Field = string | readonly [string, string, jsonString?: (row: Facts) => boolean];
@@ -157,6 +157,27 @@ function fileMutation(ctx: ResultPresenterContext): ResultPresenterResult {
   const detail = ctx.name === 'edit' && typeof r?.replacements === 'number' ? `${r.replacements} replacements` : ctx.name === 'apply_patch' ? count(r?.changed_files, 'changed paths') : typeof r?.bytes === 'number' ? `${r.bytes} bytes` : '';
   return observed(detail, [fields('Recorded file effect', r, ['destination_kind', 'target', 'path', 'bytes', 'written', 'replacements', 'edited', 'applied']), ...list('Changed paths (returned order)', r?.changed_files)], outcome, summaryPathParts(r?.target ?? r?.path));
 }
+function restartTarget(a: Facts): InlinePart[] {
+  return [...cardPart(a.card_id), ...textPart(typeof a.agent_name === 'string' ? ` · ${a.agent_name}` : '')];
+}
+function restartConversation(ctx: ResultPresenterContext): ResultPresenterResult {
+  const r = ctx.dataRecord;
+  if (!success(ctx)) return observed('', []);
+  const keys = [
+    'card_id', 'agent_name', 'session_id', 'previous_segment_id', 'previous_segment_version', 'segment_id', 'segment_version',
+  ];
+  const card = nonRootCardIdSchema.safeParse(r?.card_id);
+  const agent = agentNameSchema.safeParse(r?.agent_name);
+  const previous = positiveSafeIntegerSchema.safeParse(r?.previous_segment_version);
+  const selected = positiveSafeIntegerSchema.safeParse(r?.segment_version);
+  if (!r || Object.keys(r).length !== keys.length || !card.success || !agent.success ||
+      r.session_id !== cardAgentSessionId(agent.data, card.data) ||
+      !uuidV4Schema.safeParse(r.previous_segment_id).success || !uuidV4Schema.safeParse(r.segment_id).success ||
+      r.previous_segment_id === r.segment_id || !previous.success || !selected.success ||
+      selected.data !== previous.data + 1) return observed('', [], 'Presentation unavailable');
+  return observed('', [fields('Recorded conversation selection', r, keys)],
+    `Selected segment ${selected.data} · No launch`, restartTarget(r));
+}
 function cardMutation(ctx: ResultPresenterContext): ResultPresenterResult {
   const r = ctx.dataRecord;
   const card = asRecord(r?.card);
@@ -263,7 +284,8 @@ function agentSession(ctx: ResultPresenterContext): ResultPresenterResult {
     return observed('', [], 'Presentation unavailable');
   }
   const metadata = fields('Recorded observation (not a live monitor)', r, ['session', 'ownership', 'segment_version', 'segment_id', 'section', 'has_segment_context', ['total_visible_entries', 'Full visible message count']]);
-  const title = `Selected ${section}`;
+  const title = section === 'context' && asRecord(selected.items[0])?.kind === 'restarted'
+    ? 'Selected context · Conversation restarted' : `Selected ${section}`;
   const sections = section === 'diagnostics' || section === 'message'
     ? [fields(`${title} — recorded coverage`, selected, ['total', 'position', 'returned', 'next']), { title, items: selected.items.map((item, index) => {
       const row = asRecord(item);
@@ -443,6 +465,7 @@ export const TOOL_PRESENTERS: Readonly<Record<string, ToolPresenter>> = {
   create_card: { action: 'Create card', call: request('card creation', ['title', 'type', 'parent'], (a) => textPart(a.title, 48), [['bootstrap_content', 'Bootstrap content']]), result: cardMutation },
   edit_card: { action: 'Edit card', call: request('card edit', ['card_id', 'title'], cardTarget), result: cardMutation },
   reopen_card: { action: 'Reopen card', call: request('reopen', ['card_id', 'cardId'], cardTarget), result: cardMutation },
+  restart_child_conversation: { action: 'Restart child conversation', call: request('conversation restart', ['card_id', 'agent_name'], restartTarget), result: restartConversation },
   checkpoint_source: { action: 'Checkpoint source', call: request('private checkpoint', [], () => textPart('Current card source')), result: (ctx) => observed('', [fields('Private source selection', ctx.dataRecord, ['branch_ref', 'observed_tip'])], ctx.dataRecord?.outcome_unknown === true ? undefined : ctx.envelope.success === true ? 'Source checkpoint recorded · Not product acceptance' : 'Source checkpoint refused') },
   cancel_card: { action: 'Cancel card', call: request('cancel', ['card_id', 'cardId', 'reason'], cardTarget), result: cardMutation },
   delete_card: { action: 'Delete card roots', call: request('root deletion', ['ids'], (a) => deletionTarget(a.ids)), result: cardMutation },

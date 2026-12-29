@@ -40,7 +40,7 @@ Default Lean roles are configured responsibilities, not a hard-coded privilege s
 | Oversight | Observation and advice; no lifecycle/structure tools | none | unavailable |
 | Planner | No card lifecycle/structure tools | self: `plan.md` | unavailable |
 | Design Reviewer | No card lifecycle/structure tools | self: `design-review.md` | unavailable |
-| Manager | create: self; edit/cancel/activate/reopen: children; no delete | self: `status.md`; children: `brief.md` | selected self + type permissions |
+| Manager | create: self; edit/cancel/activate/reopen/`restart_child_conversation`: children; no delete | self: `status.md`; children: `brief.md` | selected self + type permissions |
 | Acceptance Reviewer | No card lifecycle/structure tools | self: `review.md` | unavailable |
 | Executor | No card lifecycle/structure tools | self: `status.md` | unavailable |
 
@@ -533,10 +533,15 @@ sources can protect work on other cards.
 
 For each reached live card, the horizon is the minimum current compacted-genesis
 timestamp across unique configured card-session agents. An empty agent set, an
-established empty session or ordinary genesis gives no horizon and protects the
+established empty session or an ordinary or restarted genesis gives no horizon and protects the
 whole card work area. That card's current content can still protect concrete work
 in another specific card. Missing required selections refuse; optional absent
 Oversight remains legitimate.
+
+A restart supplies no summary. GC considers retained protected content and
+subsequent semantic rows, not earlier segments. References left only there
+no longer protect files, including on another card. The owning card needs
+real compaction of that session before it can have a horizon again.
 
 In mtime then path order, the first applicable rule classifies each processed file:
 
@@ -1003,7 +1008,7 @@ even when unused. Internal notifications, card recipients, pending alternatives,
 normal/urgent admission and append-before-remove delivery remain. Historical Planner
 tool JSON is retained history, not a current supported public call.
 
-The selected retained conversation and actual compacted genesis are inspectable through
+The selected conversation and its compacted or restarted context are inspectable through
 the existing operator contracts. The public projection preserves ordinary summary
 prose and selected current/exact-history text and tool data; protected instructions retain their
 public coordinates and protection. Selection, cursors and strict consumption scopes are
@@ -2327,12 +2332,22 @@ Append admission, `readConversation`, complete Agent transcripts, bounded `read_
 
 An ordinary segment has `segment_context:null`. For compacted segments,
 `read_agent_session` projects exactly `{kind,source_version,covered_through_message_id,summary_text,protected_prompts,required_model_facts,continuation}` as context.
-Current and exact-history REST responses require those fields plus exactly
+For `genesis_kind:'restarted'` the context is exactly
+`{kind:'restarted',source_version,protected_prompts,required_model_facts}`
+with `latestRecordObservations:[]`. No summary, cutoff or continuation is
+present. For either non-null kind, current and exact-history REST responses
+require the respective fields plus exactly
 `timeline:{source_segment_id,retained_entry_count,notice_ids}` inside `segment_context`:
 
 - `source_version` names the direct predecessor and `source_segment_id` is its indexed `entry_id` UUID.
 - `retained_entry_count` is the nonnegative safe integer count of public physical entries in the first envelope, including activity even if not rendered, excluding genesis, `provider_private` and synthesized notices. It fits the complete physical page, not necessarily a `since` response.
 - `notice_ids` identifies the inherited notices projected before physical entries, in order: at most two distinct nonempty strings, always `[]` for exact history. Like the count, this describes the whole segment even on incremental reads.
+
+Restart has `retained_entry_count:0`. The same session keeps its `started_at`;
+the new UUID and ordinal apply even with no physical entries. Current notice
+anchors can still expose the carried refusal marker. Exact history and
+diagnostic rows contain no synthesized entries. Earlier physical evidence
+and image occurrences retain their exact identities and access checks.
 
 No checksum-only lineage, group counts, disposition accounting, or coverage objects are exposed by these transcript responses.
 
@@ -2625,7 +2640,7 @@ Startup first consumes the canonical linked current-card projection and requires
 Traversal admits only active cards through workflow and parent/type admission: a reached retained tombstone terminates startup traversal before workflow lookup, record validation, conversation initialization, or conversation truncation for that card, and its descendants are not read.
 It checks each non-root active type against its reached active parent's compiled admission.
 It then strictly reads the exact selected global Analyst conversation index and every distinct node-agent index derived from each admitted card's compiled workflow. Valid empty indexes are sufficient; startup creates none of these required indexes. Only after all required indexes are admitted does startup consume the event/control app log, then each required session's optional provider-exchange stream in deterministic Analyst/card-session order. It reads the selected global Oversight catalog once: if present, it strictly validates that catalog and consumes its optional evidence stream even when scheduling is disabled; if absent, it does not read Oversight evidence. Only after these reads does startup consume each required session's current conversation segment, require each declared bootstrap record head/selected acceptance, and consume each present configured record head/selected acceptance. Optional heads are validated only when present, never created. Remaining exact growing-file owners share the unchanged validated torn-suffix rule; heads/documents do not. No repair sweep, eager predecessor certification or smaller startup certificate is introduced.
-The selected global Analyst index is required even before its first segment or operator message. The selected Oversight index is not required or initialized at startup; actual check use retains its owner-local lazy initialization. The common generated-state gate above remains unchanged for server startup and CLI init, including all admitted card-session current bodies and evidence, even on stopped cards. It completes before Fastify transport services, Supervisor startup settlement, MCP reconciliation, or listening. Server composition additionally strictly consumes the established selected Oversight current conversation, even when scheduling is disabled. Evidence admission covers attempts across all compaction segments of the currently selected required sessions and established selected Oversight, not every historical provider writer: retained tombstoned cards, descendants below tombstones, removed card-agent assignments, and formerly selected global sessions are excluded. Exact retained-tombstone routes still validate their exact head and selected document when admitted. Startup neither discovers those excluded streams nor certifies cross-file logical-ID uniqueness.
+The selected global Analyst index is required even before its first segment or operator message. The selected Oversight index is not required or initialized at startup; actual check use retains its owner-local lazy initialization. The common generated-state gate above remains unchanged for server startup and CLI init, including all admitted card-session current bodies and evidence, even on stopped cards. It completes before Fastify transport services, Supervisor startup settlement, MCP reconciliation, or listening. Server composition additionally strictly consumes the established selected Oversight current conversation, even when scheduling is disabled. Evidence admission covers attempts across all conversation segments of the currently selected required sessions and established selected Oversight, not every historical provider writer: retained tombstoned cards, descendants below tombstones, removed card-agent assignments, and formerly selected global sessions are excluded. Exact retained-tombstone routes still validate their exact head and selected document when admitted. Startup neither discovers those excluded streams nor certifies cross-file logical-ID uniqueness.
 Valid settled, final-assistant-text, and other text-ended history remains byte-identical; no text position proves interruption.
 After lifecycle exclusion, required config/canonical admission and workflow binding,
 composition strictly consumes configured Analyst current history, then configured
@@ -3017,6 +3032,39 @@ New activations enter through BACKLOG, CHANGED, BLOCKED or STOPPED. DONE, FAILED
 - For an ownerless DONE or FAILED immediate child, the exact active parent with open admission and the required grant can use `reopen_card({card_id})`. This publishes CHANGED on that child alone, clearing its current lifecycle result, error and completion time while retaining status text, prior versions, accepted records and conversation evidence. It neither propagates to ancestors nor starts work. A later `activate_card` needs its own admission. CANCELLED cannot reopen.
 
 The same distinction applies to a synthetic `runtime:repair` FAILED child. A later Run of a healthy ancestor can let the owning Planner reopen the child and activate it with unchanged placeholders. Replacing lost requirements first is recommended, not enforced.
+
+**Restarting one child conversation.** `restart_child_conversation({card_id,agent_name})`
+is a separate serial tool, shipped only to Lean Manager on `children`. Both
+exact fields are mandatory, even on a leaf. No extra fields, defaults, lists,
+wildcards or session selectors are accepted. Activation and reopening don't
+confer this grant. There is no global, external Analyst MCP or UI control.
+
+Admission through selection is synchronous. Before target I/O the Supervisor
+checks the captured active parent, open winner, current interruptible agent
+node, executing LLM session and matching compiled authority. The application
+must admit work and the runtime must be running, without halt, interruption,
+ownership transition, child wait, source task or GC hold. The parent must
+be durably running. The freshly reached, linked live immediate child must
+match the grant, have no activation owner in any phase and be in BACKLOG,
+CHANGED, BLOCKED, STOPPED, DONE or FAILED. Only that child's compiled
+card-session agent names qualify, not a model route or global identity.
+
+The owner strictly reads that session alone. It refuses an empty catalog,
+a restart without subsequent rows, or unanswered calls even after a partial
+result prefix. Only existing authorized settlement can close that suffix.
+A compacted segment with no remaining rows can still be restarted. An open
+round alone doesn't imply active ownership. Expected denials return failed
+tool results. A proven torn current tail may have been truncated even then;
+missing required data, complete corruption and I/O failures remain errors,
+not empty sessions or argument denials.
+
+Success returns `data:{card_id,agent_name,session_id,previous_segment_id,previous_segment_version,segment_id,segment_version}`.
+It means selection only. No child execution, lifecycle change, record edit,
+mailbox consumption, project notice delivery or cursor reset follows. Other
+sessions, existing effects and historical evidence remain. If the parent
+is interrupted before recording the result, the selection can stand while
+its call receives ordinary uncertainty settlement. A missing receipt proves
+neither execution nor nonexecution and never justifies replay.
 
 A non-activatable child is rejected without constructing a child owner or
 processor, publishing the child as running, installing the child relationship
@@ -3756,7 +3804,22 @@ Conversation indexes and indexed segments remain their separate durable authorit
 Every exact consuming owner of app-log, provider-evidence and current-conversation JSONL validates the complete retained prefix before discarding an identifiable unterminated final physical suffix. A present empty file or a file without a complete prefix fails unchanged. The suffix may include interrupted UTF-8 or parseable JSON without its terminating newline; every complete malformed envelope, blank line, unsupported format, invalid row, identity/transition/duplicate-ID error, or independent row-policy hash mismatch prevents truncation and remains present. The owner truncates the exact file to the validated byte offset, fsyncs, closes once, and returns that already validated projection without rereading. Open failure is ordinary; failure from truncation onward is publication-unknown and fatal before any follow-up effect. This applies at ordinary API/tool use as well as existing selected startup consumption, not through a sweep or repair command. Card/record heads and immutable JSON documents gain no truncation permission.
 The shared conversation loader applies this rule to the indexed current version even when selected through a historical route. Older indexed segments are immutable strict reads: an unterminated historical segment is unavailable without mutation. Indexes, identity, configuration, process text logs, unlinked namespaces, and temporary files gain no truncation permission.
 First-segment and compaction publication use the shared first-envelope publisher: one `lstat` of the exact selected segment refuses every present object, including a dangling symlink, without inspecting it; only `ENOENT` admits publication. One fresh UUID same-directory temporary is exclusively opened, written/fsynced/closed, renamed to the exact segment, then its parent is opened/fsynced/closed. Successful segment directory synchronization precedes a separate cumulative-index replacement with its own fresh temporary; only successful index publication grants discoverability and permits freshness hints. Target admission, temporary allocation/open/write/zero-progress/fsync/close failures retain their ordinary exact errors. The segment rename attempt and every subsequent parent-sync failure are publication-outcome-unknown and reach the existing fatal boundary unchanged; index replacement retains the same phase distinction. Every failure ends that publication attempt immediately, without follow-up read, close-after-failure, retry, cleanup, or reconciliation. An unindexed allocation remains ignored forever. These ordered publications are not a transaction and provide no crash-loss guarantee. The publication alignment alone changes neither the current format nor adoption requirements for independently incompatible cutovers.
-Conversation current/previous index, ordinary/compacted genesis, and segment envelope all use strict format 16, even for empty indexes or singleton-only sessions. It includes the nested refusal marker version 3 and retains the format-14 process-head interpretation used at primary composition. Earlier or mixed formats are rejected, not migrated. GC projects only its existing required current selections; repair uses only its existing exact previous/indexed-predecessor scope. Compaction has no source/group/summary/protected-list/continuation/retained-row digests, prior-history attestations, serialized group inventory, or accumulated disposition counters; the entire original `retained_rows` metadata is absent. Structurally and semantically valid edits to summary or retained content are not detected by a compaction checksum. This introduces no replacement integrity guarantee.
+
+Restart uses the same publication sequence. Ordinary genesis is segment 1;
+later segments are compacted or restarted. Only non-root card sessions admit
+`{kind:'restarted',source_version,source_filename}` linked to the exact
+immediate catalog predecessor. The new ordinal is N+1 with fresh entry,
+filename and genesis UUIDs and one timestamp. The first envelope contains
+only `restarted_segment_genesis` with `source:{version,filename}` and
+`retained:{protectedPrompts,requiredModelFacts}` alongside its identity and
+time. Later appends are separate. Index replacement preserves creation time
+and earlier entries, maintaining the exact previous slot. Only the target
+conversation gets a change hint, with null physical visible ID. A known
+failure can leave previous-slot changes or an ignored unindexed segment.
+Publication uncertainty is fatal before any follow-up, including cleanup,
+reporting or halt. Losing a hint or parent receipt cannot reverse selection.
+
+Conversation current/previous index, ordinary/compacted/restarted genesis, and segment envelope all use strict format 17, including empty indexes and historical selections in every profile. It includes the nested refusal marker version 3 and retains the format-14 process-head interpretation used at primary composition. Earlier or mixed formats are rejected, not migrated. GC projects only its existing required current selections; repair uses only its existing exact previous/indexed-predecessor scope. Compaction has no source/group/summary/protected-list/continuation/retained-row digests, prior-history attestations, serialized group inventory, or accumulated disposition counters; the entire original `retained_rows` metadata is absent. Structurally and semantically valid edits to summary or retained content are not detected by a compaction checksum. This introduces no replacement integrity guarantee.
 Canonical JSON still recursively orders object keys by JavaScript string/code-unit comparison, preserves array order and ordinary JSON.stringify behavior including numeric integer-index enumeration, and performs no Unicode normalization or locale collation. Shared synchronous browser-safe SHA-256 and canonical-value hashing remain for independent contracts: tool-row `template_sha256`, `call_policy_sha256`, `result_content_sha256` and settled evidence; per-block replacement/evidence and orientation hashes; admitted request bytes/hash and capability/recovery bindings; identity generation, card/record artifacts, tool observations, MCP revisions, and external backup fingerprints. Their exact inputs and validation remain unchanged.
 Complete malformed or invalid canonical data remains unchanged and fails.
 There are no repositories, caches, queues, registries, transactions, scans, orphan adoption, or compatibility readers. Only explicit exact-canonical-path repair/wholesale own-root attic moves described above are permitted; normal orphan handling remains forbidden.
@@ -3782,7 +3845,7 @@ Initial card publication establishes sessions for the distinct card-scoped node 
 
 Each card's fixed initial owner layout includes `conversations/`, `card-history/`, `mailbox/`, `records/`, and `records/accepted/` beneath its exact namespace, together with those configured session roots and their `versions/` directories. The mailbox is initially empty, and not-yet-used sessions have empty `versions/` directories; bootstrap history and accepted records populate their own parents. Optional record heads and provider-evidence files remain absent until their respective producers publish them. `children/` is created on child allocation, not unconditionally at card bootstrap. Never-established Oversight, `logs/`, process-output/stash trees, and arbitrary work descendants are likewise not fixed bootstrap requirements. A complete four-root reconstruction boundary is a replacement scope, not a requirement to precreate all four roots or every possible descendant in a fresh runtime.
 
-This is a producer layout requirement, not a runtime admission guarantee. Empty-index reads and startup can succeed without accessing `versions/`; file-content validation and readiness do not certify every future publication parent. First-segment and compacted-successor publication rely on the established directory and fail at actual use if it is missing. No directory sweep, append-time mkdir, automatic repair, stronger startup rejection, remembered admission, or storage coordination follows from this requirement.
+This is a producer layout requirement, not a runtime admission guarantee. Empty-index reads and startup can succeed without accessing `versions/`; file-content validation and readiness do not certify every future publication parent. First-segment and successor publication rely on the established directory and fail at actual use if it is missing. No directory sweep, append-time mkdir, automatic repair, stronger startup rejection, remembered admission, or storage coordination follows from this requirement.
 
 ### Provider-reported token usage
 
@@ -3828,7 +3891,9 @@ page, using a complete read rather than a notice-only cursor and rebasing once
 without a cursor on segment change (409). A current reader can prepend one
 verified predecessor at a time for display. It shows a replacement and later
 appends immediately, independent of any earlier-history read. A join requires
-the same session, exact source ordinal and UUID, the covered-through row and
+the same session, exact source ordinal and UUID. For a restart, there is no
+overlap: include all physical public source entries, possibly none, then the
+restart boundary. For compaction require the covered-through row and
 an exact ordered match of the remaining public suffix to the carried prefix.
 Show the newest copy once, then the compaction boundary before later appends.
 An unverifiable join cannot substitute other history or change the live cursor.
@@ -3981,7 +4046,24 @@ Each workflow-node activation or global-agent operation (Analyst submission or O
 Prepared compaction validates configuration and numerical invariants first. Finite static prompt/tool exhaustion of the positive trigger or hard ceiling is `PreparedCompactionCapacityError`; nonfinite/invalid estimates and impossible relationships remain invariant errors. This distinction permits only the Analyst's narrow pre-ingress capacity reuse, not invalid configuration or disabled compaction.
 The prefix retains the rendered configured agent `instructionText` and frozen ordered `terminalToolNames`. The separate compiled tool array retains configured operational tools followed by exactly one workflow-generated `emit_result` for card nodes, or the terminal-free operational array for the Analyst.
 Continuations retain the same prefix, compiled tools and stable blocks by ownership, without aggregate hash attestations or a serialized logical-prefix blob. Record blocks are separate per-logical-operation snapshots: before each initial, tool or corrective provider operation, exact deferred invocation authority precedes synchronous current accepted-bootstrap selection. The full accepted body is mandatory even when its descriptor is already recorded; missing required acceptance fails rather than reusing an earlier body. Preparation records exact selection/full exposure only when needed relative to the conversation's latest actual descriptor. This is observation, not delivery, memory, acceptance or write authority. The same operation retains its record blocks through compaction/admission/recovery/pinned retries; mutations await the next logical operation.
-`composeContextProjection` selects and orders primary messages directly in a `ProviderConversationProjection`. It receives prepared dynamic blocks explicitly (there is no empty default) and emits the selected blocks in prepared order, any current accepted-record supplements, then the accumulated historical summary when present, the newest recovery and refusal notices, retained instructions in protected order, and the remaining selected uncovered rows in canonical order. It inserts one synthetic system boundary immediately before the first non-dynamic item, only if there is one.
+`composeContextProjection` selects and orders primary messages directly in a `ProviderConversationProjection`. It receives prepared dynamic blocks explicitly (there is no empty default) and emits the selected blocks in prepared order, any current accepted-record supplements and the conditional covered direct refusal receipt. Non-dynamic items follow: the restart warning if applicable, the accumulated historical summary when present, the newest recovery and refusal notices, retained instructions in protected order, and the remaining selected uncovered rows in canonical order. It inserts one synthetic system boundary immediately before the first non-dynamic item, only if there is one.
+
+A restart derives protection over inherited prompts and the entire validated
+current segment: all anonymous and latest exact-key noncompactable instructions
+keep their original messages, provenance, coordinates and `show_once`. The
+latest recovery and primary refusal facts include new occurrences through
+the terminal rows, with original identities. Newer facts and keyed prompts
+can supersede them normally. No old dialogue, summary, working tail, activation,
+open round, tool state, private bundle or image is carried forward. The latest
+restart ordinal through the selected catalog entry identifies one synthetic
+system warning, even after subsequent compaction. Prior work, restrictions,
+uncertainty and verification obligations still apply.
+
+Restart clears observation knowledge, not records. Next use prepares current
+role, tools, node, applicable direction and delivery hooks normally. Current
+bootstrap and configured accepted/effective feeds can appear again even for
+unchanged selections, subject to normal draft, excerpt, clean/continue and
+subsequent suppression rules. Independently current inputs can repeat facts.
 
 The accumulated-summary header uses transiently transported genesis source version and exact covered-through message ID to delimit the accumulated prefix. Summary status and authorization claims concern that prefix, not necessarily the current head; later continuation may supersede them without blanket expiry of still-applicable requirements. Coverage is not a completeness guarantee for prose. No cutoff date is inferred from genesis creation time or message identity. The existing self-contained genesis/source contract is unchanged. The boundary states that actual prepared current-node instruction selects the present workflow step, while historical placement alone establishes no new delivery, transition, execution, or approval and does not revoke still-applicable requirements.
 
@@ -4065,7 +4147,7 @@ Its builder owns `fullObservationSha256`, the canonical SHA-256 over ordered `{c
 Canonical conversation rows carry one exhaustive, mutually exclusive row policy. Every content policy has required explicit `compactable`; only non-compactable content may carry an optional exact `compaction_key`.
 `text`, `model_repair` and `record_prompt` supply primary and summarizer content. Only the primary copy of an eligible `record_prompt` can substitute a write reference. A non-compactable occurrence is valid only when it is independent visible configured user content with durable storage, retain replacement, no evidence, and no provider-private mate. `record_observation` is structural only and supplies no primary or summarizer prose. `content_policy_retry` is code-owned retry text; `activity` is an activation boundary omitted from primary and summarizer prose; `model_issue` records a structural issue, not necessarily a transport failure; `model_recovered` records an interruption, never evidence-only; `content_policy_refusal` renders fixed synthetic refusal text and never replays the raw provider response; `provider_private` is selectable only with all its marked visible rows. Each `tool_call` has its own pre-execution template and pairs with its `tool_result` by session, source input and call ID. No role, filename, content match, or adjacency infers protection.
 
-**Marked text in conversation 16.** Optional `context_policy.show_once` on
+**Marked text in conversation 17.** Optional `context_policy.show_once` on
 `content` addresses `message.content` only for independent user/system `text`,
 user `model_repair` and user `record_prompt`. Direct content with audience
 `evidence_only` cannot carry `show_once`. On `tool_result` the spans address
@@ -4123,7 +4205,7 @@ the affected target, rather than replay. Later evidence can establish completion
 even while the warning remains. The canonical notice and retained facts do not
 change.
 
-An uncovered `summarizer_only` or `evidence_only` bundle remains primary-visible; only successful compaction over a validated atomic source prefix may omit it, and an unmatched call is never coverable.
+Within the current segment an uncovered `summarizer_only` or `evidence_only` bundle remains primary-visible; compaction must cover a validated atomic source prefix to omit it. A separate conversation restart leaves all prior bundles behind. Neither can cross an unanswered call in the discarded input.
 Primary composition preserves all calls followed by their ordered results.
 Chat replay groups one input's calls into one assistant `tool_calls` array
 followed by tool messages. Codex and non-private Responses emit each function
@@ -4599,6 +4681,24 @@ For normalized project-relative directory path `p`, entry `e` excludes `p` exact
 Diagnostic, control-action, and agent-session tool result bodies remain arbitrary and are bounded only when exact compaction materialization and request admission admit a subsequent provider request. Process results instead use the strict bounded contract and primary-only copy above.
 
 ## Compaction construction and exact provider admission
+
+Restart isn't compaction: it makes no provider request, summary attempt,
+progress event or retry. Subsequent refine starts without accumulated prose,
+using retained protection and facts, new sources and current orientation.
+The restart warning remains in primary projections even on immediate
+compaction. Protected input isn't expendable for fit.
+
+For the next live autonomous parent input with `restart_child_conversation`
+(shipped Lean Manager), a direct primary refusal returned by `activate_card`
+appears as an ordinary tool result while uncovered. If compaction, including
+declared omission, covers that result, one synthetic user item quotes the
+same safe return after record supplements. Coverage uses the result row ID,
+not summary prose. The quote isn't refine orientation, a durable row or
+interruption recovery. Refresh, preventive compaction, local admission,
+authoritative recovery and pinned retry preserve that selection for this
+input. Fresh, candidate and published projections account for the applicable
+form before fingerprinting, reduction, size limits and exact serialization.
+Failure to fit takes the normal failure path, never a stripped send.
 
 ### Which successor qualifies
 
@@ -5204,6 +5304,26 @@ The marker has no provider exchanges, failure phase, route pass, candidate, or c
 
 ### Primary refusal settlement and global ingress
 
+**Identification on direct child return.** An executed `activate_card`
+receipt with `success:true`, `data.outcome:'blocked'` and
+`data.result.kind:'content-policy-refusal'` identifies the refusing primary
+via `data.result.session_id` (`agent:<agent_name>:<card_id>`). For invoked
+child `data.card_id:'card-a'`, `agent:design-reviewer:card-a` identifies
+`design-reviewer`, not the `manager` at BLOCKED re-entry or the shared
+`reviewer` model route. The session's card, returned card and invoked
+immediate child must match; `evidence_url` must match the session and
+`marker_id`. Inconsistent claimed identity fails at use. The locator is
+for operator evidence, not private response access or authority to retry.
+
+After final settlement and only for an open continuation with the restart
+tool, the actor selects from the whole parked turn by input and exact slot,
+including an earlier result before skipped calls. The same identity rule
+applies to the equivalent quoted return on the next live primary input.
+Skipped, failed, synthetic or generic results, propagated blocks, internal
+summary refusals and summary prose establish no such identity. Selection
+ends with that input; no reconstruction after interruption, later continuation
+or guarantee of delivery, recall, action or automatic restart follows.
+
 Every persisted `ConversationLLMActor` has required immutable purpose.
 `{kind:'autonomous-card',cardId}` must exactly match a card-scoped session; `{kind:'global-agent'}` must match a global session.
 CardProcess, AnalystSession, and each fresh OversightSession check are the explicit production constructors.
@@ -5320,6 +5440,7 @@ Authenticated `GET /api/runtime/content-policy` directly invokes persistence-own
 Starting at exact `project`, it consumes reached current heads/selected snapshots and their ordinary predecessor chains, follows only committed child IDs after parent/namespace proof, includes reached tombstones but never descends through them, and neither enumerates nor calls ancestor-rereading public readers.
 Request-local artifacts are actual immutable ordinary/tombstone versions with validated change metadata, never fictional prior queue snapshots.
 `refusal_high_water` counts retained terminal refusal metadata, including reopened versions and reached tombstoned cards.
+Restarting a conversation neither clears this evidence nor counts an inherited notice as another refusal.
 `blocked_at` is terminal `history.changed_at`, not null `completed_at`; latest is the final ascending `(changed_at,card_id,version)` item.
 Malformed canonical data fails the request.
 No counter, cache, registry, timer, watcher, polling, or persisted projection exists.
@@ -5653,7 +5774,7 @@ The UI displays title/hierarchy labels and preserves immutable hierarchical card
 Project start/stop and pause/resume are requested through the Analyst conversation, not direct UI controls.
 The sole direct UI lifecycle mutation, Restart server, appears only when required `restart_server_available` is true and requires confirmation; it does not start project work. Project notice publication is a separate communication action available even in external-only Analyst mode.
 No UI action optimistically writes a running card cancelled.
-Public conversation reads project compacted genesis separately from entries rather than returning durable compaction JSON verbatim. The REST-only `segment_context.timeline` coordinates are derived for display, not stored in genesis or supplied to `read_agent_session` or the model. The checksum-free context shape specified above retains explicit protected-message projection. Projected protected extraction coordinates use `segment_version` and `row_index`; required-model-fact members retain their declared camelCase keys, and inherited-continuation activation uses its declared snake_case keys. Projection is explicit at this owner boundary; no recursive key conversion occurs.
+Public conversation reads project compacted or restarted genesis separately from entries rather than returning durable genesis JSON verbatim. The REST-only `segment_context.timeline` coordinates are derived for display, not stored in genesis or supplied to `read_agent_session` or the model. The checksum-free context shape specified above retains explicit protected-message projection. Projected protected extraction coordinates use `segment_version` and `row_index`; required-model-fact members retain their declared camelCase keys, and inherited-continuation activation uses its declared snake_case keys. Projection is explicit at this owner boundary; no recursive key conversion occurs.
 Files authorization remains unchanged; canonical card traversal is the virtual behavior above rather than generic physical browsing. The typed missing-card record-preview response is presented as **Card not found**.
 
 ## Repair, reset and adoption
@@ -5726,9 +5847,12 @@ its missing/complete-malformed newest selection only when the immediate indexed
 predecessor validates wholly. Historical tails are never truncated to qualify.
 First missing segment, malformed complete prefix (even with a torn suffix), broken
 predecessor or unusable prev fails without empty synthesis or genesis discovery.
-Reports name segment UUIDs/versions, known coverage/time/counts and unknown potentially
-days-long loss since compaction. Healthy retained prefixes remain unchanged and
-external effects are not undone. Ordinary automatic tails/later semantic appends
+Reports identify segment UUIDs and versions, known times and counts, and
+compaction coverage when known. Restoring the previous index or rolling back
+one indexed segment may lose days of interactions. Losing a restart boundary
+can bring stale input back into use. Neither operation rewinds project notice
+progress or undoes external effects. Healthy retained prefixes remain unchanged.
+Ordinary automatic tails/later semantic appends
 retain their separate authority.
 
 ### Separately confirmed synthetic card discard
@@ -5986,6 +6110,18 @@ different models or a blank context on return.
 `data`, `research` and `ops` subject to ordinary depth and membership rules.
 BACKLOG enters `plan`; CHANGED, BLOCKED and STOPPED enter `manage`. The seven
 non-goal child types are childless and enter `execute` from every eligible state.
+
+For stale reasoning obstructing permitted work, Lean Manager can restart
+one goal session (`planner`, `design-reviewer`, `manager` or `reviewer`)
+or the explicitly named `executor` on a leaf. Stale direction or a refusal
+alone isn't a reason. Approval gates, restrictions, established effects,
+unresolved work, independent verification and needed output references
+still matter. Current authorized records and fresh direction must suffice;
+essential gaps or unclear authority call for clarification instead.
+Manager waits for the receipt before independently considering `activate_card`
+with current nonblank instructions. DONE and FAILED require separate reopening;
+actionable BLOCKED and STOPPED do not. Workflow routing, not restart, chooses
+who runs next. The named agent might not run at all.
 
 | Node | Agent | Required record | Outcomes and destinations |
 | --- | --- | --- | --- |

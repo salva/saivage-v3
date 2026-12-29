@@ -2,7 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { describe, it, expect, vi } from 'vitest';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import ConversationTimeline from '../../components/conversation/ConversationTimeline.vue';
-import SelectedCompactedContext from '../../components/agents/SelectedCompactedContext.vue';
+import SelectedSegmentContext from '../../components/agents/SelectedSegmentContext.vue';
 import { entriesToTimeline } from '../../utils/agent-timeline';
 import { entry } from '../tool-presenters/fixtures';
 import type { AgentConversationEntry } from '../../api/types';
@@ -26,7 +26,7 @@ describe('record observation evidence in shared current/historical readers', () 
     await timeline.get(`[data-entry-id="${second.id}"] button`).trigger('click');
     expect(copy).toHaveBeenLastCalledWith(second.content);
     const source = { segmentVersion: 1, rowIndex: 7, messageId: 'original-read-result', timestamp: '2026-10-13T00:00:00Z' };
-    const context = mount(SelectedCompactedContext, { props: { version: 2, context: { kind: 'compacted', source_version: 1, covered_through_message_id: source.messageId,
+    const context = mount(SelectedSegmentContext, { props: { version: 2, context: { kind: 'compacted', source_version: 1, covered_through_message_id: source.messageId,
       timeline: { source_segment_id: '11111111-1111-4111-8111-111111111111', retained_entry_count: 0, notice_ids: [] },
       summary_text: 'Summary does not recall body', protected_prompts: [], required_model_facts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [{ source, observation: observations[0] }] }, continuation: { kind: 'between_rounds' } } }, global: { plugins: [router] } });
     expect(context.text()).toContain('segment 1, row 7, original-read-result');

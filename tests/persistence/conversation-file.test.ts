@@ -7,7 +7,13 @@ import { appendConversationBatch, inspectConversationIndex, inspectConversationS
 import { consumeGrowingFile } from '../../src/persistence/growing-file.js';
 import { cardConversationVersionFile, cardConversationVersionIndexFile, conversationPreviousIndexFile, globalAgentConversationRoot } from '../../src/persistence/layout.js';
 import { agentMessageSchema, type AgentMessage } from '../../src/schemas/index.js';
-import { initProjectTree } from '../helpers/canonical-project.js';
+import { initProjectTree, CardService, TEST_WORKFLOWS } from '../helpers/canonical-project.js';
+import { randomUUID } from 'node:crypto';
+import { restartConversation, publishCompactedConversationSegment } from '../../src/persistence/session-api.js';
+import { readWorkGcConversation } from '../../src/persistence/conversation-file.js';
+import { versionFilename } from '../../src/persistence/canonical-conversation-artifacts.js';
+import { initializeAndValidateCurrentGeneratedState } from '../../src/persistence/current-generated-graph.js';
+import { TEXT_ROW_POLICY } from '../helpers/row-policy-fixtures.js';
 import { PublicationOutcomeUnknownError } from '../../src/contracts/index.js';
 import { toolRowPolicies } from '../helpers/row-policy-fixtures.js';
 import { OPERATIONAL_RESULT_POLICY_TEMPLATE } from '../../src/tools/invocation.js';
@@ -20,12 +26,135 @@ const roots: string[] = [];
 afterEach(() => { while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
 describe('versioned conversation persistence', () => {
-  it('opens fixed unmarked format-16 selections without rewriting, canonicalizing or adding declarations', () => {
+  const child = 'agent:executor:card-a';
+  function childFixture() {
+    const projectRoot = root();
+    new CardService(projectRoot).create({ parent: 'project', type: 'code', title: 'Child', bootstrap_content: 'brief', created_by: 'analyst' });
+    const files = { projectRoot };
+    const current = () => readCurrentConversationSegment(projectRoot, child)!;
+    const path = (filename: string) => cardConversationVersionFile(projectRoot, 'card-a', 'executor', filename);
+    const row = (id: string): AgentMessage => ({ ...text(id), session_id: child });
+    return { projectRoot, files, current, path, row };
+  }
+
+  it('selects only a fresh child boundary, preserves coordinates through compaction and forgets its empty-tail summary on restart', () => {
+    const { projectRoot, files, current, path, row } = childFixture();
+    expect(restartConversation(files, child)).toEqual({ kind: 'empty_catalog' });
+    for (const invalid of [SESSION, 'agent:analyst:global'] as const)
+      expect(() => restartConversation(files, invalid)).toThrow(/child/);
+    const instruction = (id: string, key?: string): AgentMessage => ({
+      ...row(id), instruction_origin: 'workflow_prompt',
+      context_policy: { ...TEXT_ROW_POLICY, compactable: false, ...(key && { compaction_key: key }), show_once: [{ start: 0, end: 1 }] },
+    });
+    const anonymous = instruction('anonymous'), old = instruction('old', 'rule'), latest = instruction('latest', 'rule');
+    appendConversationBatch(files, [anonymous, old, row('stale'), latest]);
+    const first = current();
+    const index = cardConversationVersionIndexFile(projectRoot, 'card-a', 'executor');
+    const oldIndex = statSync(index);
+    const selected = restartConversation(files, child);
+    const second = current();
+    expect(selected).toEqual({ kind: 'restarted', previous_segment_version: 1, previous_segment_id: first.entry.entry_id,
+      segment_version: 2, segment_id: second.entry.entry_id });
+    expect(statSync(conversationPreviousIndexFile(index)).ino).toBe(oldIndex.ino);
+    expect(second.index.created_at).toBe(first.index.created_at);
+    expect(second.index.versions[0]).toEqual(first.entry);
+    expect(second.conversation).toMatchObject({ segmentVersion: 2, latestRestartVersion: 2,
+      effectiveCompactedHistory: null, compactedGenesis: null, calls: [], rounds: [], preamble: [], physicalRows: [], sourceRows: [] });
+    expect(second.conversation.inheritedContext!.protectedPrompts).toEqual([
+      { source: { segmentVersion: 1, rowIndex: 0 }, message: anonymous },
+      { source: { segmentVersion: 1, rowIndex: 3 }, message: latest },
+    ]);
+    const bytes = readFileSync(path(second.entry.filename), 'utf8');
+    expect(bytes).toMatch(/^[^\n]+\n$/);
+    expect(JSON.parse(bytes)).toEqual({version: 17, type: 'conversation-segment', rows: [second.genesis]});
+    appendFileSync(path(second.entry.filename), 'torn');
+    expect(restartConversation(files, child)).toEqual({kind: 'already_restarted'});
+    expect(readFileSync(path(second.entry.filename), 'utf8')).toBe(bytes);
+    expect(() => appendConversationBatch(files, [latest])).toThrow(/disjoint/);
+    const next = instruction('next', 'rule');
+    appendConversationBatch(files, [next, row('new')]);
+    expect(current().firstEnvelopeRowCount).toBe(0);
+    const gc = readWorkGcConversation(projectRoot, child);
+    expect(gc.horizon).toBeNull();
+    expect([...gc.references]).toEqual(['anonymous', 'latest', 'next', 'new'].map(value => ({kind: 'content', value})));
+    const history = {
+      summaryText: 'summary to forget',
+      requiredModelFacts: second.conversation.effectiveRequiredModelFacts,
+      protectedPrompts: [second.conversation.inheritedContext!.protectedPrompts[0]!, { source: { segmentVersion: 2, rowIndex: 0 }, message: next }],
+    };
+    const published = publishCompactedConversationSegment(files, child, {
+      identity: { genesisId: randomUUID(), entryId: randomUUID(), filename: versionFilename(3, randomUUID()), segmentVersion: 3, timestamp: new Date().toISOString() },
+      cutoffSourceIndex: 1, cutoffMessageId: 'new', history, continuation: { kind: 'between_rounds' },
+    });
+    expect(published).toEqual(current().conversation);
+    expect(published.latestRestartVersion).toBe(2);
+    expect(published.sourceRows).toEqual([]);
+    expect(readWorkGcConversation(projectRoot, child).horizon).not.toBeNull();
+    expect(restartConversation(files, child)).toMatchObject({kind: 'restarted', segment_version: 4});
+    expect(current().conversation.latestRestartVersion).toBe(4);
+    expect(current().conversation.inheritedContext!.protectedPrompts).toEqual(history.protectedPrompts);
+    expect(JSON.stringify(current().genesis)).not.toContain(history.summaryText);
+    expect([1, 2, 3, 4].map(v => readHistoricalConversationSegment(projectRoot, child, v).conversation.latestRestartVersion)).toEqual([null, 2, 2, 4]);
+    const historical = path(second.entry.filename);
+    const lines = readFileSync(historical, 'utf8').trimEnd().split('\n');
+    const obsolete = JSON.parse(lines[0]!);
+    obsolete.rows[0].format_version = 16;
+    writeFileSync(historical, [JSON.stringify(obsolete), ...lines.slice(1), ''].join('\n'));
+    expect(() => readHistoricalConversationSegment(projectRoot, child, 2)).toThrow();
+    expect(() => inspectConversationSegment(projectRoot, child, current().index, 2)).toThrow();
+    unlinkSync(path(first.entry.filename));
+    unlinkSync(path(current().index.versions[2]!.filename));
+    initializeAndValidateCurrentGeneratedState(projectRoot, TEST_WORKFLOWS);
+    expect(() => readHistoricalConversationSegment(projectRoot, child, 3)).toThrow();
+    appendConversationBatch(files, [row('fresh')]);
+    expect(restartConversation(files, child)).toMatchObject({kind: 'restarted', segment_version: 5});
+  });
+
+  it('refuses corrupt restart bodies and catalog associations without salvaging complete rows or truncating a following suffix', () => {
+    const { projectRoot, files, current, path, row } = childFixture();
+    appendConversationBatch(files, [row('old')]);
+    restartConversation(files, child);
+    const selected = current();
+    const file = path(selected.entry.filename);
+    const index = cardConversationVersionIndexFile(projectRoot, 'card-a', 'executor');
+    for (const session_id of [SESSION, 'agent:analyst:global'] as const) {
+      const bad = { ...selected.index, session_id };
+      expect(() => inspectConversationIndex(projectRoot, session_id, Buffer.from(JSON.stringify(bad) + '\n'))).toThrow(/malformed/);
+    }
+    for (const mutation of [{source_version: 2}, {source_filename: selected.entry.filename}, {kind: 'ordinary'}, {covered_through_message_id: 'old'}]) {
+      const bad = structuredClone(selected.index);
+      Object.assign(bad.versions[1]!.genesis, mutation);
+      expect(() => inspectConversationIndex(projectRoot, child, Buffer.from(JSON.stringify(bad) + '\n'))).toThrow();
+    }
+    const envelope = JSON.parse(readFileSync(file, 'utf8'));
+    const [g] = envelope.rows;
+    const badRows = [
+      [{...g, format_version: 16}], [{...g, entry_id: randomUUID()}], [{...g, session_id: SESSION}],
+      [{...g, source: {...g.source, filename: selected.entry.filename}}], [{...g, continuation: {kind:'between_rounds'}}],
+      [{...g, retained: {...g.retained, summaryText:'old'}}], [g, g], [g, row('transferred')],
+      [{...g, retained: {...g.retained, requiredModelFacts: {...g.retained.requiredModelFacts, latestRecovery: { sourceMessageId:'bad', activationInputId:randomUUID() }}}}],
+    ];
+    for (const bad of [{...envelope, version:16}, ...badRows.map(rows => ({...envelope, rows}))]) {
+      const bytes = JSON.stringify(bad) + '\ntorn';
+      writeFileSync(file, bytes);
+      expect(() => restartConversation(files, child)).toThrow();
+      expect(() => readHistoricalConversationSegment(projectRoot, child, 2)).toThrow();
+      expect(() => inspectConversationSegment(projectRoot, child, selected.index)).toThrow();
+      expect(readFileSync(file, 'utf8')).toBe(bytes);
+    }
+    writeFileSync(file, (JSON.stringify(envelope) + '\n').repeat(2));
+    expect(() => current()).toThrow(/non-initial/);
+    unlinkSync(file);
+    expect(() => restartConversation(files, child)).toThrow(/ENOENT/);
+    unlinkSync(index);
+    expect(() => restartConversation(files, child)).toThrow(/ENOENT/);
+  });
+  it('opens fixed unmarked format-17 selections without rewriting, canonicalizing or adding declarations', () => {
     const projectRoot = root();
     const indexPath = cardConversationVersionIndexFile(projectRoot, 'project', 'planner');
     const timestamp = '2026-09-11T00:00Z';
     const empty = {
-      format_version: 16, kind: 'conversation-version-index', session_id: SESSION, created_at: timestamp,
+      format_version: 17, kind: 'conversation-version-index', session_id: SESSION, created_at: timestamp,
       versions: [], current_version: null, current_filename: null,
     };
     const emptyBytes = JSON.stringify(empty) + '\n';
@@ -38,7 +167,7 @@ describe('versioned conversation persistence', () => {
     const entry = { entry_id, filename, version: 1, created_at: timestamp, genesis: { kind: 'ordinary' } };
     const indexBytes = JSON.stringify({ ...empty, versions: [entry], current_version: 1, current_filename: filename }) + '\n';
     const genesis = {
-      format_version: 16, kind: 'ordinary_segment_genesis', id: '00000000-0000-4000-8000-000000000003',
+      format_version: 17, kind: 'ordinary_segment_genesis', id: '00000000-0000-4000-8000-000000000003',
       session_id: SESSION, segment_version: 1, entry_id, timestamp,
     };
     const base = { session_id: SESSION, timestamp, round_id: `r-assistant-${'0'.repeat(32)}`, message_index: 1, block_index: 0 };
@@ -65,7 +194,7 @@ describe('versioned conversation persistence', () => {
       },
     };
     const rows = [prompt, call, result];
-    const bytes = JSON.stringify({ version: 16, type: 'conversation-segment', rows: [genesis, ...rows] }) + '\n';
+    const bytes = JSON.stringify({ version: 17, type: 'conversation-segment', rows: [genesis, ...rows] }) + '\n';
     const path = cardConversationVersionFile(projectRoot, 'project', 'planner', filename);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, bytes);
@@ -95,7 +224,7 @@ describe('versioned conversation persistence', () => {
       },
     };
     const nextPath = cardConversationVersionFile(projectRoot, 'project', 'planner', second.filename);
-    const nextBytes = JSON.stringify({ version: 16, type: 'conversation-segment', rows: [compacted, call, result] }) + '\n';
+    const nextBytes = JSON.stringify({ version: 17, type: 'conversation-segment', rows: [compacted, call, result] }) + '\n';
     const nextIndex = JSON.stringify({ ...empty, versions: [entry, second], current_version: 2, current_filename: second.filename }) + '\n';
     writeFileSync(nextPath, nextBytes);
     writeFileSync(indexPath, nextIndex);
@@ -129,7 +258,7 @@ describe('versioned conversation persistence', () => {
       const bad = { ...result, context_policy: { ...policy, show_once } };
       expect(() => appendConversationBatch({ projectRoot }, [bad])).toThrow(/show_once/);
       expect(readFileSync(path, 'utf8')).toBe(before);
-      const complete = before + JSON.stringify({ version: 16, type: 'conversation-segment', rows: [bad] }) + '\n';
+      const complete = before + JSON.stringify({ version: 17, type: 'conversation-segment', rows: [bad] }) + '\n';
       for (const suffix of ['', '{"torn']) {
         writeFileSync(path, complete + suffix);
         expect(() => readCurrentConversationSegment(projectRoot, SESSION)).toThrow();
@@ -167,7 +296,7 @@ describe('versioned conversation persistence', () => {
       .toEqual(Array(4).fill(content));
   });
 
-  it('consumes conversation16 opaque old card arguments/results without current-schema re-admission', () => {
+  it('consumes conversation17 opaque old card arguments/results without current-schema re-admission', () => {
     const projectRoot = root();
     const oldArguments = { type: 'code', title: 'Recorded old card', bootstrap_content: 'old brief', priority: 42, urgency: 'high' };
     const content = JSON.stringify({ success: true, data: { card: { id: 'card-a', title: 'Recorded old card', priority: 42, urgency: 'high' } } });
@@ -177,7 +306,7 @@ describe('versioned conversation persistence', () => {
     const result = agentMessageSchema.parse({ ...bundle[2]!, tool: 'create_card' });
     appendConversationBatch({ projectRoot }, [call, result]);
     const segment = readCurrentConversationSegment(projectRoot, SESSION)!;
-    expect(segment.index.format_version).toBe(16);
+    expect(segment.index.format_version).toBe(17);
     expect(readConversation(projectRoot, SESSION).physicalRows).toEqual([call, result]);
     const projected = foldHistoricalConversationRows(segment.rows);
     expect(JSON.parse(JSON.parse(projected[0]!.content).tool_calls[0].function.arguments)).toEqual(oldArguments);
@@ -204,7 +333,7 @@ describe('versioned conversation persistence', () => {
     else if (fault === 'private-content') envelope.rows.find((row: AgentMessage) => row.kind === 'provider_private').content = '{invalid';
     else if (fault === 'unknown-envelope') envelope.extra = true;
     else if (fault === 'later-row') envelope.rows.at(-1).unexpected = true;
-    const complete = `${JSON.stringify(envelope)}\n${fault === 'empty-envelope' ? JSON.stringify({ version: 16, type: 'conversation-segment', rows: [] }) + '\n' : ''}`;
+    const complete = `${JSON.stringify(envelope)}\n${fault === 'empty-envelope' ? JSON.stringify({ version: 17, type: 'conversation-segment', rows: [] }) + '\n' : ''}`;
     const indexBefore = readFileSync(indexPath);
     for (const suffix of ['', '{torn']) {
       writeFileSync(path, complete + suffix);
@@ -319,16 +448,16 @@ describe('versioned conversation persistence', () => {
     expect(readFileSync(path)).toEqual(before);
     expect(readFileSync(indexPath)).toEqual(indexBefore);
   });
-  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].flatMap(version => ['index', 'envelope', 'ordinary-genesis'].map(part => ({ version, part }))))('rejects format $version at the exact $part consumer without changing bytes', ({ version, part }) => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].flatMap(version => ['index', 'envelope', 'ordinary-genesis'].map(part => ({ version, part }))))('rejects format $version at the exact $part consumer without changing bytes', ({ version, part }) => {
     const projectRoot = root(); appendConversationBatch({ projectRoot }, [text('first')]);
     const segment = readCurrentConversationSegment(projectRoot, SESSION)!;
     const indexPath = cardConversationVersionIndexFile(projectRoot, 'project', 'planner');
     const segmentPath = cardConversationVersionFile(projectRoot, 'project', 'planner', segment.entry.filename);
     const index = JSON.parse(readFileSync(indexPath, 'utf8'));
     const envelope = JSON.parse(readFileSync(segmentPath, 'utf8'));
-    expect(index.format_version).toBe(16);
-    expect(envelope.version).toBe(16);
-    expect(envelope.rows[0].format_version).toBe(16);
+    expect(index.format_version).toBe(17);
+    expect(envelope.version).toBe(17);
+    expect(envelope.rows[0].format_version).toBe(17);
     const path = part === 'index' ? indexPath : segmentPath;
     if (part === 'index') index.format_version = version;
     else if (part === 'envelope') envelope.version = version;
@@ -434,7 +563,7 @@ describe('versioned conversation persistence', () => {
     const path = cardConversationVersionFile(projectRoot, 'project', 'planner', segment.entry.filename);
     const indexPath = cardConversationVersionIndexFile(projectRoot, 'project', 'planner');
     if (fault === 'complete-malformed') appendFileSync(path, '{"complete":"malformed"}\n');
-    else if (fault === 'semantic-invalid') appendFileSync(path, `${JSON.stringify({ version: 16, type: 'conversation-segment', rows: [text('first')] })}\nsuffix`);
+    else if (fault === 'semantic-invalid') appendFileSync(path, `${JSON.stringify({ version: 17, type: 'conversation-segment', rows: [text('first')] })}\nsuffix`);
     else if (fault === 'no-complete-prefix') writeFileSync(path, '{"unterminated":');
     else if (fault === 'missing-segment') unlinkSync(path);
     else if (fault === 'genesis-mismatch') {

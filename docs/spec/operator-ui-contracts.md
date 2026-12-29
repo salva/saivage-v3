@@ -963,14 +963,14 @@ pivot.ui-cards-diff-current-request = {"currentness":{"abortPreviousOwner":true,
 
 When a provider wait appears beside old messages, the two observations answer
 different questions. The [reader selection](#selection-and-cursors) determines
-whether you can read back across compactions or inspect one segment. The [wait](#provider-wait-and-freshness) belongs
+whether you can read back across segment boundaries or inspect one segment. The [wait](#provider-wait-and-freshness) belongs
 to the selected session, not to that point in its history.
 
 Start with [participant navigation](#participant-navigation) to find the reader,
 or [following arrivals](#following-arrivals) to check why it stayed put.
 To distinguish recorded evidence from later observations, compare
 [activation entries](#recorded-activation-entries) and
-[compacted context](#compacted-context) with
+[compaction and restart context](#compacted-context) with
 [session disclosures](#latest-exchange-and-current-instructions).
 For a call and its result, see [tool exchanges](#tool-exchanges-and-diagnostics).
 
@@ -1040,7 +1040,7 @@ doesn't start a chain of requests. The added history belongs only to that
 mounted current reader.
 
 **Loading earlier history…** does not delay a new current segment, its
-**Compaction** line, entry targeting or later appends. Distinguish **Earlier
+boundary line, entry targeting or later appends. Distinguish **Earlier
 history unavailable.**, **Could not load earlier history.** and **Earlier
 history changed. Cannot join segments.** Keep accepted content and offer
 **Retry earlier history** rather than skipping the gap or retrying automatically.
@@ -1061,7 +1061,7 @@ a changed route retargets even if the content hasn't changed.
 - Distinguish a missing exact segment from a failed read. Only after a successful
   read can an unknown opaque ID mean an absent entry in that segment. An
   entry-only link checks **only the current segment**, including inherited notices
-  inside **Compaction**. On replacement clear obsolete highlighting and recheck
+  inside **Compaction** or **Conversation restarted**. On replacement clear obsolete highlighting and recheck
   the target immediately. A namesake in loaded history cannot satisfy a miss.
   Loading history never replays navigation, focus or highlighting.
 
@@ -1085,7 +1085,7 @@ Older reads neither advance the live cursor nor acknowledge an Analyst send.
 #### Recorded activation entries
 
 To see what was prepared, inspect the marker for that occurrence, not the
-latest configuration for the same node. Retained conversation and compacted
+latest configuration for the same node. Retained conversation and segment
 context contribute to request assembly but are not an exact model request.
 The reader shows prepared role/node evidence at source boundaries without
 reconstructing tool definitions, arbitrary dynamic context, protocol encoding
@@ -1161,6 +1161,23 @@ of a later segment. Keep that context, retained instructions, current content
 and explicitly selected history distinct. A summary is historical context,
 not evidence of execution or acceptance.
 
+**Conversation restarted** is a distinct, initially closed line in the
+continuous reader, including System. Show it before new messages even on
+an empty or notice-only page. Opening it identifies the selected segment,
+explains that prior dialogue was left behind without launching the agent,
+and shows retained instructions, required facts, any current inherited
+notice anchors and **Inspect source segment N**. Work and restrictions
+remain. Exact mode shows **Conversation restarted · from segment N** with
+separate source navigation. Neither mode shows a summary, carried entries,
+cutoff or continuation for restart.
+
+Restart has zero overlap. Check session, direct source ordinal and UUID,
+then include every public physical source entry, possibly none. On live
+replacement show the new page immediately and fetch the exact source before
+reattaching earlier history: the former current page may lack final appends.
+Require the observed prefix to match. Keep coincident boundaries in segment
+order. Reading back neither changes model context nor extends current targets.
+
 In the current reader, each loaded compacted segment has one full-width,
 initially closed **Compaction** line. Place it after all carried entries, not
 at the end of the summarized prefix. If A was summarized and B and C carried
@@ -1197,14 +1214,17 @@ The following disclosures are independent and keyboard-operable:
 - **Source and continuation** explains the boundary. Continuation is not another
   activation entry.
 
-Null context means no selected compacted genesis, not no system prompt.
+Null context means ordinary genesis, not absence of a system prompt.
 Ordinary segments return `segment_context:null`. Compacted current/history REST
 reads and `read_agent_session` share `{kind,source_version,
 covered_through_message_id,summary_text,protected_prompts,required_model_facts,
-continuation}`. Only compacted REST context also requires
+continuation}`. Restart shares `{kind:'restarted',source_version,
+protected_prompts,required_model_facts}` with empty `latestRecordObservations`.
+For both kinds only REST adds
 `timeline:{source_segment_id,retained_entry_count,notice_ids}`. These identify
 the direct predecessor UUID, carried public physical row count and ordered
-inherited notice IDs for the whole segment, not the delta. Exact history has
+inherited notice IDs for the whole segment, not the delta. Restart requires
+`retained_entry_count:0`. Exact history has
 no synthesized notices. Protected messages retain explicit outbound projection;
 their projected extraction coordinates use `segment_version` and `row_index`,
 required-model-fact members retain camelCase, and inherited-continuation
@@ -1265,7 +1285,7 @@ reader is at the bottom.
   preserve the first visible row or boundary at its measured pane offset across
   a splice, subject to scroll limits. Keep focus and open details on surviving
   items, mapping carried copies only through verified overlaps. Anchor a
-  **Compaction** toggle to its summary, not the bottom.
+  **Compaction** or **Conversation restarted** toggle to its summary, not the bottom.
 - If the position cannot be mapped on replacement, report the lost position
   at the start of the loaded conversation and keep **Jump to latest** available.
   A late prepend uses the position just before it renders, not the one at
@@ -1354,7 +1374,7 @@ disclosure in both conversation readers. `agents.currentInstructions` reads
 composed static text from loaded server configuration, not latest disk bytes,
 historical snapshots or in-flight inputs. Historical views explicitly say
 **Current server configuration — not the instructions recorded for this
-historical segment.** Recorded system text and compacted context stay separate.
+historical segment.** Recorded system text and segment context stay separate.
 
 - Show the selected global binding once or all matching workflow nodes in
   declaration order. Never infer a node from a marker or deduplicate distinct
@@ -1397,6 +1417,13 @@ mates, later activation and lifecycle corrections remain separate facts.
 - A skipped call has a recorded rejection before execution, not a pending state.
   A recovery failure with `outcome_unknown:true` leaves effects unknown. Successful
   `activate_card` delivery does not turn a `failed` or `blocked` child into `done`.
+- **Restart child conversation** (`restart_child_conversation`) identifies
+  the child and agent. A valid success shows **Selected segment N · No launch**.
+  **Recorded conversation selection** gives the card, agent, session and both
+  previous and selected segment IDs and versions. Keep denial, unknown effects
+  and no recorded result distinct. A malformed success shows **Presentation
+  unavailable** rather than inferring selection. Current and historical copies
+  use the received safe projections, including for rejected arguments.
 - In Cockpit (card and global sessions, current and exact
   segments), Analyst Chat and System → Agent sessions → Conversation, the compact
   row shows the disclosure action, then the target when applicable, then the
@@ -1533,6 +1560,7 @@ within that selection and the text within each item separately.
   payload is normalized. Common metadata is labelled **Recorded observation (not a
   live monitor)** and shows session, ownership, segment identity (`segment_id`,
   `segment_version`), section, `has_segment_context` and **Full visible message count**.
+  A complete restarted context item is labelled **Selected context · Conversation restarted**.
 - On a `messages` page, the separately displayed `content` string uses JSON
   highlighting only for `tool_call`, `tool_result`, `content_policy_refusal`
   and `activity` with structural `activation_boundary` policy. Other message

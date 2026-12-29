@@ -7,6 +7,7 @@ import {
   parseActivationOpenPayload,
   type AgentMessage,
   type CompactedHistory,
+  type RestartedContext,
   type ConversationSessionId,
   type RequiredModelFactSlots,
   type ProtectedPrompt,
@@ -55,6 +56,11 @@ type CompactedGenesisIdentity = Readonly<{
 
 export type ValidatedConversation = {
   readonly segmentVersion: number;
+  readonly latestRestartVersion: number | null;
+  readonly inheritedContext: Pick<
+    CompactedHistory,
+    'protectedPrompts' | 'requiredModelFacts'
+  > | null;
   readonly sourceSessionId: ConversationSessionId;
   readonly physicalRows: readonly AgentMessage[];
   readonly sourceRows: readonly AgentMessage[];
@@ -163,12 +169,19 @@ export interface InheritedConversationActivation {
   readonly startOrdinal: number;
 }
 export interface CompactedGenesisSeed {
+  readonly latestRestartVersion: number | null;
   readonly id: string;
   readonly timestamp: string;
   readonly history: CompactedHistory;
   readonly sourceVersion: number;
   readonly coveredThroughMessageId: string;
 }
+export type SuccessorGenesisSeed =
+  | CompactedGenesisSeed
+  | {
+      readonly sourceVersion: number;
+      readonly retained: RestartedContext;
+    };
 
 function createCanonicalConversationValidationState(
   sessionId: ConversationSessionId,
@@ -257,6 +270,7 @@ export function validateConversationAppend(
 ): void {
   const state: ToolTurnState = { inputs: new Set(), pending: [], declaringSize: 0 };
   if (current) {
+    if (current.inheritedContext) validateDisjointRows(current.inheritedContext, rows);
     if (rows.some((row) => row.kind === 'tool_call' || row.provider_projection)) {
       for (const call of current.calls) state.inputs.add(call.sourceInputId);
       for (const row of current.sourceRows)
@@ -277,10 +291,22 @@ export function validateConversation(
   sessionId: ConversationSessionId,
   physicalRows: readonly AgentMessage[],
   inheritedActivation?: InheritedConversationActivation,
-  compactedGenesis?: CompactedGenesisSeed,
+  genesis?: SuccessorGenesisSeed,
   envelopeStarts?: ReadonlySet<number>,
 ): ValidatedConversation {
-  if (compactedGenesis) validateSelfContainedCompactedHistory(sessionId, compactedGenesis);
+  if (genesis) {
+    if ('retained' in genesis) {
+      const { cardId } = conversationSessionIdentity(sessionId);
+      if (
+        cardId === null ||
+        cardId === 'project' ||
+        inheritedActivation ||
+        genesis.retained.requiredModelFacts.latestRecordObservations.length
+      )
+        throw new Error('Invalid restarted conversation seed.');
+    }
+    validateInheritedContext(sessionId, genesis);
+  }
   const state = createCanonicalConversationValidationState(sessionId, inheritedActivation);
   validateResponsesPairs(sessionId, physicalRows);
   physicalRows.forEach((row, index) => {
@@ -307,7 +333,7 @@ export function validateConversation(
       ],
     });
   }
-  return materializeValidatedConversation(state, physicalRows, compactedGenesis ?? null);
+  return materializeValidatedConversation(state, physicalRows, genesis ?? null);
 }
 
 export function validateAtomicCoveredSourcePrefix(
@@ -336,30 +362,51 @@ export function validateCompactedHistorySuccessor(args: {
   readonly coveredRows: readonly AgentMessage[];
 }): void {
   const { source, successor } = args;
-  const protection = selectConversationProtection({
-    inherited: source.effectiveCompactedHistory?.protectedPrompts ?? [],
-    rows: source.sourceRows,
-    sourceVersion: args.sourceVersion,
-    cutoffCount: args.coveredRows.length,
-  });
   validateAtomicCoveredSourcePrefix(source, args.coveredRows);
-  if (canonicalJson(protection.protectedPrompts) !== canonicalJson(successor.protectedPrompts))
+  const expected = deriveContext(source, args.coveredRows, args.sourceVersion);
+  if (canonicalJson(expected.protectedPrompts) !== canonicalJson(successor.protectedPrompts))
     throw new Error(
       'Successor protected prompts do not exactly derive from the source protection selection.',
     );
-  const expectedFacts = deriveRequiredModelFacts({
-    inherited: source.effectiveCompactedHistory?.requiredModelFacts ?? {
+  if (canonicalJson(expected.requiredModelFacts) !== canonicalJson(successor.requiredModelFacts))
+    throw new Error(
+      'Successor required model facts do not match the newest covered canonical occurrences.',
+    );
+}
+
+function deriveContext(
+  source: ValidatedConversation,
+  coveredRows: readonly AgentMessage[],
+  sourceVersion: number,
+) {
+  const { protectedPrompts } = selectConversationProtection({
+    inherited: source.inheritedContext?.protectedPrompts ?? [],
+    rows: source.sourceRows,
+    sourceVersion,
+    cutoffCount: coveredRows.length,
+  });
+  const requiredModelFacts = deriveRequiredModelFacts({
+    inherited: source.inheritedContext?.requiredModelFacts ?? {
       latestRecovery: null,
       latestContentPolicyRefusal: null,
       latestRecordObservations: [],
     },
-    coveredRows: args.coveredRows,
+    coveredRows,
     source,
   });
-  if (canonicalJson(expectedFacts) !== canonicalJson(successor.requiredModelFacts))
-    throw new Error(
-      'Successor required model facts do not match the newest covered canonical occurrences.',
-    );
+  return { protectedPrompts, requiredModelFacts };
+}
+
+export function deriveRestartedContext(source: ValidatedConversation): RestartedContext {
+  const { protectedPrompts, requiredModelFacts } = deriveContext(
+    source,
+    source.sourceRows,
+    source.segmentVersion,
+  );
+  return {
+    protectedPrompts: [...protectedPrompts],
+    requiredModelFacts: { ...requiredModelFacts, latestRecordObservations: [] },
+  };
 }
 
 export function deriveRequiredModelFacts(args: {
@@ -440,6 +487,8 @@ function validateCoveredRefusalRow(
   row: AgentMessage,
   activationInputId: string,
 ): void {
+  if (!isCanonicalUuid(row.id))
+    throw new Error('Covered refusal marker does not have a canonical identity.');
   if (!isCanonicalUuid(activationInputId))
     throw new Error(
       `Covered refusal marker '${row.id}' does not name a canonical activation input id.`,
@@ -453,11 +502,11 @@ function validateCoveredRefusalRow(
     );
 }
 
-function validateSelfContainedCompactedHistory(
+function validateInheritedContext(
   sessionId: ConversationSessionId,
-  seed: CompactedGenesisSeed,
+  seed: SuccessorGenesisSeed,
 ): void {
-  const history = seed.history;
+  const history = 'history' in seed ? seed.history : seed.retained;
   for (const entry of history.requiredModelFacts.latestRecordObservations) {
     if (entry.source.segmentVersion > seed.sourceVersion)
       throw new Error('Compacted record observation source is later than its source segment.');
@@ -468,45 +517,64 @@ function validateSelfContainedCompactedHistory(
     )
       throw new Error('Compacted record observation has mismatched tool source identity.');
   }
-  const ids = new Set<string>();
+  const ids = inheritedNoticeIds(history);
+  const keys = new Set<string>();
   let prior: ProtectedPrompt['source'] | null = null;
   for (const entry of history.protectedPrompts) {
     if (entry.message.session_id !== sessionId)
-      throw new Error('Compacted genesis protected prompt belongs to another session.');
+      throw new Error('Inherited protected prompt belongs to another session.');
     if (entry.message.context_policy.kind !== 'content' || entry.message.context_policy.compactable)
-      throw new Error('Compacted genesis protected prompt is not protected-capable content.');
+      throw new Error('Inherited protected prompt is not protected-capable content.');
     if (ids.has(entry.message.id))
-      throw new Error('Compacted genesis protected prompts contain duplicate message ids.');
+      throw new Error('Inherited protected prompts contain duplicate message ids.');
     ids.add(entry.message.id);
+    const key = entry.message.context_policy.compaction_key;
+    if (key !== undefined) {
+      if (keys.has(key)) throw new Error('Duplicate inherited protection key.');
+      keys.add(key);
+    }
     if (entry.source.segmentVersion > seed.sourceVersion)
-      throw new Error(
-        'Compacted genesis protected prompt source is later than its source segment.',
-      );
+      throw new Error('Inherited protected prompt source is later than its source segment.');
     if (
       prior &&
       (entry.source.segmentVersion < prior.segmentVersion ||
         (entry.source.segmentVersion === prior.segmentVersion &&
           entry.source.rowIndex <= prior.rowIndex))
     )
-      throw new Error('Compacted genesis protected prompt coordinates are not strictly ordered.');
+      throw new Error('Inherited protected prompt coordinates are not strictly ordered.');
     prior = entry.source;
   }
+}
+
+function inheritedNoticeIds(context: NonNullable<ValidatedConversation['inheritedContext']>) {
+  const ids = new Set<string>();
+  const { latestRecovery, latestContentPolicyRefusal } = context.requiredModelFacts;
+  if (latestRecovery) ids.add(latestRecovery.sourceMessageId);
+  if (latestContentPolicyRefusal) ids.add(latestContentPolicyRefusal.markerId);
+  return ids;
+}
+
+function validateDisjointRows(
+  context: NonNullable<ValidatedConversation['inheritedContext']>,
+  rows: readonly AgentMessage[],
+) {
+  const ids = inheritedNoticeIds(context);
+  for (const prompt of context.protectedPrompts) ids.add(prompt.message.id);
+  if (rows.some((row) => ids.has(row.id)))
+    throw new Error('Inherited message ids must be disjoint from retained canonical rows.');
 }
 
 function materializeValidatedConversation(
   state: CanonicalConversationValidationState,
   physicalRows: readonly AgentMessage[],
-  genesis: CompactedGenesisSeed | null,
+  seed: SuccessorGenesisSeed | null,
 ): ValidatedConversation {
   const physical = Object.freeze([...physicalRows]);
   const sourceRows = physical;
-  if (genesis) {
-    const protectedIds = new Set(genesis.history.protectedPrompts.map((entry) => entry.message.id));
-    if (sourceRows.some((row) => protectedIds.has(row.id)))
-      throw new Error(
-        'Compacted genesis protected prompt ids must be disjoint from retained canonical rows.',
-      );
-  }
+  const genesis = seed && 'history' in seed ? seed : null;
+  const segmentVersion = seed ? seed.sourceVersion + 1 : 1;
+  const inheritedContext = seed && ('history' in seed ? seed.history : seed.retained);
+  if (inheritedContext) validateDisjointRows(inheritedContext, sourceRows);
   const preambleEnd = state.rounds[0]?.start ?? sourceRows.length;
   const preamble = Object.freeze(sourceRows.slice(0, preambleEnd));
   const rounds = Object.freeze(
@@ -552,7 +620,9 @@ function materializeValidatedConversation(
   const outstandingCalls = Object.freeze(calls.slice(calls.length - state.pending.length));
   const safeSourcePrefixEnds = Object.freeze(state.safeEnds);
   return Object.freeze({
-    segmentVersion: genesis ? genesis.sourceVersion + 1 : 1,
+    segmentVersion,
+    latestRestartVersion: genesis ? genesis.latestRestartVersion : seed ? segmentVersion : null,
+    inheritedContext,
     sourceSessionId: state.sessionId,
     physicalRows: physical,
     sourceRows,
@@ -571,14 +641,14 @@ function materializeValidatedConversation(
       : null,
     effectiveCompactedHistory: genesis?.history ?? null,
     effectiveRequiredModelFacts: Object.freeze({
-      latestRecovery: genesis?.history.requiredModelFacts.latestRecovery ?? null,
+      latestRecovery: inheritedContext?.requiredModelFacts.latestRecovery ?? null,
       latestContentPolicyRefusal:
-        genesis?.history.requiredModelFacts.latestContentPolicyRefusal ?? null,
+        inheritedContext?.requiredModelFacts.latestContentPolicyRefusal ?? null,
       latestRecordObservations: deriveLatestRecordObservations(
-        genesis ? genesis.history.requiredModelFacts.latestRecordObservations : [],
+        inheritedContext?.requiredModelFacts.latestRecordObservations ?? [],
         sourceRows,
         sourceRows,
-        genesis ? genesis.sourceVersion + 1 : 1,
+        segmentVersion,
       ),
     }),
   });

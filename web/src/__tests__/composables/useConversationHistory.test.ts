@@ -24,6 +24,15 @@ function page(version: number, ids: string, cutoff = '', retained = 0): Conversa
     },
   };
 }
+function restart(version: number, ids: string): ConversationPage {
+  return {
+    ...page(version, ids), context: {
+      kind: 'restarted', source_version: version - 1, protected_prompts: [],
+      required_model_facts: { latestContentPolicyRefusal: null, latestRecordObservations: [], latestRecovery: null },
+      timeline: { source_segment_id: uuid(version - 1), retained_entry_count: 0, notice_ids: [] },
+    },
+  };
+}
 function body(source: ConversationPage) {
   return { session_id: source.session_id, version: source.segment_version, entry_id: source.segment_id,
     entries: source.entries, segment_context: source.context, published_at: '2026-01-01T00:00:00.000Z' };
@@ -41,6 +50,34 @@ function setup(initial: ConversationPage) {
 
 describe('mounted conversation window', () => {
   beforeEach(() => read.mockReset());
+
+  it('fetches the final former current across restart and accepts zero-length sources between boundaries', async () => {
+    const h = setup(page(1, 'A'));
+    read.mockResolvedValueOnce(body(page(1, 'AB')));
+    h.current.value = restart(2, '');
+    expect(h.visible()).toBe('2');
+    await flushPromises();
+    expect(h.visible()).toBe('AB2');
+    h.current.value = restart(2, 'C');
+    h.current.value = page(3, '', 'C');
+    expect(h.visible()).toBe('AB2C3');
+    read.mockResolvedValueOnce(body(page(3, '', 'C')));
+    h.current.value = restart(4, '');
+    await flushPromises();
+    expect(h.visible()).toBe('AB2C34');
+    expect(h.edge.value).toBeNull();
+    h.scope.stop();
+  });
+
+  it('refuses to reattach a former current whose boundary changed under the same identity', async () => {
+    const h = setup(page(2, 'A', 'X'));
+    read.mockResolvedValueOnce(body(restart(2, 'AB')));
+    h.current.value = restart(3, '');
+    await flushPromises();
+    expect(h.visible()).toBe('3');
+    expect(h.edge.value).toBe('changed');
+    h.scope.stop();
+  });
 
   it('joins on demand, places repeated carries in source time and keeps immutable historical rows stable', async () => {
     const first = page(1, 'ABC');

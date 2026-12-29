@@ -1187,7 +1187,8 @@ function registeredInventories(projectRoot) {
     analyst, oversight,
     { name: 'planner', tools: planner.tools.filter(tool => !controls.includes(tool)) },
     { name: 'design-reviewer', tools: reviewer.tools },
-    { name: 'manager', tools: planner.tools },
+    { name: 'manager', tools: planner.tools.flatMap(tool =>
+      tool === 'reopen_card' ? [tool, 'restart_child_conversation'] : [tool]) },
     reviewer, executor,
   ];
   if (canonicalJson(leanTemplate.agents) !== canonicalJson(lean)) throw new Error('Shipped lean role/tool inventory delta differs');

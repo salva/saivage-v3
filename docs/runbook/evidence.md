@@ -127,12 +127,21 @@ never substitute today's template, private diagnostics, a hash or similar text.
 If the activation start is outside the displayed messages, choose how to look back:
 
 - **Trace the exact segment.** **Open entry** selects one segment. If it's
-  compacted, choose **Inspect source segment N** directly below **Compacted
-  context · from segment N**. Exact mode doesn't load earlier messages inline.
+  compacted or restarted, choose **Inspect source segment N** below the
+  context disclosure. Exact mode doesn't load earlier messages inline.
 - **Read continuously.** If you're in exact mode, first choose **Segment
   history → Current segment** to leave that selection. Scroll up near the top
   or choose **Load older messages**. To inspect one source separately, open
-  **Compaction** and choose **Inspect source segment N**.
+  **Compaction** or **Conversation restarted** and choose **Inspect source segment N**.
+
+At a restart, the entire preceding segment belongs before the line. There
+are no copied rows or summary. A current inherited refusal or recovery
+notice isn't a new event. For the physical marker, activation, tool exchange
+or recorded image, inspect the exact segment containing it. An entry-only
+link checks current context; loading older messages won't retarget it.
+The parent's `restart_child_conversation` receipt identifies the child,
+agent and previous and selected segments. It proves selection, not launch.
+Missing results don't establish effects or authorize another attempt.
 
 To answer “what would the loaded configuration supply now?”, open
 **Currently configured instructions**. It renders composed static instructions
@@ -175,8 +184,10 @@ context, not evidence of injection into a request: primary and summarizer reques
 do not automatically receive an observation ledger. Explicit authorized session
 inspection and actual tool/prompt content remain available.
 **Inspect immutable record evidence** opens the selected accepted artifact, not a
-reconstructed request. Template changes/restart do not re-fire unchanged conditional
-selections; indispensable procedure belongs in its prepared node host.
+reconstructed request. Template changes or a server restart don't re-fire
+unchanged conditional selections by themselves. A child conversation restart
+clears observation knowledge, so even unchanged records can be supplied again.
+Indispensable procedure belongs in its prepared node host.
 
 Open **Compaction** where the new segment began. Compare the visible **Accumulated
 summary** with **Retained instructions**, **Retained entries**, **Required model

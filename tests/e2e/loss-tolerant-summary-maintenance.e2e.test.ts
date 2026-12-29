@@ -909,14 +909,15 @@ describe('loss-tolerant maintenance through production invocation and persistenc
       expect(f.terminal).toHaveBeenCalledTimes(1);
       const current = readCurrentConversationSegment(f.root, f.session)!;
       expect(current.entry.version).toBe(2);
-      expect(current.index.format_version).toBe(16);
+      expect(current.index.format_version).toBe(17);
       expect(current.conversation.effectiveCompactedHistory!.summaryText).toBe(
         LOCAL_OMISSION_SUMMARY,
       );
       expect(
         current.conversation.effectiveRequiredModelFacts.latestContentPolicyRefusal,
       ).toBeNull();
-      const context = segmentContext(current.genesis)!;
+      const context = segmentContext(current.genesis);
+      if (context?.kind !== 'compacted') throw new Error('Expected compacted segment context.');
       expect(context.summary_text).toBe(LOCAL_OMISSION_SUMMARY);
       expect(context.source_version).toBe(1);
       expect(

@@ -240,7 +240,7 @@ export class AgentOperatorReadModelService {
       version: entry.version,
       published_at: entry.created_at,
       genesis_kind: entry.genesis.kind,
-      source_version: entry.genesis.kind === 'compacted' ? entry.genesis.source_version : null,
+      source_version: entry.genesis.kind === 'ordinary' ? null : entry.genesis.source_version,
     }));
     return ConversationVersionListResponseSchema.parse({
       session_id: sessionId,

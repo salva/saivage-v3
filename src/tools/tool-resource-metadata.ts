@@ -23,6 +23,7 @@ const cardTools = new Set([
   'edit_card',
   'activate_card',
   'reopen_card',
+  'restart_child_conversation',
   'cancel_card',
   'delete_card',
   'queue_notification',

@@ -1,4 +1,10 @@
-import type { CardNotification, CardRecord, CardStatus } from '../../schemas/index.js';
+import type {
+  CardNotification,
+  CardRecord,
+  CardStatus,
+  ConversationSessionId,
+} from '../../schemas/index.js';
+import type { ConversationRestartResult } from '../../persistence/session-api.js';
 import type { CardActivationOutcome } from '../../contracts/tool-api.js';
 import type { CardProcessEntry } from '../card-process/card-process-config.js';
 import type { ChildInvocationLease } from './child-invocation-wait.js';
@@ -78,6 +84,16 @@ export interface PlannerChildReopenResult {
 }
 
 export interface PlannerChildControlPort {
+  restartChildConversation(request: {
+    authority: DirectObjectAuthority;
+    sessionId: ConversationSessionId;
+    childCardId: string;
+    agentName: string;
+  }): Omit<Extract<ConversationRestartResult, { kind: 'restarted' }>, 'kind'> & {
+    card_id: string;
+    agent_name: string;
+    session_id: ConversationSessionId;
+  };
   activateChild(request: {
     signal: AbortSignal;
     authority: DirectObjectAuthority;

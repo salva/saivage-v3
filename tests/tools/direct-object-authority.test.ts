@@ -30,7 +30,8 @@ function fixture() {
       ? [{ kind: 'record', scopes, patterns }] : [{ kind: 'card', scopes }]);
     return new BoundAgentToolSet([tool]).bind({ scope: 'card', agentName: 'planner', projectRoot, selectedConfigPath: TEST_SELECTED_CONFIG_PATH, store, cardId: parent.id,
       sessionId: `agent:planner:${parent.id}`, childCreationTypes: new Set(['goal', 'code']), childActivationTypes: new Set(['goal', 'code']),
-      cardTypeVocabulary: store.workflows.cardTypeVocabulary, parentControl: { activateChild, cancelChild: async () => { throw new Error('Unexpected cancellation'); }, reopenChild: () => { throw new Error('Unexpected reopen'); } },
+      cardTypeVocabulary: store.workflows.cardTypeVocabulary, parentControl: { activateChild, cancelChild: async () => { throw new Error('Unexpected cancellation'); }, reopenChild: () => { throw new Error('Unexpected reopen'); },
+        restartChildConversation() { throw new Error('Unexpected restart'); } },
       recordMutations: UNUSED_CARD_RECORD_MUTATIONS,
       notifyCard: () => { throw new Error('Unexpected notification'); }, processRunner: {} as never, mcpToolInvocation: {} as never });
   };
@@ -39,6 +40,10 @@ function fixture() {
 
 it('matches bound history relationships and same-clause unions without cross-pairing scopes and patterns', async () => {
   const f = fixture();
+  const restart = 'restart_child_conversation';
+  const parent = { anchorCardId: f.parent.id, tools: [resolveRuntimeTool('card', restart, [{ kind: 'card', scopes: ['children'] }])] };
+  for (const { id } of [f.parent, f.child, f.grandchild, f.sibling])
+    expect(allowsReachedObject(parent, restart, { kind: 'card', cardId: id })).toBe(id === f.child.id);
   const expected: Record<CapabilityScope, string[]> = {
     self: [f.parent.id], children: [f.child.id], descendants: [f.child.id, f.grandchild.id],
     all: ['project', f.parent.id, f.child.id, f.grandchild.id, f.sibling.id],

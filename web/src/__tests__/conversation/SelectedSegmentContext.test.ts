@@ -1,10 +1,10 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import SelectedCompactedContext from '../../components/agents/SelectedCompactedContext.vue';
+import SelectedSegmentContext from '../../components/agents/SelectedSegmentContext.vue';
 import type { AgentConversationResponse } from '../../api/types';
 import { entry } from '../tool-presenters/fixtures';
 
-export function compactedContext(): NonNullable<AgentConversationResponse['segment_context']> {
+export function compactedContext(): Extract<AgentConversationResponse['segment_context'], { kind: 'compacted' }> {
   return {
     kind: 'compacted', source_version: 1, covered_through_message_id: 'covered-source-row',
     timeline: { source_segment_id: '11111111-1111-4111-8111-111111111111', retained_entry_count: 0, notice_ids: [] },
@@ -18,10 +18,21 @@ export function compactedContext(): NonNullable<AgentConversationResponse['segme
   };
 }
 
-describe('selected actual compacted context', () => {
+describe('selected segment context', () => {
+  it('distinguishes an exact restart with retained instructions but no prior dialogue', () => {
+    const { protected_prompts, required_model_facts, timeline } = compactedContext();
+    const wrapper = mount(SelectedSegmentContext, { props: { version: 2, context: {
+      kind: 'restarted', source_version: 1, protected_prompts, required_model_facts,
+      timeline: { ...timeline, retained_entry_count: 0 },
+    } } });
+    expect(wrapper.get('summary').text()).toBe('Conversation restarted · from segment 1');
+    expect(wrapper.text()).toContain('Complete instruction 6');
+    expect(wrapper.text()).toContain('Required model facts');
+    expect(wrapper.text()).not.toMatch(/Compaction|Accumulated summary|Retained entries|continuation/);
+  });
   it('has independent initially closed full-value disclosures, including the last instruction and real continuation', async () => {
     const context = compactedContext();
-    const wrapper = mount(SelectedCompactedContext, { props: { context, version: 2 } });
+    const wrapper = mount(SelectedSegmentContext, { props: { context, version: 2 } });
     expect(wrapper.findAll('details').every(detail => !(detail.element as HTMLDetailsElement).open)).toBe(true);
     expect(wrapper.get('summary').text()).toBe('Compacted context · from segment 1');
     expect(wrapper.text()).toContain('Selected segment 2 · inherited open round');

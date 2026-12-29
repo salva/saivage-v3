@@ -1,7 +1,7 @@
 <template>
   <details v-if="context" class="retained-instructions" data-testid="retained-instruction-context">
     <summary>Retained instructions ({{ context.protected_prompts.length }})</summary>
-    <p>Covered instructions are retained separately; their original adjacency to summarized prose is not preserved.</p>
+    <p>Instructions are retained separately, without their original surrounding dialogue.</p>
     <ol>
       <li v-for="entry in context.protected_prompts" :key="`${entry.source.segment_version}:${entry.source.row_index}:${entry.message.id}`">
         <details><summary>Segment {{ entry.source.segment_version }}, row {{ entry.source.row_index }} · {{ entry.message.id }}</summary>

@@ -155,10 +155,18 @@ restoration. Known partial deletions stand. Never replay a lost response.
 
 First check the card's **horizon**. Take the earliest current compacted
 genesis time across its distinct configured card-session agents. If there
-are none, or even one session is empty or still has ordinary uncompacted
+are none, or even one session is empty or has ordinary or restarted
 genesis, there's no horizon. All that card's work stays. Otherwise the file's
 mtime must be strictly earlier. Missing required indexes are failures,
 not empty sessions.
+
+A conversation restart deletes no files and gives that session no horizon
+until real compaction. GC still considers its retained instructions and
+later semantic messages, but there's no summary. A reference left only in
+earlier dialogue no longer protects even another card's files. Before a
+restart, preserve needed outputs and their concrete references in current
+authorized records. History alone won't prevent irreversible loss in a
+separately authorized collection.
 
 Next consider references across the whole project. Even a running card
 whose files can't be collected can protect another card's work.

@@ -261,6 +261,7 @@ export {
   createPlannerCreateCardInputSchema,
   plannerEditCardInputSchema,
   plannerReopenCardInputSchema,
+  restartChildConversationInputSchema,
   killProcessInputSchema,
   runCommandInputSchema,
   waitProcessInputSchema,
@@ -294,10 +295,15 @@ export {
 export type { AppLogEntry, AppLogEntryOfType, AppLogEntryType } from './app-log.js';
 export {
   validateCompactedHistorySuccessor,
+  deriveRestartedContext,
   validateConversation,
   validateConversationAppend,
 } from './conversation-validation.js';
-export type { CompactedGenesisSeed, ValidatedConversation } from './conversation-validation.js';
+export type {
+  CompactedGenesisSeed,
+  SuccessorGenesisSeed,
+  ValidatedConversation,
+} from './conversation-validation.js';
 export {
   deriveRequiredModelFacts,
   selectConversationProtection,

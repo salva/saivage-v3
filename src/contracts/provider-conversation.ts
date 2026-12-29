@@ -14,6 +14,8 @@ export type SyntheticProviderContextItem = Readonly<{
     | 'dynamic'
     | 'context_boundary'
     | 'history_summary'
+    | 'restart_warning'
+    | 'covered_receipt'
     | 'retained_instruction'
     | 'recovery_notice'
     | 'refusal_notice'

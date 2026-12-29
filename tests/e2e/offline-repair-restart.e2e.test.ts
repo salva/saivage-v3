@@ -424,7 +424,7 @@ it('spawned indexed rollback preserves predecessor, refuses torn historical qual
       before.entry.entry_id,
     );
     expect(readFileSync(older)).toEqual(beforeBytes);
-    expect(readFileSync(result.report, 'utf8')).toContain('Unknown potentially days-long');
+    expect(readFileSync(result.report, 'utf8')).toContain('Restoring the earlier selection may lose days of interactions');
     expect(existsSync(newest)).toBe(false);
     await ready(f.root, () => calls);
   } finally {

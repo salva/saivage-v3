@@ -74,6 +74,14 @@ export const compactedHistorySchema = z
   })
   .strict();
 
+export const restartedContextSchema = compactedHistorySchema
+  .omit({ summaryText: true })
+  .refine((context) => context.requiredModelFacts.latestRecordObservations.length === 0, {
+    path: ['requiredModelFacts', 'latestRecordObservations'],
+    message: 'A restarted conversation cannot inherit record observations.',
+  });
+
+export type RestartedContext = z.infer<typeof restartedContextSchema>;
 export type RequiredModelFactSlots = z.infer<typeof requiredModelFactSlotsSchema>;
 export type CompactedHistory = z.infer<typeof compactedHistorySchema>;
 export type ProtectedPrompt = z.infer<typeof protectedPromptSchema>;

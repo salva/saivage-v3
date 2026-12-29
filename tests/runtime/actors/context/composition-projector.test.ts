@@ -125,7 +125,7 @@ it('frames a structural-only cutoff by its source coordinates, not the genesis c
   const source = validateConversation(SESSION, [marker]);
   const history = compactedHistorySchema.parse({ summaryText: 'These rounds contained no provider-visible conversation content.', protectedPrompts: [], requiredModelFacts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] } });
   validateCompactedHistorySuccessor({ source, sourceVersion: 1, successor: history, coveredRows: [marker] });
-  const successor = validateConversation(SESSION, [], { markerId: marker.id, inputId: INPUT_A, activeSegmentKind: 'initial', startOrdinal: 0 }, { id: INPUT_B, timestamp: '2026-10-15T12:00:00.000Z', sourceVersion: 1, coveredThroughMessageId: marker.id, history });
+  const successor = validateConversation(SESSION, [], { markerId: marker.id, inputId: INPUT_A, activeSegmentKind: 'initial', startOrdinal: 0 }, { id: INPUT_B, timestamp: '2026-10-15T12:00:00.000Z', sourceVersion: 1, latestRestartVersion: null, coveredThroughMessageId: marker.id, history });
   const projected = providerConversationProjection(successor, []);
   const summary = projected.messages.find(item => item.kind === 'synthetic_context' && item.origin === 'history_summary')!;
   expect(summary.content).toContain(`source segment 1, message ${marker.id}`);
@@ -530,7 +530,7 @@ describe('latest record observation source order', () => {
     validateCompactedHistorySuccessor({ source: prefixSource, sourceVersion: 1, successor: history, coveredRows: prefix });
     const original = structuredClone({ prefix, suffix, history });
     const conversation = compacted
-      ? validateConversation(SESSION, suffix, undefined, { id: INPUT_B, timestamp: TS, sourceVersion: 1, coveredThroughMessageId: prefix.at(-1)!.id, history })
+      ? validateConversation(SESSION, suffix, undefined, { id: INPUT_B, timestamp: TS, sourceVersion: 1, latestRestartVersion: null, coveredThroughMessageId: prefix.at(-1)!.id, history })
       : validateConversation(SESSION, [...prefix, ...suffix]);
     const facts = conversation.effectiveRequiredModelFacts.latestRecordObservations;
     expect(facts.map((fact) => [fact.observation.observed.record_name, fact.observation.observed.view, fact.source.messageId])).toEqual([
@@ -591,7 +591,7 @@ describe('bounded repeated-event rule', () => {
     });
     validateCompactedHistorySuccessor({ source, sourceVersion: 1, successor: history, coveredRows });
     const successor = validateConversation(SESSION, [c], undefined, {
-      id: INPUT_B, timestamp: TS, sourceVersion: 1, coveredThroughMessageId: result.id, history,
+      id: INPUT_B, timestamp: TS, sourceVersion: 1, latestRestartVersion: null, coveredThroughMessageId: result.id, history,
     });
     const originalHistory = structuredClone(history);
     const immediate = validateConversation(SESSION, [a, notice, b]);
@@ -1010,8 +1010,8 @@ describe('primary process-result projection', () => {
       const settledData = facts.providerResult.data as ProcessToolResult;
       const { stderr_url: _omitted, ...primaryData } = settledData;
       const reopened = readCurrentConversationSegment(projectRoot, sessionId)!;
-      expect(reopened.index.format_version).toBe(16);
-      expect(reopened.genesis.format_version).toBe(16);
+      expect(reopened.index.format_version).toBe(17);
+      expect(reopened.genesis.format_version).toBe(17);
       const retained = reopened.rows.filter(message => message.kind === 'tool_result');
       expect(retained.map(message => message.content)).toEqual([settledSuccessBytes(settledData)]);
       const primary = providerConversationProjection(reopened.conversation, []).messages.filter(message => message.kind === 'tool_result');

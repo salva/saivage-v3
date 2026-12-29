@@ -177,6 +177,7 @@ const validArguments: Record<KnownToolInvocationName, unknown> = {
   cancel_card: { cardId: 'card-a', reason: marker },
   delete_card: { ids: ['card-a'] },
   reopen_card: { cardId: 'card-a' },
+  restart_child_conversation: { card_id: 'card-a', agent_name: 'design-reviewer' },
   queue_notification: { card_id: 'card-a', kind: 'tok_primary', body: marker, urgency: 'normal' },
   get_status: {}, start_project: {}, pause_runtime: {}, resume_runtime: {}, stop_project: {}, restart_server: {},
   navigate_workspace: { target: { kind: 'card', id: 'tok_primary', refinement: marker } },
@@ -234,6 +235,22 @@ const validArguments: Record<KnownToolInvocationName, unknown> = {
 };
 
 describe('projectToolInvocation known identity inventory', () => {
+  it('projects exact restart selections and keeps rejected pairs and malformed calls distinct', () => {
+    const name = 'restart_child_conversation';
+    const args = { card_id: 'card-a', agent_name: 'design-reviewer' };
+    const data = { ...args, session_id: 'agent:design-reviewer:card-a', previous_segment_id: 'old',
+      previous_segment_version: 3, segment_id: 'new', segment_version: 4 };
+    for (const pair of [
+      { arguments: args, result: { success: true as const, data } },
+      { arguments: { card_id: 'card-a' }, result: { success: false as const, error: 'Rejected' } },
+    ]) {
+      const input = { shape: 'complete' as const, identity: identity(name), ...pair };
+      expect(projectToolInvocation(input)).toEqual(input);
+      expect(projectLiveToolInvocation(input)).toEqual(input);
+    }
+    const invalid = { shape: 'call-row' as const, identity: callIdentity(name), arguments: '{"agent_name":' };
+    expect(projectToolInvocation(invalid)).toEqual(invalid);
+  });
   it.each(['code_quality_javascript_eslint', 'code_quality_typescript_eslint', 'code_quality_python_ruff'] as const)(
     'preserves empty %s requests, evidence links and exact report/diagnostic text', (toolName) => {
       const path = 'work:///quality/11111111-1111-4111-8111-111111111111/findings.json';

@@ -61,6 +61,8 @@ describe('lean declarations and effective authority', () => {
       const controls = ['create_card', 'edit_card', 'cancel_card', 'activate_card', 'reopen_card'];
       const tools = classic.capabilities.grants
         .flatMap((grant) => grant.tools)
+        .flatMap((tool) => name === 'manager' && tool === 'reopen_card'
+          ? [tool, 'restart_child_conversation'] : [tool])
         .filter((tool) => name !== 'planner' || !controls.includes(tool));
       expect(agent.tools.map((tool) => tool.name)).toEqual(tools);
       for (const tool of agent.tools) {
@@ -75,6 +77,8 @@ describe('lean declarations and effective authority', () => {
               ? [{ kind: 'record', scopes: ['children'], patterns: ['brief.md'] }]
               : []),
           ]);
+        else if (tool.name === 'restart_child_conversation')
+          expect(resources).toEqual([{ kind: 'card', scopes: ['children'] }]);
         else if (tool.name === 'webfetch') expect(resources).toEqual([]);
         else expect(resources).toEqual(original.resources ?? []);
       }

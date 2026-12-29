@@ -17,7 +17,7 @@ import type { ProviderExchangeAttempt } from '../../../src/contracts/provider-ex
 import { PublicationOutcomeUnknownError } from '../../../src/contracts/index.js';
 import { appendConversationBatch, readConversation, readCurrentConversationSegment } from '../../../src/persistence/conversation-file.js';
 import { ConversationLLMActor, LastChanceSummaryProviderUnavailableError, type CompactorPort, type LLMProviderPort, type LlmTerminalHandoff } from '../../../src/runtime/actors/llm-actor.js';
-import { compact, CompactionSummaryConstructionError, prepareCompaction, shouldCompact } from '../../../src/runtime/actors/compaction/compactor.js';
+import { compact, CompactionSummaryConstructionError, LOCAL_OMISSION_SUMMARY, prepareCompaction, shouldCompact } from '../../../src/runtime/actors/compaction/compactor.js';
 import { admitSummaryRequest, buildSummaryRequestInput, invokeSummaryRequest, SummaryPolicyRefusalError, type SummarizerProviderPort } from '../../../src/runtime/actors/compaction/summarizer.js';
 import { buildPreparedInvocationContext, composedPreparedBlocks, withPreparedRecords } from '../../../src/runtime/actors/context/context-blocks.js';
 import { compileInvocationToolContract } from '../../../src/runtime/actors/context/context-blocks.js';
@@ -28,11 +28,11 @@ import { RuntimeGate } from '../../../src/runtime/runtime-gate.js';
 import { createInvocationServiceProvider } from '../../../src/application/invocation-service-provider.js';
 import { NO_FRESHNESS_EFFECTS } from '../../../src/contracts/index.js';
 import { providerExchangeFile } from '../../../src/persistence/layout.js';
-import { agentMessageSchema } from '../../../src/schemas/index.js';
+import { agentMessageSchema, contentPolicyEvidenceUrl, CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY } from '../../../src/schemas/index.js';
 import { CardService, initProjectTree } from '../../helpers/canonical-project.js';
 import { bootstrapContextSupplier } from '../../../src/runtime/records/bootstrap-context.js';
-import { executedToolOutcome } from '../../../src/tools/invocation.js';
-import { toolSucceeded } from '../../../src/contracts/tool-result.js';
+import { executedToolOutcome, executedNoneSettlement, OPERATIONAL_RESULT_POLICY_TEMPLATE, syntheticToolSettlement } from '../../../src/tools/invocation.js';
+import { toolFailed, toolSucceeded } from '../../../src/contracts/tool-result.js';
 import { scriptedBindings, scriptedOrdinaryAdmission } from '../../helpers/llm-test-helpers.js';
 import { invocationProviderRegistry, contextExhausted } from '../../helpers/invocation-provider-fixture.js';
 import { deterministicSummarySerialization } from '../../helpers/summary-serialization.js';
@@ -47,6 +47,168 @@ const roots: string[] = [];
 afterEach(() => {
   jest.restoreAllMocks();
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
+});
+
+describe('live direct activation receipt', () => {
+  const session_id = 'agent:design-reviewer:card-a';
+  const marker_id = 'child-refusal-marker';
+  const result = {
+    kind: 'content-policy-refusal', session_id, marker_id, summary: CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY,
+    evidence_url: contentPolicyEvidenceUrl(session_id, marker_id),
+  };
+  const data = { card_id: 'card-a', outcome: 'blocked', result };
+  const activation = { id: 'reused', type: 'function' as const, function: { name: 'activate_card', arguments: JSON.stringify({ card_id: 'card-a', instructions: 'current direction' }) } };
+  const other = { id: 'later', type: 'function' as const, function: { name: 'lookup', arguments: '{}' } };
+  const answer = { result: { kind: 'message', content: 'answer' }, chatFinishControl: 'absent', provider_exchanges: [] } satisfies ProviderTurnCompletion;
+  const settlement = executedNoneSettlement(toolSucceeded(data));
+
+  async function parked(options: { granted?: boolean; skip?: boolean; tail?: number; budget?: number } = {}) {
+    const base = invocation();
+    const names = ['activate_card', 'lookup', ...(options.granted === false ? [] : ['restart_child_conversation'])];
+    const contracts = names.map(name => compileInvocationToolContract({
+      type: 'function', function: { name, description: name, parameters: { type: 'object', properties: {}, additionalProperties: false } },
+    }, OPERATIONAL_RESULT_POLICY_TEMPLATE));
+    const tools = contracts.map(contract => contract.providerDefinition);
+    const policy = { context_utilization_fraction: 0.8, trigger_fraction: 1, tail_fraction: options.tail ?? 0, snap: 'compact_straddler' as const };
+    const staticTokens = prepareCompaction(policy, base.systemPrompt, tools, 80_000, 100).estimatedStaticTokens;
+    const preparedCompaction = prepareCompaction(policy, base.systemPrompt, tools, staticTokens + (options.budget ?? 80_000), 100);
+    const f = actorFixture({
+      ...base, tools, compiledToolContracts: contracts, preparedCompaction, capabilityRequest: { requiresTools: true },
+      preparedContext: buildPreparedInvocationContext({ instructionText: base.systemPrompt, terminalToolNames: [], compiledTools: contracts, stableBlocks: [], preparedCompaction }),
+    });
+    seedMarkerLedRounds(f.root);
+    f.input.providerConversation = providerConversationProjection(readConversation(f.root, f.input.sessionId), []);
+    f.execute.mockResolvedValueOnce({ ...answer, result: { kind: 'tool_calls', tool_calls: options.skip ? [activation, other] : [activation] } });
+    const terminal = jest.fn<LlmTerminalHandoff>();
+    const turn = await f.actor.turn(f.input, undefined, terminal);
+    if (turn.type !== 'tool_turn') throw new Error('Expected activation');
+    return { ...f, turn, terminal };
+  }
+
+  it.each(['local_exact_admission', 'authoritative_context_recovery', 'omission', 'retained'] as const)(
+    'matches the earlier wave, refreshes notices and admits one exact receipt through real %s', async mode => {
+      const f = await parked({ skip: true, tail: mode === 'retained' ? 0.01 : 0 });
+      await f.actor.publishToolWave([{ slot: f.turn.slots[0]!, settlement }]);
+      const row = readConversation(f.root, f.input.sessionId).sourceRows.at(-1)!;
+      publishProjectBroadcast(f.root, 'LIVE NOTICE');
+      const summarize = jest.fn<SummarizerProviderPort['completeTurn']>(async request => {
+        if (mode === 'omission') throw new ProviderTurnFailure({
+          failure_phase: 'provider_attempt', candidate: CANDIDATE, provider_exchanges: [attempt(request.inputId, 'error', 0)],
+          originalFailure: new LlmRequestError({ kind: 'content_policy', provider: 'test', status: 200, message: 'refused', providerResponse: '' }),
+        });
+        return { ...answer, result: { kind: 'message', content: 'neutral summary' } };
+      });
+      f.compact.mockImplementation(async args => {
+        const compacted = await compact({ ...args, summarizerProvider: {
+          ...args.summarizerProvider, completeTurn: summarize, serializeSummaryRequest: deterministicSummarySerialization,
+        } });
+        if (compacted.kind !== 'compacted') throw new Error('Expected publication');
+        const { input } = args;
+        const fresh = readConversation(f.root, input.sessionId);
+        expect(compacted.providerConversation).toEqual(providerConversationProjection(
+          fresh, composedPreparedBlocks(input.preparedContext), input.preparedContext.recordProjections, input.directRefusalReceipt,
+        ));
+        return compacted;
+      });
+      if (mode === 'local_exact_admission') f.prepare.mockResolvedValueOnce(rejectedCompactionAdmission());
+      else if (mode === 'authoritative_context_recovery') {
+        f.execute.mockImplementationOnce(async admission => {
+          const failure = providerFailure(admission.bindings.inputId, 'input_context_exhausted');
+          throw new AdmittedProviderTurnFailure(failure, {
+            ...f.capturedSuspension!, bindings: admission.bindings,
+            records: [{ identity: CANDIDATE, routeIndex: 0, state: { kind: 'context_failed', attempts: 1, finiteFailures: 1, failure } }],
+          });
+        });
+        f.resume.mockImplementationOnce(async recovery => ({ ...answer, provider_exchanges: [attempt(recovery.bindings.inputId, 'ok', 1)] }));
+      } else f.shouldCompact.mockReturnValueOnce(true);
+      f.execute.mockResolvedValue(answer);
+      const completed = await f.actor.appendToolWave([{ slot: f.turn.slots[1]!, settlement: syntheticToolSettlement('rejected_before_execution', 'skipped') }]);
+      expect(completed.outcome.type).toBe('result');
+      const captured = f.compact.mock.calls[0]![0].input;
+      expect(captured.directRefusalReceipt).toEqual({ resultRowId: row.id, cardId: 'card-a', result });
+      expect(captured.providerConversation.messages.filter(item => item.content.includes(marker_id))).toEqual([row]);
+      const admitted = mode === 'authoritative_context_recovery' ? f.prepareRecovery.mock.calls[0]![0].input : f.prepare.mock.calls.at(-1)![0];
+      expect(admitted.inputId).toBe(captured.inputId);
+      expect(f.terminal.mock.calls[0]![0].input).toBe(admitted);
+      const published = readConversation(f.root, f.input.sessionId);
+      expect(published.effectiveCompactedHistory!.summaryText).toBe(mode === 'omission' ? LOCAL_OMISSION_SUMMARY : 'neutral summary');
+      expect(published.sourceRows.some(item => item.id === row.id)).toBe(mode === 'retained');
+      const visible = admitted.providerConversation.messages.filter(item => item.content.includes(marker_id));
+      expect(visible).toHaveLength(1);
+      if (mode === 'retained') expect(visible[0]).toEqual(row);
+      else {
+        expect(visible[0]).toMatchObject({ kind: 'synthetic_context', role: 'user', origin: 'covered_receipt', block_identity: row.id });
+        expect(JSON.parse(visible[0]!.content.split('\n')[1]!)).toEqual({ success: true, data });
+      }
+      expect(admitted.providerConversation.messages[0]!.content).toContain('LIVE NOTICE');
+      expect(JSON.stringify(summarize.mock.calls).includes('covered_receipt')).toBe(false);
+      await f.actor.continueAfterPlainText([{ role: 'user', content: 'correction' }], undefined, f.terminal);
+      const corrected = f.prepare.mock.calls.at(-1)![0];
+      expect(corrected.directRefusalReceipt).toBeUndefined();
+      expect(corrected.providerConversation.messages.some(item => item.kind === 'synthetic_context' && item.origin === 'covered_receipt')).toBe(false);
+    },
+  );
+
+  it.each([true, false])('includes the covered receipt in the preventive ceiling (granted=%s)', async granted => {
+    const f = await parked({ granted, budget: 280 });
+    f.shouldCompact.mockReturnValueOnce(true);
+    f.execute.mockResolvedValue(answer);
+    f.compact.mockImplementation(args => compact({ ...args, summarizerProvider: {
+      ...args.summarizerProvider, completeTurn: async () => answer, serializeSummaryRequest: deterministicSummarySerialization,
+    } }));
+    const continuation = f.actor.appendToolWave([{ slot: f.turn.slots[0]!, settlement }]);
+    if (granted) {
+      await expect(continuation).rejects.toBeInstanceOf(CompactionSummaryConstructionError);
+      expect(f.prepare).toHaveBeenCalledTimes(1);
+      expect(f.execute).toHaveBeenCalledTimes(1);
+      expect(readConversation(f.root, f.input.sessionId).segmentVersion).toBe(1);
+    } else {
+      await expect(continuation).resolves.toMatchObject({ outcome: { type: 'result' } });
+      expect(readConversation(f.root, f.input.sessionId).segmentVersion).toBe(2);
+    }
+  });
+
+  it.each(['before', 'after'] as const)('does not arm a continuation interrupted %s receipt publication', async timing => {
+    const f = await parked();
+    const stop = new Error('interrupted');
+    const interrupt = () => f.actor.dispose(stop);
+    if (timing === 'before') interrupt();
+    await expect(f.actor.appendToolWave([{ slot: f.turn.slots[0]!, settlement }], undefined, undefined, interrupt)).rejects.toThrow();
+    expect(f.prepare).toHaveBeenCalledTimes(1);
+    expect(readConversation(f.root, f.input.sessionId).sourceRows.some(item => item.content.includes(marker_id))).toBe(timing === 'after');
+    await f.actor.join();
+  });
+
+  it.each(['session', 'locator', 'malformed', 'child'] as const)('rejects a mismatched direct %s claim before continuation', async mismatch => {
+    const f = await parked();
+    const invalid = { ...data, result: { ...result } };
+    if (mismatch === 'session') invalid.result.session_id = 'agent:manager:card-b';
+    if (mismatch === 'locator') invalid.result.evidence_url += 'x';
+    if (mismatch === 'malformed') invalid.result.marker_id = '';
+    if (mismatch === 'child') invalid.card_id = 'card-b';
+    await expect(f.actor.appendToolWave([{ slot: f.turn.slots[0]!, settlement: executedNoneSettlement(toolSucceeded(invalid)) }])).rejects.toThrow();
+    expect(f.prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['failed', 'workflow', 'ungranted', 'synthetic'] as const)('does not select a %s receipt', async kind => {
+    const f = await parked({ granted: kind !== 'ungranted' });
+    f.execute.mockResolvedValue(answer);
+    const value = kind === 'failed' ? executedNoneSettlement(toolFailed('failure', data))
+      : kind === 'workflow' ? executedNoneSettlement(toolSucceeded({ ...data, result: { kind: 'workflow', summary: 'blocked' } }))
+      : kind === 'synthetic' ? syntheticToolSettlement('rejected_before_execution', 'skipped') : settlement;
+    await f.actor.appendToolWave([{ slot: f.turn.slots[0]!, settlement: value }]);
+    expect(f.prepare.mock.calls[1]![0].directRefusalReceipt).toBeUndefined();
+  });
+
+  it('does not carry a refusal into the next unrelated turn reusing the call ID', async () => {
+    const f = await parked();
+    f.execute.mockResolvedValueOnce({ ...answer, result: { kind: 'tool_calls', tool_calls: [{ ...other, id: activation.id }] } }).mockResolvedValue(answer);
+    const { outcome } = await f.actor.appendToolWave([{ slot: f.turn.slots[0]!, settlement }]);
+    if (outcome.type !== 'tool_turn') throw new Error('Expected second turn');
+    expect(f.prepare.mock.calls[1]![0].directRefusalReceipt?.result).toEqual(result);
+    await f.actor.appendToolWave([{ slot: outcome.slots[0]!, settlement: executedNoneSettlement(toolSucceeded('ordinary')) }]);
+    expect(f.prepare.mock.calls[2]![0].directRefusalReceipt).toBeUndefined();
+  });
 });
 
 describe('ConversationLLMActor last-chance summary publication ownership', () => {

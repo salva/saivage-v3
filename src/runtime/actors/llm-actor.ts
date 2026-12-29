@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import {
+  ToolResultSchema,
+  type ValidatedConversation,
   ProviderTurnFailure,
   type LlmCompleteResult,
   type ProviderTurnCompletion,
@@ -27,6 +30,8 @@ import {
   COMPACTION_SUMMARY_BLOCKED_SUMMARY,
   CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY,
   compactionSummaryBlockedResultSchema,
+  cardParentId,
+  contentPolicyRefusalBlockedResultSchema,
   contentPolicyEvidenceUrl,
   conversationSessionIdentity,
   parseConversationSessionId,
@@ -42,6 +47,7 @@ import {
 import type { CardId } from '../../schemas/index.js';
 import type {
   CanonicalLlmInvocationInput,
+  DirectRefusalReceipt,
   LlmInvocationInput,
   PreparedLlmInvocationInput,
   RecordContextSupplier,
@@ -128,7 +134,48 @@ function requiredProjectionInputs(input: CanonicalLlmInvocationInput) {
   return [
     composedPreparedBlocks(input.preparedContext),
     input.preparedContext.recordProjections,
+    input.directRefusalReceipt,
   ] as const;
+}
+
+const directRefusalClaim = z.object({
+  outcome: z.literal('blocked'),
+  result: z.object({ kind: z.literal('content-policy-refusal') }),
+});
+const directRefusalData = directRefusalClaim.extend({
+  card_id: z.string(),
+  result: contentPolicyRefusalBlockedResultSchema,
+});
+
+function selectDirectRefusal(
+  conversation: ValidatedConversation,
+  turn: ToolTurn,
+  parentId: CardId,
+): DirectRefusalReceipt | undefined {
+  for (const call of conversation.calls) {
+    if (call.sourceInputId !== turn.inputId || call.toolName !== 'activate_card') continue;
+    const slot = turn.slots[call.message.block_index]!;
+    if (slot.toolCallId !== call.toolCallId || slot.toolName !== call.toolName)
+      throw new Error('Activation receipt does not match the parked tool slot.');
+    if (call.resultSourceIndex === null) throw new Error('Unsettled activation at continuation.');
+    const row = conversation.sourceRows[call.resultSourceIndex]!;
+    if (
+      row.context_policy.kind !== 'tool_result' ||
+      row.context_policy.settlement_origin !== 'executed'
+    )
+      continue;
+    const receipt = ToolResultSchema.parse(JSON.parse(row.content));
+    if (!receipt.success || !directRefusalClaim.safeParse(receipt.data).success) continue;
+    const { card_id, result } = directRefusalData.parse(receipt.data);
+    if (
+      conversationSessionIdentity(result.session_id).cardId !== card_id ||
+      JSON.parse(slot.toolCallArguments).card_id !== card_id ||
+      cardParentId(card_id) !== parentId ||
+      result.evidence_url !== contentPolicyEvidenceUrl(result.session_id, result.marker_id)
+    )
+      throw new Error('Direct activation refusal does not match the invoked child or evidence.');
+    return Object.freeze({ resultRowId: row.id, cardId: card_id, result: Object.freeze(result) });
+  }
 }
 
 export interface LLMProviderPort {
@@ -852,6 +899,7 @@ export class ConversationLLMActor {
               : conversation,
             composedPreparedBlocks(preparedContext),
             preparedContext.recordProjections,
+            input.directRefusalReceipt,
           ),
         };
         operation.input = input;
@@ -986,9 +1034,10 @@ export class ConversationLLMActor {
       if (this.#phase.kind !== 'invoking' || this.#phase.operation !== operation)
         throw new Error('Provider completion lost direct operation authority.');
       const outcome = this.#outcomeFromPersisted(persisted);
+      const { directRefusalReceipt: _, ...completed } = persisted.input;
       if (outcome.type === 'tool_turn') {
         const parked: ParkedOperation = {
-          input: { ...persisted.input, routePass: operation.continuationRoutePass },
+          input: { ...completed, routePass: operation.continuationRoutePass },
           callbacks: operation.callbacks,
           outcome,
           cursor: 0,
@@ -1005,7 +1054,7 @@ export class ConversationLLMActor {
             ? {
                 kind: 'retained_text',
                 operation: {
-                  input: { ...persisted.input, routePass: operation.continuationRoutePass },
+                  input: { ...completed, routePass: operation.continuationRoutePass },
                   callbacks: operation.callbacks,
                   outcome,
                   disposition: operation.disposition,
@@ -1226,12 +1275,24 @@ export class ConversationLLMActor {
       if (!inputId || !open()) return stop();
       continuation?.afterAppend?.();
       if (!open()) return stop();
-      const continuationInput = {
+      const conversation = readConversation(this.conversations.projectRoot, parked.input.sessionId);
+      const directRefusalReceipt =
+        this.purpose.kind === 'autonomous-card' &&
+        parked.input.compiledToolContracts.some(
+          (tool) => tool.providerDefinition.function.name === 'restart_child_conversation',
+        )
+          ? selectDirectRefusal(conversation, parked.outcome, this.purpose.cardId)
+          : undefined;
+      const next = {
         ...parked.input,
         inputId,
+        ...(directRefusalReceipt && { directRefusalReceipt }),
+      };
+      const continuationInput = {
+        ...next,
         providerConversation: providerConversationProjection(
-          readConversation(this.conversations.projectRoot, parked.input.sessionId),
-          ...requiredProjectionInputs(parked.input),
+          conversation,
+          ...requiredProjectionInputs(next),
         ),
       };
       if (!open()) return stop();

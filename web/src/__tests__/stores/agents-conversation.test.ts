@@ -466,6 +466,22 @@ describe('useAgentStore singular agent resource ownership', () => {
     expect(store.entries.map(({ id }) => id)).toEqual(['m1', 'm2']);
   });
 
+  it('replaces physical messages with a rowless restart on a null-message hint', async () => {
+    const session_id = 'agent:executor:card-a';
+    const store = useAgentStore();
+    const token = store.beginConversationSelection(session_id);
+    const first = { ...conversation(), session_id, entries: [{ ...entry, session_id }] } as const;
+    const next = { segment_id: '22222222-2222-4222-8222-222222222222', segment_version: 2 };
+    vi.mocked(getAgentConversation).mockResolvedValueOnce({ ...first, entries: [...first.entries] })
+      .mockResolvedValueOnce({ ...next, session_id, entries: [], cursor: { ...next, message_id: null },
+        segment_context: { kind: 'restarted', source_version: 1, protected_prompts: [],
+          timeline: { source_segment_id: first.segment_id, retained_entry_count: 0, notice_ids: [] },
+          required_model_facts: { latestRecovery: null, latestContentPolicyRefusal: null, latestRecordObservations: [] } } });
+    await store.fetchConversation(token);
+    await store.fetchConversation(token, { ...next, visible_message_id: null });
+    expect(store.conversationPage).toMatchObject({ ...next, entries: [], notices: [], context: { kind: 'restarted' } });
+  });
+
   it('never sends a synthesized-only cursor and rejects inconsistent pages without committing them', async () => {
     const store = useAgentStore();
     const token = store.beginConversationSelection(S1);

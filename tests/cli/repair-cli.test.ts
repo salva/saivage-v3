@@ -21,6 +21,7 @@ import {
   cardConversationsRoot,
   runtimeProcessLockFile,
   cardConversationVersionIndexFile,
+  cardConversationVersionFile,
   conversationPreviousIndexFile,
   globalAgentConversationVersionIndexFile,
   appLogFile,
@@ -33,6 +34,7 @@ import { inspectAuthoredRecordSelection } from '../../src/persistence/authored-r
 import { appendAppLogEntry } from '../../src/persistence/app-log.js';
 import {
   appendConversationBatch,
+  restartConversation,
   readCurrentConversationSegment,
   readHistoricalConversationSegment,
 } from '../../src/persistence/conversation-file.js';
@@ -691,7 +693,7 @@ it.each([
   if (fault === 'missing-first-body') fs.unlinkSync(path);
   else if (fault === 'broken-prev-index' || fault === 'old-prev-index') {
     const previousIndex = JSON.parse(fs.readFileSync(previous, 'utf8'));
-    expect(previousIndex.format_version).toBe(16);
+    expect(previousIndex.format_version).toBe(17);
     fs.unlinkSync(index);
     fs.writeFileSync(index, 'broken');
     fs.writeFileSync(previous, fault === 'broken-prev-index'
@@ -716,6 +718,37 @@ it.each([
   expect(fs.existsSync(f.report)).toBe(false);
   expect(question).toHaveBeenCalledTimes(1);
 });
+it.each(['lost', 'restored'])('reports a %s restart boundary in exact conversation repair', async mode => {
+  const f = fixture();
+  const session = 'agent:executor:card-a';
+  const target = `conversation:${session}`;
+  const files = {projectRoot:f.root};
+  const append = (id: string) => appendConversationBatch(files, [{
+    id, session_id:session, role:'user', kind:'text', content:id, timestamp:'2026-10-04T00:00:00.000Z',
+    context_policy:TEXT_ROW_POLICY, round_id:`r-user-${'0'.repeat(32)}`, message_index:1, block_index:0,
+  }]);
+  append('old');
+  restartConversation(files, session);
+  if (mode === 'restored') {
+    append('new');
+    restartConversation(files, session);
+    fs.writeFileSync(cardConversationVersionIndexFile(f.root, f.child.id, 'executor'), 'broken');
+  } else {
+    const current = readCurrentConversationSegment(f.root, session)!;
+    fs.writeFileSync(cardConversationVersionFile(f.root, f.child.id, 'executor', current.entry.filename), 'broken\n');
+  }
+  question.mockImplementation(async text => text.includes('BACKUP COMPLETE') ? `BACKUP COMPLETE ${target}` : `REPAIR ${target}`);
+  await run(f.args(target));
+  const report = fs.readFileSync(f.report, 'utf8');
+  expect(report).toContain(mode === 'lost' ? 'restart_boundary_loss=true source_version=1' : 'genesis_kind=restarted source_version=1');
+  expect(report).toContain('Restoring the earlier selection may lose days of interactions; tool effects are not undone.');
+  expect(report).not.toMatch(/since compaction|Known compaction coverage boundary/);
+  expect(report).toContain('stale_input=possible');
+  if (mode === 'restored') expect(report).toContain('restart_boundary_loss=possible');
+  expect(report).toContain('notice_progress_rewound=false');
+  expect(readCurrentConversationSegment(f.root, session)!.rows.map(row => row.id)).toEqual([mode === 'lost' ? 'old' : 'new']);
+});
+
 it('refuses an old immediate predecessor under a current index without choosing a valid older segment or previous selector', async () => {
   const f = fixture();
   const session = await publishThreeGenerationCompactedConversation(f.root);
@@ -727,10 +760,10 @@ it('refuses an old immediate predecessor under a current index without choosing 
   const path = join(versions, current.entry.filename);
   const predecessor = join(versions, current.index.versions[1]!.filename);
   expect(current.entry.version).toBe(3);
-  expect(readHistoricalConversationSegment(f.root, session, 1).genesis.format_version).toBe(16);
+  expect(readHistoricalConversationSegment(f.root, session, 1).genesis.format_version).toBe(17);
   const [line, ...rest] = fs.readFileSync(predecessor, 'utf8').split('\n');
   const envelope = JSON.parse(line!);
-  expect(envelope.rows[0].format_version).toBe(16);
+  expect(envelope.rows[0].format_version).toBe(17);
   envelope.rows[0].format_version = 13;
   fs.writeFileSync(predecessor, [JSON.stringify(envelope), ...rest].join('\n'));
   fs.writeFileSync(path, '{complete malformed}\n');

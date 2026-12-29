@@ -8,17 +8,35 @@ import type { AgentMessage } from '../../src/schemas/index.js';
 
 // Keep ordinary owner APIs unchanged; observe their actual built-in syscall chain.
 let observing = false;
+let restartTrace = false;
 let failAt: string | undefined;
 let failure = new Error('injected');
 const trace: string[] = [];
 const descriptors = new Map<number, string>();
 function step(label: string) {
   if (!observing) return;
+  if (restartTrace) label = label.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'UUID');
   trace.push(label);
   if (label === failAt) throw failure;
 }
 jest.unstable_mockModule('node:fs', () => ({
   ...realFs,
+  readFileSync: (path: string, encoding?: BufferEncoding) => {
+    if (restartTrace) step(`read:${basename(path)}`);
+    return encoding ? realFs.readFileSync(path, encoding) : realFs.readFileSync(path);
+  },
+  unlinkSync: (path: string) => {
+    if (restartTrace) step(`unlink:${basename(path)}`);
+    realFs.unlinkSync(path);
+  },
+  linkSync: (from: string, to: string) => {
+    if (restartTrace) step(`link:${basename(from)}:${basename(to)}`);
+    realFs.linkSync(from, to);
+  },
+  ftruncateSync: (fd: number, length: number) => {
+    if (restartTrace) step('truncate');
+    realFs.ftruncateSync(fd, length);
+  },
   lstatSync: (path: string) => { step(`lstat:${basename(path)}`); return realFs.lstatSync(path); },
   openSync: (path: string, flags: number) => {
     step(`open:${basename(path)}`);
@@ -33,15 +51,55 @@ jest.unstable_mockModule('node:fs', () => ({
 }));
 const { publishFreshFile } = await import('../../src/persistence/replace-file.js');
 const { replacementTempPath } = await import('../../src/persistence/replace-file.js');
-const { appendConversationBatch, readCurrentConversationSegment, readHistoricalConversationSegment } = await import('../../src/persistence/conversation-file.js');
+const { appendConversationBatch, restartConversation, readCurrentConversationSegment, readHistoricalConversationSegment } = await import('../../src/persistence/conversation-file.js');
+const { cardConversationVersionFile } = await import('../../src/persistence/layout.js');
 const { initProjectTree } = await import('../helpers/canonical-project.js');
 const roots: string[] = [];
 function fixture() { const root = realFs.mkdtempSync(join(tmpdir(), 'segment-publication-')); roots.push(root); return root; }
-afterEach(() => { observing = false; failAt = undefined; trace.length = 0; descriptors.clear(); while (roots.length) realFs.rmSync(roots.pop()!, { recursive: true, force: true }); });
+afterEach(() => { observing = false; restartTrace = false; failAt = undefined; trace.length = 0; descriptors.clear(); while (roots.length) realFs.rmSync(roots.pop()!, { recursive: true, force: true }); });
 const id = '11111111-1111-4111-8111-111111111111';
-const bytes = Buffer.from('{"version":16,"type":"conversation-segment","rows":[{"id":"row"}]}\n');
+const bytes = Buffer.from('{"version":17,"type":"conversation-segment","rows":[{"id":"row"}]}\n');
 
 describe('actual first-envelope segment publication', () => {
+  it.each([
+    ['success', false], ['write:.2-UUID.jsonl.UUID.saivage-tmp', false], ['rename:2-UUID.jsonl', true],
+    ['fsync:versions', true], ['unlink:index.prev.json', false], ['link:index.json:index.prev.json', false],
+    ['fsync:executor', true], ['write:.index.json.UUID.saivage-tmp', false], ['rename:index.json', true], ['truncate', true],
+  ] as const)('stops restart after exactly the selected publication prefix: %s', async (phase, fatal) => {
+    const { CardService } = await import('../helpers/canonical-project.js');
+    const { TEXT_ROW_POLICY } = await import('../helpers/row-policy-fixtures.js');
+    const projectRoot = fixture();
+    initProjectTree(projectRoot);
+    new CardService(projectRoot).create({ parent:'project', type:'code', title:'Child', bootstrap_content:'brief', created_by:'analyst' });
+    const session_id = 'agent:executor:card-a';
+    appendConversationBatch({projectRoot}, [{id:'first', session_id, role:'user', kind:'text', content:'old', context_policy:TEXT_ROW_POLICY,
+      round_id:`r-user-${'0'.repeat(32)}`, message_index:1, block_index:0, timestamp:'2026-08-11T00:00:00.000Z'}]);
+    if (phase === 'truncate') {
+      const current = readCurrentConversationSegment(projectRoot, session_id)!;
+      realFs.appendFileSync(cardConversationVersionFile(projectRoot, 'card-a', 'executor', current.entry.filename), 'torn');
+    }
+    const conversationChanged = jest.fn((_target: unknown) => step('hint'));
+    const changes = {conversationChanged, agentMembershipChanged: () => step('membership')};
+    failure = new Error(phase);
+    restartTrace = observing = true;
+    failAt = phase;
+    let thrown: unknown;
+    try { restartConversation({projectRoot, changes}, session_id); } catch (error) { thrown = error; }
+    observing = false;
+    const temp = (name:string) => ['open','write','fsync','close'].map(op => `${op}:.${name}.UUID.saivage-tmp`);
+    const sync = (dir:string) => ['open','fsync','close'].map(op => `${op}:${dir}`);
+    const reads = ['read:index.json','read:1-UUID.jsonl'];
+    const success = [...reads, 'lstat:2-UUID.jsonl', ...temp('2-UUID.jsonl'), 'rename:2-UUID.jsonl', ...sync('versions'),
+      'unlink:index.prev.json','link:index.json:index.prev.json', ...sync('executor'), ...temp('index.json'), 'rename:index.json', ...sync('executor'), 'hint'];
+    expect(trace).toEqual(phase === 'success' ? success : phase === 'truncate' ? [...reads, 'open:1-UUID.jsonl', 'truncate'] : success.slice(0,success.indexOf(phase)+1));
+    if (phase === 'success') {
+      expect(thrown).toBeUndefined();
+      expect(conversationChanged).toHaveBeenCalledWith({session_id, segment_version:2, segment_id:expect.any(String), visible_message_id:null});
+    } else if (fatal) {
+      expect(thrown).toBeInstanceOf(PublicationOutcomeUnknownError);
+      expect((thrown as Error).cause).toBe(failure);
+    } else expect(thrown).toBe(failure);
+  });
   it('propagates non-ENOENT target admission unchanged before asking for a temporary', () => {
     const target = join(fixture(), '1-selected.jsonl');
     failure = Object.assign(new Error('target denied'), { code: 'EACCES' });

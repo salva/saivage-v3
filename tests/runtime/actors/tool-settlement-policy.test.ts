@@ -218,7 +218,7 @@ describe('typed tool settlement', () => {
     const result = settledRow(fault === 'source-input orphan' ? randomUUID() : inputId, fault === 'call-ID orphan' ? 'orphan' : 'shared-call', fault === 'name mismatch' ? 'read' : 'get_card');
     if (fault === 'commitment mismatch' && result.context_policy.kind === 'tool_result') result.context_policy = { ...result.context_policy, call_policy_sha256: '0'.repeat(64) };
     expect(() => appendConversationBatch({ projectRoot: root }, [result])).toThrow(expected);
-    appendFileSync(path, `${JSON.stringify({ version: 16, type: 'conversation-segment', rows: [result] })}\n`);
+    appendFileSync(path, `${JSON.stringify({ version: 17, type: 'conversation-segment', rows: [result] })}\n`);
     const before = readFileSync(path);
     expect(() => readConversation(root, SESSION)).toThrow(expected);
     expect(readFileSync(path)).toEqual(before);

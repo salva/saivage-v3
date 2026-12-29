@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, type Ref, type ShallowRef } from 'vue';
-import type { ConversationPage } from '../utils/agent-timeline';
+import { sameBoundary, type ConversationPage } from '../utils/agent-timeline/conversation-window';
 import type { AgentConversationEntry, AgentConversationResponse } from '../api/types';
 import { getAgentConversation, isOperatorApiError } from '../api/client';
 
@@ -100,9 +100,7 @@ export function createConversationFetch<ErrorState>(
           next.message_id !== (all.at(-1)?.id ?? null) || all.some(entry => entry.session_id !== session_id) ||
           new Set(all.map(entry => entry.id)).size !== all.length || ids.some((id, i) => notices[i]?.id !== id) ||
           (context && (context.source_version !== segment_version - 1 || context.timeline.retained_entry_count > acceptedEntries.length)) ||
-          (prior && (prior.context?.timeline.source_segment_id !== context?.timeline.source_segment_id ||
-            prior.context?.timeline.retained_entry_count !== context?.timeline.retained_entry_count ||
-            prior.context?.covered_through_message_id !== context?.covered_through_message_id)))
+          (prior && !sameBoundary(prior.context, context)))
         throw new Error('Inconsistent conversation page.');
       page.value = { session_id, segment_id, segment_version, context, notices, entries: acceptedEntries };
       cursor.value = next;

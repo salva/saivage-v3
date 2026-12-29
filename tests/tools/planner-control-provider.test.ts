@@ -52,6 +52,15 @@ function settleToolForLlm(
 
 describe('planner control provider ownership delegation', () => {
   it.each([
+    ['restart_child_conversation', { card_id: CHILD }],
+    ['restart_child_conversation', { agent_name: 'executor' }],
+    ['restart_child_conversation', { card_id: 'project', agent_name: 'executor' }],
+    ['restart_child_conversation', { card_id: [CHILD], agent_name: 'executor' }],
+    ['restart_child_conversation', { card_id: CHILD, agent_name: 'executor', parent: PARENT }],
+    ['restart_child_conversation', { card_id: CHILD, agent_name: 'executor', force: true }],
+    ...['', ' executor', 'Executor', '*', `agent:executor:${CHILD}`, ['executor']].map(
+      agent_name => ['restart_child_conversation', { card_id: CHILD, agent_name }],
+    ),
     ['activate_card', { card_id: CHILD }],
     ['activate_card', { card_id: CHILD, instructions: ' \t\n' }],
     ['activate_card', { card_id: CHILD, instructions: 'Direction', parent: PARENT }],
@@ -134,6 +143,7 @@ describe('planner control provider ownership delegation', () => {
       card_id: childCardId,
       status: 'changed' as const,
     }));
+    const restartChildConversation = jest.fn<PlannerControlProviderContext['parentControl']['restartChildConversation']>();
     const submitNotification = jest.fn<() => Promise<NotificationSubmissionResult>>(async () => ({
       queued: true,
       cardId: CHILD,
@@ -148,13 +158,50 @@ describe('planner control provider ownership delegation', () => {
         authority: testPlannerAuthority(PARENT),
         sessionId: `agent:planner:${PARENT}`,
         store,
-        parentControl: { activateChild, cancelChild, reopenChild },
+        parentControl: { activateChild, cancelChild, reopenChild, restartChildConversation },
         childCreationTypes: new Set(['code']),
         childActivationTypes: new Set(['code']),
       }),
     ]);
-    return { store, activateChild, cancelChild, reopenChild, submitNotification, surface };
+    return { store, activateChild, cancelChild, reopenChild, restartChildConversation, submitNotification, surface };
   }
+
+  it('passes one named pair and bound authority only from the matching LLM session without activation', async () => {
+    const test = harness();
+    const toolName = 'restart_child_conversation';
+    const sessionId = `agent:planner:${PARENT}` as const;
+    const context = testLlmToolInvocationContext({ sessionId, toolName });
+    const args = { card_id: CHILD, agent_name: 'design-reviewer' };
+    const data = {
+      ...args, session_id: `agent:design-reviewer:${CHILD}` as const,
+      previous_segment_id: 'old', previous_segment_version: 3, segment_id: 'new', segment_version: 4,
+    };
+    const definition = test.surface.tools.get(toolName)!;
+    expect(definition.concurrentRead).toBeUndefined();
+    expect(surfaceToolDefinitions(test.surface).find(t => t.function.name === toolName)!.function.parameters)
+      .toMatchObject({ required: ['card_id', 'agent_name'], additionalProperties: false });
+    const noInvocation = await definition.executor(args, new AbortController().signal);
+    expect(noInvocation.providerOutcome.kind).toBe('failed');
+    await expect(settleToolForLlm(test.surface, toolName, args,
+      testLlmToolInvocationContext({ sessionId: 'agent:planner:project', toolName })))
+      .resolves.toMatchObject({ success: false });
+    for (const card_id of [PARENT, 'card-b', `${CHILD}-a`])
+      await expect(settleToolForLlm(test.surface, toolName, { ...args, card_id }, context))
+        .resolves.toMatchObject({ success: false });
+    expect(test.restartChildConversation).not.toHaveBeenCalled();
+    test.restartChildConversation.mockReturnValueOnce(data);
+    await expect(settleToolForLlm(test.surface, toolName, args, context)).resolves.toEqual({ success: true, data });
+    expect(test.restartChildConversation).toHaveBeenCalledWith({
+      authority: testPlannerAuthority(PARENT), sessionId, childCardId: CHILD, agentName: args.agent_name,
+    });
+    expect(test.store.read).not.toHaveBeenCalled();
+    expect(test.activateChild).not.toHaveBeenCalled();
+    expect(test.reopenChild).not.toHaveBeenCalled();
+    for (const error of [new Error('corrupt'), new PublicationOutcomeUnknownError()]) {
+      test.restartChildConversation.mockImplementationOnce(() => { throw error; });
+      await expect(settleToolForLlm(test.surface, toolName, args, context)).rejects.toBe(error);
+    }
+  });
 
   it('reserves the exact child lease and delegates activation without card I/O or callbacks', async () => {
     const test = harness();
@@ -515,6 +562,7 @@ describe('planner control provider ownership delegation', () => {
         activateChild: jest.fn() as never,
         cancelChild: jest.fn() as never,
         reopenChild: jest.fn() as never,
+        restartChildConversation: jest.fn() as never,
       },
       childCreationTypes: new Set(['code']),
       childActivationTypes: new Set(),
@@ -708,6 +756,7 @@ describe('planner control provider ownership delegation', () => {
           activateChild: jest.fn() as never,
           cancelChild: jest.fn() as never,
           reopenChild: jest.fn() as never,
+          restartChildConversation: jest.fn() as never,
         },
         childCreationTypes: new Set(['code']),
         childActivationTypes: new Set(),

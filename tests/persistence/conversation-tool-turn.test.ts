@@ -11,6 +11,7 @@ import {
   readConversation,
   readCurrentConversationSegment,
   readHistoricalConversationSegment,
+  restartConversation,
 } from '../../src/persistence/conversation-file.js';
 import { versionFilename } from '../../src/persistence/canonical-conversation-artifacts.js';
 import {
@@ -26,29 +27,47 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function fixture() {
+function fixture(card: 'project' | 'card-a' = 'project') {
+  const sessionId = `agent:planner:${card}` as const;
   const projectRoot = mkdtempSync(join(tmpdir(), 'conversation-turn-'));
   roots.push(projectRoot);
-  mkdirSync(cardConversationsRoot(projectRoot, 'project'), { recursive: true });
+  mkdirSync(cardConversationsRoot(projectRoot, card), { recursive: true });
   initializeConversation(projectRoot, sessionId);
   const files = { projectRoot };
   const inputId = randomUUID();
   const marker = appendActivationMarker(files, sessionId, {
     event: 'activation_open',
     agent_name: 'planner',
-    card_id: 'project',
+    card_id: card,
     input_id: inputId,
     instructions: { kind: 'unavailable', reason: 'not_recorded' },
   });
   const segment = readCurrentConversationSegment(projectRoot, sessionId)!;
   const path = cardConversationVersionFile(
     projectRoot,
-    'project',
+    card,
     'planner',
     segment.entry.filename,
   );
   return { files, projectRoot, path, inputId, marker, index: segment.index };
 }
+
+it('refuses restart until all outstanding slots settle, truncating only an unterminated suffix', () => {
+  const { files, projectRoot, path, inputId } = fixture('card-a');
+  const child = 'agent:planner:card-a';
+  const { privateRow, calls, results } = responsesTurn(child, inputId, 3);
+  appendConversationBatch(files, [privateRow, ...calls]);
+  for (const result of results) {
+    const bytes = readFileSync(path, 'utf8');
+    writeFileSync(path, bytes + 'torn');
+    expect(restartConversation(files, child)).toEqual({kind:'outstanding_calls'});
+    expect(readFileSync(path, 'utf8')).toBe(bytes);
+    appendConversationBatch(files, [result]);
+  }
+  expect(restartConversation(files, child)).toMatchObject({kind:'restarted'});
+  expect(readConversation(projectRoot, child)).toMatchObject({sourceRows:[], calls:[], rounds:[], outstandingCalls:[]});
+  expect(readHistoricalConversationSegment(projectRoot, child, 1).rows.slice(1)).toEqual([privateRow, ...calls, ...results]);
+});
 
 it.each([1, 2])(
   'rejects a declaration split after row %i in current, historical and repair reads before torn truncation',
@@ -64,7 +83,7 @@ it.each([1, 2])(
       [rows.slice(0, split), rows.slice(split)]
         .map(
           (part) =>
-            JSON.stringify({ version: 16, type: 'conversation-segment', rows: part }) + '\n',
+            JSON.stringify({ version: 17, type: 'conversation-segment', rows: part }) + '\n',
         )
         .join('') +
       '{torn';

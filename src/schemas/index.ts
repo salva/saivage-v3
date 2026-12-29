@@ -43,6 +43,8 @@ export {
 export { uuidV4Schema } from './uuid.js';
 export {
   compactedHistorySchema,
+  restartedContextSchema,
+  type RestartedContext,
   requiredModelFactSlotsSchema,
   type CompactedHistory,
   type ProtectedPrompt,
@@ -131,6 +133,7 @@ export {
   CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY,
   cardLifecycleStateSchema,
   compactionSummaryBlockedResultSchema,
+  contentPolicyRefusalBlockedResultSchema,
 } from './lifecycle.js';
 export type {
   CardStatus,

@@ -4,12 +4,14 @@ import {
   utcTimestampSchema,
   agentMessageSchema,
   compactedHistorySchema,
+  restartedContextSchema,
+  conversationSessionIdentity,
   ConversationSessionIdSchema,
   positiveSafeIntegerSchema,
   uuidV4Schema,
 } from '../schemas/index.js';
 
-export const CONVERSATION_FORMAT_VERSION = 16;
+export const CONVERSATION_FORMAT_VERSION = 17;
 
 const jsonlVersionFilenameSchema = z
   .string()
@@ -96,6 +98,9 @@ const conversationVersionEntrySchema = z
     genesis: z.union([
       z.object({ kind: z.literal('ordinary') }).strict(),
       compactedEntryGenesisSchema,
+      compactedEntryGenesisSchema.omit({ covered_through_message_id: true }).extend({
+        kind: z.literal('restarted'),
+      }),
     ]),
   })
   .strict();
@@ -113,15 +118,22 @@ export const conversationVersionIndexSchema = z
   .superRefine((index, ctx) => {
     validateHeadFields(index, ctx);
     for (const [offset, entry] of index.versions.entries()) {
-      if (
-        entry.version === 1 ? entry.genesis.kind !== 'ordinary' : entry.genesis.kind !== 'compacted'
-      )
+      if ((entry.version === 1) !== (entry.genesis.kind === 'ordinary'))
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['versions', offset, 'genesis'],
           message: 'Conversation genesis kind must match segment version.',
         });
-      if (entry.genesis.kind === 'compacted') {
+      if (entry.genesis.kind === 'restarted') {
+        const { cardId } = conversationSessionIdentity(index.session_id);
+        if (cardId === null || cardId === 'project')
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['versions', offset, 'genesis'],
+            message: 'Only child card sessions can restart.',
+          });
+      }
+      if (entry.genesis.kind !== 'ordinary') {
         const prior = index.versions[offset - 1];
         if (
           !prior ||
@@ -131,7 +143,7 @@ export const conversationVersionIndexSchema = z
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ['versions', offset, 'genesis', 'source_version'],
-            message: 'Compacted source must be the predecessor entry.',
+            message: 'Conversation source must be the predecessor entry.',
           });
       }
     }
@@ -165,6 +177,16 @@ const compactedConversationGenesisSchema = z
 const conversationSegmentGenesisSchema = z.union([
   ordinaryConversationGenesisSchema,
   compactedConversationGenesisSchema,
+  z
+    .object({
+      kind: z.literal('restarted_segment_genesis'),
+      ...genesisBase,
+      source: compactedConversationGenesisSchema.shape.source.omit({
+        covered_through_message_id: true,
+      }),
+      retained: restartedContextSchema,
+    })
+    .strict(),
 ]);
 const conversationSegmentRowSchema = z.union([
   agentMessageSchema,

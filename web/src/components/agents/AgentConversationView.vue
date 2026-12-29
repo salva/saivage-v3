@@ -10,7 +10,7 @@
       <SelectedSessionStatus />
       <section class="segment-context">
         <strong>Conversation · {{ exactVersion === null ? 'current' : 'exact' }} segment {{ readerVersion ?? 'pending' }}</strong>
-        <details><summary>About this conversation</summary><p>Retained conversation and compacted context, not the exact original or current model request. Matched results are displayed with their earlier request. Prepared instructions are privacy-filtered historical evidence at recorded activation boundaries, not delivery receipts. Tool definitions, wire encoding, arbitrary dynamic context and private replay are not reconstructed. No selected compacted context does not mean no system prompt was supplied.</p></details>
+        <details><summary>About this conversation</summary><p>Retained conversation and inherited context, not the exact original or current model request. Matched results are displayed with their earlier request. Prepared instructions are privacy-filtered historical evidence at recorded activation boundaries, not delivery receipts. Tool definitions, wire encoding, arbitrary dynamic context and private replay are not reconstructed. No inherited context does not mean no system prompt was supplied.</p></details>
       </section>
       <CurrentInstructions :session-id="props.sessionId" :historical="exactVersion !== null" />
       <details :key="`technical:${props.sessionId}`" class="technical-details" @toggle="rawPanelOpen = ($event.currentTarget as HTMLDetailsElement).open">
@@ -29,7 +29,7 @@
         :message="socketWaitingMessage"
       />
       <template v-else>
-        <SelectedCompactedContext v-if="exactVersion && readerContext" :key="readerIdentity!" :context="readerContext" :version="readerVersion" />
+        <SelectedSegmentContext v-if="exactVersion && readerContext" :key="readerIdentity!" :context="readerContext" :version="readerVersion" />
         <p v-if="exactVersion && readerContext">Earlier activation instructions are in indexed source history, not an active instruction block. <button class="conv-tb-btn" @click="selectVersion(readerContext.source_version)">Inspect source segment {{ readerContext.source_version }}</button></p>
        <details :key="`history:${readerIdentity}`" class="version-history" :open="segmentVersion !== null && segmentVersion !== undefined" @toggle="onVersionHistoryToggle">
         <summary>Segment history</summary>
@@ -44,7 +44,7 @@
         <details :key="`activations:${readerIdentity}`" class="activation-index segment-context" data-testid="activation-index">
          <summary>Activation entries · {{ projection.markers.length }}</summary>
         <span>Session {{ sessionId }} · segment {{ readerVersion }}{{ segmentVersion ? ' (exact selection)' : ' (current)' }}</span>
-        <span>Markers retained in this segment only; earlier entries may have been compacted. Entry does not prove a provider call or completion.</span>
+        <span>Markers retained in this segment only; inspect earlier segments for prior entries. Entry does not prove a provider call or completion.</span>
          <span v-if="!projection.error && projection.markers.length === 0">No activation markers retained in this segment</span>
         <ol v-else>
           <li v-for="marker in projection.markers" :key="marker.entry.id">
@@ -95,7 +95,7 @@ import StatusBanner from '../ui/StatusBanner.vue';
 import ViewState from '../ui/ViewState.vue';
 import RawLlmExchangePanel from './RawLlmExchangePanel.vue';
 import SelectedSessionStatus from './SelectedSessionStatus.vue';
-import SelectedCompactedContext from './SelectedCompactedContext.vue';
+import SelectedSegmentContext from './SelectedSegmentContext.vue';
 import CurrentInstructions from './CurrentInstructions.vue';
 import ExactValue from '../ui/ExactValue.vue';
 import type { ConversationSessionId } from '../../api/contracts';

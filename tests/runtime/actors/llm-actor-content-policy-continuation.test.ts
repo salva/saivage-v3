@@ -29,6 +29,7 @@ import { providerConversationProjection } from '../../../src/runtime/actors/conv
 import {
   agentMessageSchema,
   CONTENT_POLICY_RETRY_TEXT,
+  CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY,
   contentPolicyEvidenceUrl,
   contentPolicyRefusalProjectionText,
   parseCanonicalContentPolicyRefusal,
@@ -50,6 +51,7 @@ import { makeCodexJwt, testCompactor, unusedSummarizerProvider } from '../../hel
 import { testApplicationFatalPort } from '../../helpers/test-application-fatal-port.js';
 import { capturedHttp } from '../../helpers/http-lifecycle.js';
 import { publishProjectBroadcast } from '../../../src/persistence/project-notices.js';
+import { deterministicSummarySerialization } from '../../helpers/summary-serialization.js';
 
 const FIRST = { provider: 'first', account: null, model: 'm1' } as const;
 const SECOND = { provider: 'second', account: null, model: 'm2' } as const;
@@ -106,6 +108,7 @@ function fixture(
     protocol?: 'openai-chat-completions' | 'openai-responses' | 'openai-codex-backend';
     dispatch?: typeof fetch;
     acceptsProbeValue?: boolean;
+    childControl?: boolean;
   } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), 'llm-content-policy-continuation-'));
@@ -160,13 +163,20 @@ function fixture(
     },
     OPERATIONAL_RESULT_POLICY_TEMPLATE,
   );
-  const tools = [contract.providerDefinition];
+  const contracts = transport.childControl
+    ? ['activate_card', 'restart_child_conversation'].map(name => compileInvocationToolContract({
+        type: 'function', function: { name, description: name, parameters: {
+          type: 'object', properties: { card_id: { type: 'string' }, instructions: { type: 'string' } }, additionalProperties: false,
+        } },
+      }, OPERATIONAL_RESULT_POLICY_TEMPLATE))
+    : [contract];
+  const tools = contracts.map(item => item.providerDefinition);
   const terminalToolNames = terminalTool ? ['probe'] : [];
   const preparedCompaction = prepareCompaction(
     {
       context_utilization_fraction: 0.8,
       trigger_fraction: 0.8,
-      tail_fraction: 0.25,
+      tail_fraction: transport.childControl ? 0 : 0.25,
       snap: 'compact_straddler',
     },
     'system',
@@ -182,14 +192,14 @@ function fixture(
     systemPrompt: 'system',
     providerConversation: { sourceSessionId: sessionId, messages: [] },
     tools,
-    compiledToolContracts: [contract],
+    compiledToolContracts: contracts,
     terminalToolNames,
     modelParams: { temperature: 0 },
     preparedCompaction,
     preparedContext: buildPreparedInvocationContext({
       instructionText: 'system',
       terminalToolNames,
-      compiledTools: [contract],
+      compiledTools: contracts,
       stableBlocks: [],
       preparedCompaction,
     }),
@@ -219,8 +229,11 @@ function fixture(
     agentId: sessionId,
     provider: createInvocationServiceProvider(service, root),
     conversations: { projectRoot: root },
-    compactor: testCompactor,
-    summarizerProvider: unusedSummarizerProvider,
+    compactor: transport.childControl ? { shouldCompact: input => !!input.directRefusalReceipt, compact } : testCompactor,
+    summarizerProvider: transport.childControl ? {
+      ...unusedSummarizerProvider, serializeSummaryRequest: deterministicSummarySerialization,
+      completeTurn: async () => ({ result: { kind: 'message', content: 'neutral summary' }, chatFinishControl: 'absent', provider_exchanges: [] }),
+    } : unusedSummarizerProvider,
     fatalPort,
   });
   const requests: WireRequest[] = [];
@@ -252,6 +265,34 @@ function fixture(
     rows,
   };
 }
+
+it('serializes the covered direct refusal exactly once through pinned retry but not later repair', async () => {
+  const session_id = 'agent:design-reviewer:card-a';
+  const marker_id = 'direct-retry-marker';
+  const data = { card_id: 'card-a', outcome: 'blocked', result: {
+    kind: 'content-policy-refusal', session_id, marker_id, summary: CONTENT_POLICY_REFUSAL_BLOCKED_SUMMARY,
+    evidence_url: contentPolicyEvidenceUrl(session_id, marker_id),
+  } };
+  const args = JSON.stringify({ card_id: data.card_id, instructions: 'earlier direction '.repeat(400) });
+  const f = fixture([
+    () => Response.json(chatChoice('tool_calls', [chatCall('activation', 'activate_card', args)])),
+    () => refusal(), () => chatSuccess('pinned result'), () => chatSuccess('corrected result'),
+  ], false, 100_000, testApplicationFatalPort, { childControl: true });
+  const turn = await f.actor.turn(f.input, undefined, f.handoff);
+  if (turn.type !== 'tool_turn') throw new Error('Expected activation');
+  await f.actor.appendToolWave([{ slot: turn.slots[0]!, settlement: executedNoneSettlement(toolSucceeded(data)) }]);
+  expect(f.requests).toHaveLength(3);
+  for (const request of f.requests.slice(1)) {
+    const items = request.messages.filter(item => item.content?.includes(marker_id));
+    expect(items).toHaveLength(1);
+    expect(items[0]!.role).toBe('user');
+    expect(JSON.parse(items[0]!.content!.split('\n')[1]!)).toEqual({ success: true, data });
+    expect(request.messages.some(item => item.role === 'tool')).toBe(false);
+  }
+  await f.actor.continueAfterPlainText([{ role: 'user', content: 'Correct the result.' }], undefined, f.handoff);
+  expect(JSON.stringify(f.requests[3])).not.toContain(marker_id);
+  expect(JSON.stringify(f.rows())).not.toContain(marker_id);
+});
 
 it('freezes current bootstrap through real pinned admission and exact serialized retry, then refreshes on correction', async () => {
   let store!: CardService;

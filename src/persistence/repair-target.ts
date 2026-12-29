@@ -396,7 +396,8 @@ export function inspectRepairTarget(
         instrumentation,
       );
       summary.push(
-        'Restore exact previous index; newest indexed interactions may be lost. Unknown potentially days-long interactions since compaction; tool effects are not undone.',
+        'Restore exact previous index. Restoring the earlier selection may lose days of interactions; tool effects are not undone.',
+        'restart_boundary_loss=possible stale_input=possible notice_progress_rewound=false',
       );
       describeSegment(segment);
       if (current !== null) move(currentPath);
@@ -439,9 +440,14 @@ export function inspectRepairTarget(
           current_filename: entry.filename,
         };
         summary.push(
-          'Roll back exactly one indexed segment. Unknown potentially days-long interactions since compaction; tool effects are not undone.',
+          'Roll back exactly one indexed segment. Restoring the earlier selection may lose days of interactions; tool effects are not undone.',
+          'notice_progress_rewound=false',
         );
         summary.push(`Removed selection: segment ${removed.entry_id}, version ${removed.version}.`);
+        if (removed.genesis.kind === 'restarted')
+          summary.push(
+            `restart_boundary_loss=true source_version=${removed.genesis.source_version} stale_input=possible`,
+          );
         describeSegment(predecessor);
         steps.push({
           description: 'Publish index selecting its immediate wholly valid indexed predecessor.',
@@ -497,6 +503,10 @@ export function inspectRepairTarget(
     if (segment.projection.entry.genesis.kind === 'compacted')
       summary.push(
         `Known compaction coverage boundary: ${segment.projection.entry.genesis.covered_through_message_id}; source version ${segment.projection.entry.genesis.source_version}.`,
+      );
+    if (segment.projection.entry.genesis.kind === 'restarted')
+      summary.push(
+        `genesis_kind=restarted source_version=${segment.projection.entry.genesis.source_version}`,
       );
   }
   function tail(segment: ReturnType<typeof inspectConversationSegment>) {

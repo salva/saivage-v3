@@ -20,7 +20,7 @@ import participantRailSource from '../components/cockpit/ParticipantRail.vue?raw
 import restartDialogSource from '../components/cockpit/RestartServerDialog.vue?raw';
 import agentConversationSource from '../components/agents/AgentConversationView.vue?raw';
 import rawLlmPanelSource from '../components/agents/RawLlmExchangePanel.vue?raw';
-import selectedCompactedContextSource from '../components/agents/SelectedCompactedContext.vue?raw';
+import selectedSegmentContextSource from '../components/agents/SelectedSegmentContext.vue?raw';
 import retainedInstructionContextSource from '../components/agents/RetainedInstructionContext.vue?raw';
 import contextBlockSource from '../components/conversation/ContextBlock.vue?raw';
 import debugAgentDetailSource from '../components/agents/DebugAgentDetail.vue?raw';
@@ -170,9 +170,9 @@ describe('read-only positive checklist', () => {
     expect(agentConversationSource).toContain('@click="selectVersion(version.version)"');
     expect(agentConversationSource).toContain('@click="selectVersion(null)"');
     expect(agentConversationSource).toContain('@click="jumpToLatest"');
-    expect(agentConversationSource).toContain('SelectedCompactedContext');
+    expect(agentConversationSource).toContain('SelectedSegmentContext');
     for (const summary of ['Accumulated summary', 'Required model facts', 'Source and continuation']) {
-      expect(selectedCompactedContextSource).toContain(`<summary>${summary}</summary>`);
+      expect(selectedSegmentContextSource).toContain(`<summary>${summary}</summary>`);
     }
     expect(retainedInstructionContextSource).toContain('<summary>Retained instructions (');
     expect(contextBlockSource).toContain('<summary>Recorded system context</summary>');

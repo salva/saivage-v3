@@ -167,33 +167,34 @@ function visibleRows(segment: ConversationSegment) {
 }
 
 export function segmentContext(genesis: ConversationSegmentGenesis): ConversationSegmentContext {
-  return genesis.kind === 'ordinary_segment_genesis'
-    ? null
-    : Object.freeze({
-        kind: 'compacted',
-        source_version: genesis.source.version,
-        covered_through_message_id: genesis.source.covered_through_message_id,
-        summary_text: genesis.compaction.summaryText,
-        protected_prompts: genesis.compaction.protectedPrompts.map((entry) => {
-          const message = projectCanonicalConversationRow(entry.message, projectToolInvocation);
-          return {
-            source: {
-              segment_version: entry.source.segmentVersion,
-              row_index: entry.source.rowIndex,
-            },
-            message,
-          };
+  if (genesis.kind === 'ordinary_segment_genesis') return null;
+  const retained =
+    genesis.kind === 'restarted_segment_genesis' ? genesis.retained : genesis.compaction;
+  const common = {
+    source_version: genesis.source.version,
+    protected_prompts: retained.protectedPrompts.map(({ source, message }) => ({
+      source: { segment_version: source.segmentVersion, row_index: source.rowIndex },
+      message: projectCanonicalConversationRow(message, projectToolInvocation),
+    })),
+    required_model_facts: {
+      ...retained.requiredModelFacts,
+      latestRecordObservations: retained.requiredModelFacts.latestRecordObservations.map(
+        (entry) => ({
+          source: { ...entry.source },
+          observation: projectRecordObservation(entry.observation),
         }),
-        required_model_facts: {
-          ...genesis.compaction.requiredModelFacts,
-          latestRecordObservations:
-            genesis.compaction.requiredModelFacts.latestRecordObservations.map((entry) => ({
-              source: { ...entry.source },
-              observation: projectRecordObservation(entry.observation),
-            })),
-        },
-        continuation: genesis.continuation,
-      });
+      ),
+    },
+  };
+  if (genesis.kind === 'restarted_segment_genesis')
+    return Object.freeze({ kind: 'restarted', ...common });
+  return Object.freeze({
+    kind: 'compacted',
+    ...common,
+    covered_through_message_id: genesis.source.covered_through_message_id,
+    summary_text: genesis.compaction.summaryText,
+    continuation: genesis.continuation,
+  });
 }
 
 export function foldHistoricalConversationRows(
@@ -209,7 +210,7 @@ export function foldHistoricalConversationRows(
 }
 
 export function coveredRequiredFactRows(segment: ConversationSegment): readonly AgentMessage[] {
-  if (segment.genesis.kind !== 'compacted_segment_genesis') return [];
+  if (segment.genesis.kind === 'ordinary_segment_genesis') return [];
   return currentCoveredRequiredFactRows({
     sourceSessionId: segment.conversation.sourceSessionId,
     requiredModelFacts: segment.conversation.effectiveRequiredModelFacts,

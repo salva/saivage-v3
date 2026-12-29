@@ -1,4 +1,11 @@
 import { TEST_SELECTED_CONFIG_PATH } from '../../helpers/workspace-selected-config.js';
+import { resolveSystemTemplate } from '../../../src/config/system-templates/registry.js';
+import { effectiveSaivageConfigSchema } from '../../../src/schemas/saivage-config.js';
+import { compileProjectWorkflows } from '../../../src/runtime/card-process/card-process-config.js';
+import { appendActivationMarker } from '../../../src/runtime/actors/conversation-session.js';
+import { appendConversationBatch, readConversation } from '../../../src/persistence/conversation-file.js';
+import { responsesTurn } from '../../helpers/responses-producer-fixture.js';
+import { ToolArgumentValidationError } from '../../../src/tools/invocation.js';
 import { testPlannerAuthority } from '../../helpers/capability-grants.js';
 import { resolveRuntimeTool } from '../../../src/tools/runtime-tool-catalog.js';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
@@ -266,6 +273,7 @@ function harness(withChild = false, fatalPort: ApplicationFatalPort = testApplic
   }
   return {
     supervisor,
+    projectRoot,
     runtimeGate,
     internals,
     root,
@@ -285,6 +293,151 @@ function harness(withChild = false, fatalPort: ApplicationFatalPort = testApplic
 async function nextTurn(): Promise<void> {
   await new Promise<void>((resolve) => setImmediate(resolve));
 }
+
+describe('Supervisor bound restart selection', () => {
+  const lean = resolveSystemTemplate('lean');
+  const workflows = compileProjectWorkflows(effectiveSaivageConfigSchema.parse(structuredClone(lean.config)), {
+    defaultPromptRoot: lean.promptRoot,
+  });
+  const sessionId = 'agent:manager:project';
+  const child = 'agent:executor:card-a';
+  const authority = { anchorCardId: 'project', tools: workflows.agents.get('manager')!.tools };
+  const request = { sessionId, childCardId: 'card-a', agentName: 'executor', authority } as const;
+  function setup() {
+    const h = harness();
+    const behavior = (h.internals as unknown as { behavior: object }).behavior;
+    Object.assign(behavior, { workflows });
+    h.lifecycle.set('card-a', 'done');
+    const processor = h.rootProcessor.actor;
+    processor.processPosition = () => ({
+      kind: 'node', stateId: 'node:manage', cardType: 'project', nodeId: 'manage', executionOrdinal: 2,
+    });
+    processor.canInterruptNode = ordinal => ordinal === 2;
+    processor.executingLlmSnapshot = () => ({
+      sessionId, agentName: 'manager', agentId: sessionId, cardId: 'project',
+      activity: { mode: 'active', barrier: null }, compaction: null, providerWait: null,
+    });
+    const port = h.internals.boundParentControl('project', h.root.activationId);
+    const publish = jest.spyOn(h.internals, 'publish');
+    return { ...h, port, processor, publish, behavior };
+  }
+
+  it('rejects stale, closed, interrupted, transitioning, paused, waiting and mismatched callers before target access', () => {
+    const h = setup();
+    const restart = () => h.port.restartChildConversation(request);
+    for (const change of [
+      { applicationAdmissionOpen: false }, { inOwnershipTransition: true },
+      { workGcHold: { phase: 'collecting' } }, { status: 'paused' }, { status: 'pausing' },
+    ]) {
+      Object.assign(h.internals, change);
+      expect(restart).toThrow(ToolArgumentValidationError);
+      Object.assign(h.internals, { applicationAdmissionOpen: true, inOwnershipTransition: false, workGcHold: null, status: 'running' });
+    }
+    for (const change of [
+      { terminalWinner: 'result' }, { terminalWinner: 'interrupt' }, { childCardId: 'card-b' },
+      { sourceTask: Promise.resolve() }, { phase: 'settling' },
+    ]) {
+      Object.assign(h.root, change);
+      expect(restart).toThrow(ToolArgumentValidationError);
+      Object.assign(h.root, { terminalWinner: 'open', childCardId: null, sourceTask: null, phase: 'active' });
+    }
+    const stale = h.internals.boundParentControl('project', 'old');
+    expect(() => stale.restartChildConversation(request)).toThrow(ToolArgumentValidationError);
+    for (const changed of [
+      { sessionId: 'agent:planner:project' as const }, { authority: testPlannerAuthority() },
+      { authority: { ...authority, anchorCardId: 'card-b' } }, { childCardId: 'card-a-b' },
+    ]) expect(() => h.port.restartChildConversation({ ...request, ...changed })).toThrow(ToolArgumentValidationError);
+    jest.spyOn(h.processor, 'canInterruptNode').mockReturnValueOnce(false);
+    jest.spyOn(h.processor, 'executingLlmSnapshot').mockReturnValueOnce(null);
+    expect(restart).toThrow(ToolArgumentValidationError);
+    expect(restart).toThrow(ToolArgumentValidationError);
+    jest.spyOn(h.processor, 'processPosition').mockReturnValueOnce({
+      kind: 'node', stateId: 'node:plan', cardType: 'project', nodeId: 'plan', executionOrdinal: 2,
+    });
+    expect(restart).toThrow(ToolArgumentValidationError);
+    h.root.abortController.abort();
+    expect(restart).toThrow(ToolArgumentValidationError);
+    expect(h.store.read).not.toHaveBeenCalled();
+    expect(h.publish).not.toHaveBeenCalled();
+  });
+
+  it('denies any child owner, absent or deleted links, wrong agents, status and missing grants without session I/O', () => {
+    const h = setup();
+    const restart = () => h.port.restartChildConversation(request);
+    const owner = new CardActivationOwner({
+      card: card('card-a'), processor: processor().actor, activationId: 'child', entry: 'BACKLOG', phase: 'child_admission',
+    });
+    h.internals.activationOwners.set('card-a', owner);
+    for (const phase of ['child_admission', 'active', 'settling'] as const) {
+      owner.phase = phase;
+      expect(restart).toThrow(/activation owner/);
+    }
+    expect(h.store.read).not.toHaveBeenCalled();
+    h.internals.activationOwners.delete('card-a');
+    h.lifecycle.set('project', 'stopped');
+    expect(restart).toThrow(/running parent/);
+    h.lifecycle.set('project', 'running');
+    for (const status of ['running', 'cancelled'] as const) {
+      h.lifecycle.set('card-a', status);
+      expect(restart).toThrow(/Only children/);
+    }
+    h.lifecycle.set('card-a', 'failed');
+    for (const agentName of ['analyst', 'oversight', 'manager', 'reviewer', 'plan'])
+      expect(() => h.port.restartChildConversation({ ...request, agentName })).toThrow(/not configured/);
+    const tools = authority.tools.filter(tool => tool.name !== 'restart_child_conversation');
+    expect(() => h.port.restartChildConversation({ ...request, authority: { ...authority, tools } })).toThrow(/not authorized/);
+    const cards = new CardService(h.projectRoot);
+    Object.assign(h.behavior, { actorStore: cards });
+    cards.setStatus('project', 'running');
+    expect(restart).toThrow(/No live immediate child/);
+    cards.create({ type: 'code', parent: 'project', title: 'Child', bootstrap_content: 'Brief', created_by: 'analyst' });
+    cards.deleteSubtrees(['card-a']);
+    expect(restart).toThrow(/No live immediate child/);
+    expect(h.publish).not.toHaveBeenCalled();
+  });
+
+  it.each(['backlog', 'changed', 'blocked', 'stopped', 'done', 'failed'] as const)(
+    'publishes a single selection without lifecycle effects for %s and refuses empty, duplicate and outstanding sessions',
+    status => {
+      const h = setup();
+      const files = { projectRoot: h.projectRoot };
+      new CardService(h.projectRoot).create({ type: 'code', parent: 'project', title: 'Child', bootstrap_content: 'Brief', created_by: 'analyst' });
+      h.lifecycle.set('card-a', status);
+      const restart = () => h.port.restartChildConversation(request);
+      expect(restart).toThrow(/no conversation segment/);
+      const input = '11111111-1111-4111-8111-111111111111';
+      appendActivationMarker(files, child, {
+        event: 'activation_open', agent_name: 'executor', card_id: 'card-a', input_id: input,
+        instructions: { kind: 'unavailable', reason: 'not_recorded' },
+      });
+      const { privateRow, calls, results } = responsesTurn(child, input, 2);
+      appendConversationBatch(files, [privateRow, ...calls, results[0]!]);
+      expect(restart).toThrow(/unanswered/);
+      expect(readConversation(h.projectRoot, child).outstandingCalls).toHaveLength(1);
+      appendConversationBatch(files, [results[1]!]);
+      expect(restart()).toEqual({
+        card_id: 'card-a', agent_name: 'executor', session_id: child,
+        previous_segment_id: expect.any(String), previous_segment_version: 1,
+        segment_id: expect.any(String), segment_version: 2,
+      });
+      expect(restart).toThrow(/already been restarted/);
+      expect(h.lifecycle.get('card-a')).toBe(status);
+      expect(h.store.setStatus).not.toHaveBeenCalled();
+      expect(h.internals.halt).toBeNull();
+    },
+  );
+
+  it('halts rather than reporting an argument denial for a missing required session index', async () => {
+    const h = setup();
+    expect(() => h.port.restartChildConversation(request)).toThrow(RuntimeStoppedInterruption);
+    expect(h.internals.halt?.trigger).toBe('publication_failure');
+    await expect(h.root.settlement.promise).rejects.toThrow(/ENOENT/);
+    h.rootProcessor.join.resolve([]);
+    h.processTermination.resolve(processReport);
+    await h.internals.halt!.promise;
+    expect(h.publish).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('Supervisor bound direct-object authority at effects', () => {
   it('joins source writers before rejecting interrupted child admission and refuses lease reuse', async () => {

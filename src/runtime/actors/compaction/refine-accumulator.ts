@@ -246,7 +246,7 @@ export function createSequentialRefineAccumulator(args: {
         throw new Error('Sequential refine cutoff would split a provider turn.');
       const incrementRows = args.conversation.sourceRows.slice(materializedThrough, cutoffCount);
       const superseded = supersededSlotComponents({
-        inheritedHistory: args.inheritedHistory,
+        inheritedContext: args.conversation.inheritedContext,
         incrementRows,
         sourceSessionId: args.conversation.sourceSessionId,
         includeRecovery: !inheritedRecoveryFolded,
@@ -725,7 +725,7 @@ function advanceCodePoints(
 }
 
 function supersededSlotComponents(args: {
-  inheritedHistory: CompactedHistory | null;
+  inheritedContext: ValidatedConversation['inheritedContext'];
   incrementRows: readonly AgentMessage[];
   sourceSessionId: ConversationSessionId;
   includeRecovery: boolean;
@@ -735,7 +735,7 @@ function supersededSlotComponents(args: {
   recovery: boolean;
   refusal: boolean;
 }> {
-  const facts = args.inheritedHistory?.requiredModelFacts;
+  const facts = args.inheritedContext?.requiredModelFacts;
   if (!facts) return { components: [], recovery: false, refusal: false };
   const components: RefineSourceComponent[] = [];
   const recovery =

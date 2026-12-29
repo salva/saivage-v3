@@ -88,6 +88,7 @@ describe('source-derived named-agent tool inventory', () => {
         'read_record_version',
         'reopen_card',
         'resolve_workspace_url',
+        'restart_child_conversation',
         'webfetch',
         'websearch',
         'write',

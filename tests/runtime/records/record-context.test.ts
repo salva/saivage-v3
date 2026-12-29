@@ -22,6 +22,7 @@ import {
   appendConversationBatch,
   readConversation,
   readConversationCatalog,
+  restartConversation,
   readHistoricalConversationSegment,
 } from '../../../src/persistence/conversation-file.js';
 import { cardConversationVersionFile, cardRecordHeadFile, cardRecordPreviousHeadFile, cardAcceptedRecordFile } from '../../../src/persistence/layout.js';
@@ -913,6 +914,27 @@ describe('closed record-context compiler and same-read supplier', () => {
     expect(row).toEqual(before);
   });
 
+  it('rearms unchanged bootstrap, accepted and draft feeds once after a child restart', () => {
+    const f = fixture([input('brief.md', 'accepted', 'required'), input('brief.md', 'effective')]);
+    const child = f.store.create({ type: 'goal', parent: 'project', title: 'Child', bootstrap_content: 'Accepted child brief', created_by: 'analyst', bootstrap_author: { kind: 'agent', agent: 'analyst' } });
+    f.store.openRecord(child.id, 'brief.md');
+    f.store.editRecord(child.id, 'brief.md', 'Child draft');
+    const session = `agent:planner:${child.id}` as const;
+    const supply = bootstrapContextSupplier(f.store, child, f.node());
+    const prepare = () => supply({ inputId: randomUUID(), conversation: readConversation(f.root, session) });
+    const first = prepare();
+    f.publish(first.rows);
+    expect(prompts(prepare().rows)).toEqual([]);
+    restartConversation({ projectRoot: f.root }, session);
+    const fresh = prepare();
+    expect(fresh.recordBlocks).toEqual(first.recordBlocks);
+    expect(prompts(fresh.rows).map(row => row.record_prompt!.reason)).toEqual(['initial', 'initial']);
+    expect(prompts(fresh.rows).map(row => row.content)).toEqual(prompts(first.rows).map(row => row.content));
+    expect(fresh.rows.at(-1)!.kind).toBe('record_observation');
+    f.publish(fresh.rows);
+    expect(prompts(prepare().rows)).toEqual([]);
+  });
+
   it('reads the union once per record; compares both views before the batch; substitutes opaque same-read bodies', () => {
     const f = fixture([input('brief.md', 'accepted', 'required'), input('brief.md', 'effective')]);
     f.store.openRecord('project', 'brief.md');
@@ -955,7 +977,7 @@ describe('closed record-context compiler and same-read supplier', () => {
       .trimEnd()
       .split('\n');
     const envelope = JSON.parse(physical.at(-1)!);
-    expect(envelope).toMatchObject({ version: 16, type: 'conversation-segment' });
+    expect(envelope).toMatchObject({ version: 17, type: 'conversation-segment' });
     expect(envelope.rows[0].kind).toBe('ordinary_segment_genesis');
     expect(envelope.rows.slice(1)).toEqual(prepared.rows);
     expect(f.prepare().rows).toEqual([]);

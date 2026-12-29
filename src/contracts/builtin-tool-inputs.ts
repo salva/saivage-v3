@@ -3,6 +3,8 @@ import { z } from 'zod';
 import {
   integerSchema,
   cardIdSchema,
+  nonRootCardIdSchema,
+  agentNameSchema,
   cardStatusValues,
   ConversationSessionIdSchema,
   eventKindValues,
@@ -373,5 +375,15 @@ export const plannerCancelCardInputSchema = z
 export const plannerReopenCardInputSchema = z
   .object({
     card_id: cardIdSchema.describe('The exact done or failed direct-child card ID to reopen.'),
+  })
+  .strict();
+export const restartChildConversationInputSchema = z
+  .object({
+    card_id: nonRootCardIdSchema.describe(
+      'Exact ID of one immediate child in BACKLOG, CHANGED, BLOCKED, STOPPED, DONE or FAILED.',
+    ),
+    agent_name: agentNameSchema.describe(
+      'Exact workflow agent name on that child, including hyphens. Required even for a single agent. Supply the name, not a session ID, node or model route.',
+    ),
   })
   .strict();

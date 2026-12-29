@@ -106,7 +106,7 @@ describe('Stage-I versioned compaction', () => {
         results.push(facts.settledResultBytes);
       }
       const before = readCurrentConversationSegment(root, SESSION)!;
-      expect(before.genesis.format_version).toBe(16);
+      expect(before.genesis.format_version).toBe(17);
       const recordResult = before.rows.find(row=>row.kind==='tool_result' && row.tool==='read')!;
       expect(recordResult.record_observations?.length).toBeGreaterThan(0);
       expect(recordResult.record_observations?.every(({observed})=>!('author' in observed))).toBe(true);
@@ -130,7 +130,7 @@ describe('Stage-I versioned compaction', () => {
       expect(historical.rows.filter(row => row.kind === 'tool_result').map(row => row.content)).toEqual(results);
       expect(historical.rows).toEqual(source.sourceRows);
       const current = readCurrentConversationSegment(root, SESSION)!;
-      expect(current.genesis.format_version).toBe(16);
+      expect(current.genesis.format_version).toBe(17);
       if (current.genesis.kind !== 'compacted_segment_genesis') throw new Error('Expected compacted genesis.');
       const cutoffId = current.genesis.source.covered_through_message_id;
       const covered = source.sourceRows.slice(0, source.sourceRows.findIndex(row => row.id === cutoffId) + 1);
@@ -377,7 +377,7 @@ describe('Stage-I versioned compaction', () => {
         expect(selected.rows).toEqual(expectedSuffix); // Exact IDs, bytes, attribution, time and order.
         const inherited = { markerId: 'activation-5', inputId: '00000000-0000-4000-8000-000000000005', activeSegmentKind: 'initial' as const, startOrdinal: 0 };
         // Same prospective construction as the compactor, contrasted with publication-return and disk reconstruction.
-        const prospective = providerConversationProjection(validateConversation(SESSION, source.sourceRows.slice(cutoff), inherited, { id: genesis.id, timestamp: genesis.timestamp, sourceVersion: generation, coveredThroughMessageId: source.sourceRows[cutoff - 1]!.id, history: genesis.compaction }), []);
+        const prospective = providerConversationProjection(validateConversation(SESSION, source.sourceRows.slice(cutoff), inherited, { id: genesis.id, timestamp: genesis.timestamp, sourceVersion: generation, latestRestartVersion: null, coveredThroughMessageId: source.sourceRows[cutoff - 1]!.id, history: genesis.compaction }), []);
         expect(prospective).toEqual(result.providerConversation);
         const reloaded = providerConversationProjection(readConversation(root, SESSION), []);
         expect(reloaded).toEqual(result.providerConversation);

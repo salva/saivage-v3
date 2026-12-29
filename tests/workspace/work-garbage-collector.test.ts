@@ -37,7 +37,7 @@ jest.unstable_mockModule('node:fs', () => ({ ...fs, default: fs,
 const { initProjectTree, CardService, TEST_WORKFLOWS } = await import('../helpers/canonical-project.js');
 const { genericRecordDefinition } = await import('../../src/schemas/index.js');
 const { initializeRecordBaseline } = await import('../../src/persistence/authored-record-files.js');
-const { appendConversationBatch, publishCompactedConversationSegment, readCurrentConversationSegment } = await import('../../src/persistence/conversation-file.js');
+const { appendConversationBatch, publishCompactedConversationSegment, readCurrentConversationSegment, restartConversation } = await import('../../src/persistence/conversation-file.js');
 const { versionFilename } = await import('../../src/persistence/canonical-conversation-artifacts.js');
 const { appendCardExecutions } = await import('../../src/persistence/card-execution-log.js');
 const { collectWorkGarbage, inventoryWorkGarbage, WorkGcReferenceScopeError } = await import('../../src/workspace/work-garbage-collector.js');
@@ -199,7 +199,7 @@ function boundWorkspace(root: string) {
         // GC projects receipts independently; an orphan is not an admissible canonical append.
         const segment = readCurrentConversationSegment(root, sessionId)!;
         const file = cardConversationVersionFile(root, 'project', 'planner', segment.entry.filename);
-        appendFileSync(file, JSON.stringify({ version: 16, type: 'conversation-segment', rows: [settled.message] }) + '\n');
+        appendFileSync(file, JSON.stringify({ version: 17, type: 'conversation-segment', rows: [settled.message] }) + '\n');
       } else if (keep === 'both') appendConversationBatch({ projectRoot: root }, [settled.message]);
       return { ...settled.facts, row: settled.message };
     }
@@ -1160,6 +1160,27 @@ describe('work GC two-phase selection', () => {
     await parity(root, paths, paths.slice(0, 3));
   });
 
+  it('loses the child horizon and only historical cross-card marks at restart', async () => {
+    const root = unfinishedFixture(), cards = new CardService(root);
+    const child = cards.create({ type: 'code', parent: 'project', title: 'Child', bootstrap_content: 'brief', created_by: 'analyst' });
+    cancelOwners(root, child.id);
+    const session_id = cardAgentSessionId('executor', child.id);
+    const files = { projectRoot: root };
+    const protectedRow = message('work:///cards/project/tmp/protected');
+    appendConversationBatch(files, [
+      { ...message('work:///cards/project/tmp/historical'), session_id },
+      agentMessageSchema.parse({ ...protectedRow, session_id, context_policy: { ...protectedRow.context_policy, compactable: false } }),
+    ]);
+    const paths = [work(root, `cards/${child.id}/tmp/own`), work(root, 'cards/project/tmp/protected'),
+      work(root, 'cards/project/tmp/new'), work(root, 'cards/project/tmp/historical')];
+    expect(restartConversation(files, session_id)).toMatchObject({kind:'restarted'});
+    appendConversationBatch(files, [{ ...message('work:///cards/project/tmp/new'), session_id }]);
+    const horizons = await inspectWorkGcCanonicalState(root, TEST_WORKFLOWS, () => {}, ignoreReferences);
+    expect(horizons.get(child.id)).toEqual({status:'cancelled', horizon:null});
+    expect(paths.every(existsSync)).toBe(true);
+    await parity(root, paths, paths.slice(0, 3));
+  });
+
   it('retains a prose reference in a transition summary during preview', async () => {
     const root = fixture();
     const kept = work(root, 'cards/project/tmp/jobs/report.log', 'protected');
@@ -1279,7 +1300,7 @@ describe('work GC two-phase selection', () => {
     appendConversationBatch({ projectRoot: root }, rows);
     const current = readCurrentConversationSegment(root, 'agent:planner:project')!;
     const path = cardConversationVersionFile(root, 'project', 'planner', current.entry.filename);
-    appendFileSync(path, JSON.stringify({ version: 16, type: 'conversation-segment', rows: [
+    appendFileSync(path, JSON.stringify({ version: 17, type: 'conversation-segment', rows: [
       { session_id: 'agent:planner:project', kind: 'provider_private', content: 'tmp:///project/ignored-only' },
     ] }) + '\n');
     const realpath = fs.realpathSync;
@@ -1780,7 +1801,7 @@ describe('work GC two-phase selection', () => {
     // GC projects each current call without needing a successful process or a result join.
     const rows = [undefined, '.', '.saivage/work/cards/project', path].map(cwd =>
       toolExchange('run_command', '{"success":true}', JSON.stringify({ command, cwd }))[0]);
-    appendFileSync(file, JSON.stringify({ version: 16, type: 'conversation-segment', rows }) + '\n');
+    appendFileSync(file, JSON.stringify({ version: 17, type: 'conversation-segment', rows }) + '\n');
     await parity(root, [inside, elsewhere, shell], [inside]);
   });
 

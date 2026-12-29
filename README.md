@@ -24,7 +24,10 @@ brief with both originals. When you're ready to begin,
 Fresh `saivage init` selects `lean`: the Planner proposes a design, the
 Design Reviewer challenges it, and both verdicts go to the Manager. The
 Manager sends rejected designs back for revision and coordinates work under
-an approved design. The Acceptance Reviewer judges delivery. Native Git is off.
+an approved design. If stale reasoning gets in the way, the Manager can
+restart one agent's conversation on an inactive immediate child. This keeps
+the history for inspection without reopening the card or starting work.
+The Acceptance Reviewer judges delivery. Native Git is off.
 [Choose `classic-typed` for staged work or `classic-git` for native Git](docs/guides/configuration.md#choose-a-fresh-profile)
 before init. For retained work, [check adoption first](docs/runbook/state-adoption.md#selected-configuration-and-prompts).
 
@@ -51,10 +54,11 @@ Read the [documentation site](https://salva.github.io/saivage-v3/) or open
   nonsecret text (up to 1,024 UTF-16 units). Publication doesn't start work
   or prove delivery. Don't resend an unconfirmed notice.
 - **Maintain an existing project:** [choose how to adopt changes](docs/runbook/state-adoption.md#choose-the-operation).
-  This source requires [conversation format 16](docs/runbook/state-adoption.md#current-conversation-cutover).
-  Keep format 15 stopped, even with only single calls. Adoption needs a separately
-  authorized offline migration or destructive reset. Never downgrade the binary
-  alone after writing format 16.
+  This source requires [conversation format 17](docs/runbook/state-adoption.md#current-conversation-cutover)
+  for every profile, even without conversation restarts. Keep older or mixed
+  state stopped. Adoption needs an explicitly requested external offline
+  migration or a separately consented destructive reset. Never downgrade the
+  binary alone after writing format 17.
   Init isn't an upgrade. Interruption or corruption can lose data. If a save
   has an [unknown outcome](docs/runbook/diagnosis.md#publication-uncertainty),
   stop before any follow-up. [Preview work reclamation](docs/runbook/work-gc.md)

@@ -10,6 +10,38 @@ const compact = { id: 'card-a', type: 'code', parent: 'project', status: 'stoppe
 const draft = { card_id: 'card-a', name: 'brief.md', state: 'open', surface: 'card_agent', revision: 7, head_id: '11111111-1111-4111-8111-111111111111', current_url: 'record:///brief.md?card=card-a', accepted_version_url: 'record:///brief.md?card=card-a&v=4', bytes: 10, written: true };
 
 describe('current family semantic authority', () => {
+  it('distinguishes a selected child segment from denied, uncertain and incomplete receipts', () => {
+    const tool = 'restart_child_conversation';
+    const args = { card_id: 'card-a', agent_name: 'design-reviewer' };
+    const receipt = { ...args, session_id: 'agent:design-reviewer:card-a', previous_segment_version: 2, segment_version: 3,
+      previous_segment_id: '22222222-2222-4222-8222-222222222222', segment_id: '33333333-3333-4333-8333-333333333333' };
+    expect(JSON.stringify(presentToolCall(callEnvelope(tool, args)).headline)).toContain(args.agent_name);
+    const selected = present(tool, receipt);
+    expect(selected.outcome).toBe('Selected segment 3 · No launch');
+    for (const value of Object.values(receipt)) expect(details(selected)).toContain(String(value));
+    expect(present(tool, args).outcome).toBe('Presentation unavailable');
+    for (const invalid of [
+      { previous_segment_id: '' }, { segment_id: '' }, { segment_id: receipt.previous_segment_id },
+      { segment_id: '33333333-3333-1333-8333-333333333333' },
+      { previous_segment_version: 0, segment_version: 1 }, { previous_segment_version: 1 },
+      { previous_segment_version: 1.5, segment_version: 2.5 },
+      { previous_segment_version: Number.MAX_SAFE_INTEGER, segment_version: Number.MAX_SAFE_INTEGER + 1 },
+      { session_id: 'agent:manager:card-a' }, { session_id: 'agent:design-reviewer:card-b' },
+      { card_id: 'project', session_id: 'agent:design-reviewer:project' },
+      { card_id: 'global', session_id: 'agent:design-reviewer:global' },
+      { agent_name: 'Invalid', session_id: 'agent:Invalid:card-a' }, { unexpected: true },
+    ]) {
+      expect(present(tool, { ...receipt, ...invalid })).toMatchObject({
+        status: 'error', outcome: 'Presentation unavailable', sections: [],
+      });
+    }
+    expect(present(tool, undefined, false).outcome).toBe('Failed');
+    expect(present(tool, { outcome_unknown: true }, false).outcome).toBe('Effects uncertain');
+    const context = present('read_agent_session', { section: 'context', context: { total: 1, returned: 1, next: null,
+      position: { item_index: 0, item_byte_offset: 0 }, items: [{ kind: 'restarted', source_version: 2, protected_prompts: [], required_model_facts: {} }] } });
+    expect(details(context)).toContain('Conversation restarted');
+    expect(details(context)).not.toContain('summary');
+  });
   it.each([
     ['navigate_workspace', { intent: 'navigate_workspace' }],
     ['navigate_workspace', { intent: 'navigate_workspace', target: { kind: 'card', id: 'card-a', extra: true } }],
@@ -108,7 +140,7 @@ describe('current family semantic authority', () => {
     expect(details(unavailable)).toContain('authored_record');
   });
   it('owns every actual tool through one full-envelope presenter', () => {
-    const names = ['activate_card','apply_patch','cancel_card','create_card','delete_card','diff_card_versions','edit','edit_card','emit_result','get_card','get_card_version','get_status','get_tree','glob','grep','kill_process','list_agent_sessions','list_card_versions','list_cards','list_processes_tool','mcp_tool_call','navigate_back','navigate_workspace','pause_runtime','queue_notification','read','read_agent_session','read_control_actions','read_record_version','read_runtime_errors','read_runtime_events','reconfigure','reopen_card','restart_server','resume_runtime','run_command','show_config','skill','start_project','stop_project','wait_process','webfetch','websearch','write'];
+    const names = ['activate_card','apply_patch','cancel_card','create_card','delete_card','diff_card_versions','edit','edit_card','emit_result','get_card','get_card_version','get_status','get_tree','glob','grep','kill_process','list_agent_sessions','list_card_versions','list_cards','list_processes_tool','mcp_tool_call','navigate_back','navigate_workspace','pause_runtime','queue_notification','read','read_agent_session','read_control_actions','read_record_version','read_runtime_errors','read_runtime_events','reconfigure','reopen_card','restart_child_conversation','restart_server','resume_runtime','run_command','show_config','skill','start_project','stop_project','wait_process','webfetch','websearch','write'];
     names.push('view_image', 'mcp_server_control', 'mcp_tools', 'mcp_server_register', 'mcp_server_replace', 'mcp_server_unregister', 'mcp_server_set_scope', 'mcp_servers', 'mcp_catalog_refresh');
     names.push('list_observed_collections', 'query_observed_collections');
     names.push('checkpoint_source', 'resolve_workspace_url');

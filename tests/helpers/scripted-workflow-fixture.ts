@@ -1,7 +1,11 @@
-import type { ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { NO_FRESHNESS_EFFECTS, type ProviderTurnCompletion } from '../../src/contracts/index.js';
+import { MemoryCandidateAvailability } from '../../src/agents/candidate-availability.js';
+import { InvocationService } from '../../src/agents/invocation-service.js';
+import { createInvocationServiceProvider } from '../../src/application/invocation-service-provider.js';
+import type { ConversationFileContext } from '../../src/persistence/conversation-file.js';
 import { TEST_SELECTED_CONFIG_PATH } from './workspace-selected-config.js';
 import { expect } from '@jest/globals';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -27,6 +31,84 @@ import { scriptedAdmissionProvider, testAutonomousCompaction } from './llm-test-
 import type { SummarizerProviderPort } from '../../src/runtime/actors/compaction/summarizer.js';
 import { testApplicationFatalPort } from './test-application-fatal-port.js';
 import { publishTestProjectRuntime } from './initial-project-fixture.js';
+import { cardAgentSessionId, type ConversationSessionId } from '../../src/schemas/index.js';
+import { readConversationCatalog } from '../../src/persistence/conversation-file.js';
+import {
+  cardAcceptedRecordFile, cardConversationVersionFile, cardConversationVersionIndexFile,
+  cardHeadFile, cardHistoryFile, cardMailboxFile, cardRecordHeadFile,
+  noticeCursorFile, projectNoticesFile, providerExchangeFile,
+} from '../../src/persistence/layout.js';
+import { AgentConversationResponseSchema, ConversationVersionContentResponseSchema } from '../../src/contracts/operator-api-agents.js';
+import { appOrigin, startProductionApp, writeProductionConfig } from './production-composition-e2e.js';
+
+// Only exact selected files, including all previously indexed bodies of the target.
+export function restartWitness(f: ScriptedWorkflowFixture, card: string, target: string, work: string) {
+  const paths = [work, projectNoticesFile(f.root)];
+  function include(id: string, agents: string[]) {
+    const head = cardHeadFile(f.root, id);
+    const { ordinary, pending } = JSON.parse(readFileSync(head, 'utf8'));
+    paths.push(head, cardHistoryFile(f.root, id, ordinary.entry_id),
+      ...pending.map((key: string) => cardMailboxFile(f.root, id, key)));
+    for (const filename of ['brief.md', 'status.md', 'plan.md', 'design-review.md', 'review.md'] as const) {
+      if (agents.length === 1 && filename !== 'brief.md' && filename !== 'status.md') continue;
+      const path = cardRecordHeadFile(f.root, id, { filename });
+      paths.push(path);
+      if (existsSync(path)) {
+        const { accepted } = JSON.parse(readFileSync(path, 'utf8'));
+        if (accepted) paths.push(cardAcceptedRecordFile(f.root, id, accepted.entry_id));
+      }
+    }
+    for (const agent of agents) {
+      const session = cardAgentSessionId(agent, id);
+      paths.push(noticeCursorFile(f.root, session), providerExchangeFile(f.root, session));
+      if (id !== card || agent !== target) paths.push(cardConversationVersionIndexFile(f.root, id, agent));
+      for (const { filename } of readConversationCatalog(f.root, session).versions)
+        paths.push(cardConversationVersionFile(f.root, id, agent, filename));
+    }
+  }
+  include(card, target === 'executor' ? ['executor'] : ['planner', 'design-reviewer', 'manager', 'reviewer']);
+  for (const child of f.cards.read(card)!.active_child_order) include(child, ['executor']);
+  const bytes = paths.map(path => existsSync(path) ? readFileSync(path) : null);
+  return () => paths.forEach((path, i) => {
+    const prior = bytes[i];
+    expect({ path, unchanged: prior ? readFileSync(path).equals(prior) : !existsSync(path) })
+      .toEqual({ path, unchanged: true });
+  });
+}
+
+export async function inspectRestart(f: ScriptedWorkflowFixture, session: ConversationSessionId) {
+  await f.close();
+  const catalog = readConversationCatalog(f.root, session);
+  const token = 'isolated-restart-test';
+  const app = await startProductionApp(f.root, token);
+  try {
+    const runtime = app.server.runtimeApplication.runtimeApi;
+    expect(runtime.getStatus().status).toBe('stopped');
+    expect(runtime.getRuntimeState()).toBeNull();
+    const base = `${appOrigin(app)}/api/agents/${encodeURIComponent(session)}/conversation`;
+    const get = async (suffix: string) => {
+      const response = await fetch(base + suffix, { headers: { authorization: `Bearer ${token}` } });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const current = AgentConversationResponseSchema.parse(await get(''));
+    expect(current).toMatchObject({
+      segment_id: catalog.versions.at(-1)!.entry_id, segment_version: catalog.currentVersion,
+      segment_context: { kind: 'restarted', source_version: catalog.currentVersion! - 1,
+        timeline: { source_segment_id: catalog.versions.at(-2)!.entry_id, retained_entry_count: 0 } },
+    });
+    const history = [];
+    for (const { version, entry_id } of catalog.versions) {
+      const exact = ConversationVersionContentResponseSchema.parse(await get(`/versions/${version}`));
+      expect(exact).toMatchObject({ version, entry_id, session_id: session });
+      history.push(exact);
+    }
+    expect(history.at(-1)!.entries).toEqual([]);
+    return { current, history };
+  } finally {
+    await app.stop();
+  }
+}
 
 export type Step = {
   node: string;
@@ -62,6 +144,8 @@ export interface ScriptedWorkflowFixture {
   childProcesses(cardId: string): import('../../src/runtime/process-runner.js').ProcessRecord[];
   launch(): Promise<CardActivationOwner>;
   readonly atEnd: Promise<void>;
+  close(): Promise<void>;
+  checkScript(): void;
   script(next: Step[]): void;
   record(
     name: string,
@@ -73,20 +157,26 @@ export interface ScriptedWorkflowFixture {
 export function scriptedWorkflowFixture(
   initial: Step[],
   projectBrief: string,
-  { freshInit, summarizerProvider = testAutonomousCompaction.summarizerProvider }: {
+  { freshInit, existingRoot, refusalPort, changes, shouldCompact,
+    summarizerProvider = testAutonomousCompaction.summarizerProvider }: {
     freshInit?: boolean;
+    existingRoot?: string;
+    refusalPort?: number;
+    changes?: ConversationFileContext['changes'];
+    shouldCompact?: (input: PreparedLlmInvocationInput) => boolean;
     summarizerProvider?: SummarizerProviderPort;
   } = {},
 ): ScriptedWorkflowFixture {
-  const root = mkdtempSync(join(tmpdir(), `lean-flow-`));
+  const root = existingRoot ?? mkdtempSync(join(tmpdir(), `lean-flow-`));
+  const installed = freshInit || existingRoot !== undefined;
   const template = resolveSystemTemplate('lean');
-  const selectedConfigPath = freshInit ? join(root, '.saivage/saivage.yaml') : TEST_SELECTED_CONFIG_PATH;
+  const selectedConfigPath = installed ? join(root, '.saivage/saivage.yaml') : TEST_SELECTED_CONFIG_PATH;
   if (freshInit) {
     execFileSync(process.execPath, [resolve('dist/src/cli.js'), 'init'], {
       cwd: root, timeout: 30000,
     });
   }
-  const source = freshInit
+  const source = installed
     ? createResolvedConfigAuthority({ path: selectedConfigPath, projectRoot: root, interpolationEnvironment: {} }).loadEffective().config
     : template.config;
   const models = structuredClone(TEST_SAIVAGE_CONFIG.models);
@@ -102,18 +192,28 @@ export function scriptedWorkflowFixture(
     transportProtocol: 'openai-responses',
     imageInput: true,
   };
-  const compiled = compileProjectWorkflows(config, freshInit
+  if (refusalPort !== undefined) {
+    config.providers.test!.baseUrl = `http://127.0.0.1:${refusalPort}/v1`;
+    config.providers.test!.apiKey = 'synthetic-only';
+    if (freshInit) writeProductionConfig(root, config, 'project');
+  }
+  const compiled = compileProjectWorkflows(config, installed
     ? { projectRoot: root }
     : { defaultPromptRoot: template.promptRoot });
-  if (!freshInit) publishTestProjectRuntime(root, compiled);
+  if (!installed) publishTestProjectRuntime(root, compiled);
   const cards = new CardService(root, compiled);
-  cards.acceptRecord(
+  if (!existingRoot) cards.acceptRecord(
     'project',
     'brief.md',
     projectBrief,
     { kind: 'agent', agent: 'analyst' },
   );
   const registry = new ProviderRegistry(config);
+  const refusal = refusalPort === undefined ? undefined : createInvocationServiceProvider(
+    new InvocationService({ projectRoot: root, registry,
+      candidateAvailability: new MemoryCandidateAvailability(), freshness: NO_FRESHNESS_EFFECTS }),
+    root,
+  );
   const workflows = bindRuntimeWorkflows(
     compiled,
     new ModelRouter(registry),
@@ -133,6 +233,10 @@ export function scriptedWorkflowFixture(
   });
   const supervisor = createSupervisorRuntimeApi({
     ...testAutonomousCompaction,
+    ...(shouldCompact && {
+      compactor: { ...testAutonomousCompaction.compactor, shouldCompact },
+      compactionConfig: { ...testAutonomousCompaction.compactionConfig, tail_fraction: 0 },
+    }),
     summarizerProvider,
     workflows,
     selectedConfigPath, projectRoot: root,
@@ -140,8 +244,10 @@ export function scriptedWorkflowFixture(
     retrieval: createObservedCollections(root),
     fatalPort: testApplicationFatalPort,
     runtimeGate: new RuntimeGate(),
-    provider: scriptedAdmissionProvider(
-      async (input: PreparedLlmInvocationInput, signal: AbortSignal) => {
+    provider: {
+      projectProviderExchange: refusal?.projectProviderExchange,
+      ...scriptedAdmissionProvider(
+      async (input: PreparedLlmInvocationInput, signal, publish, attemptIndex, observeWait) => {
         requests.push(input);
         const directory = process.env.SAIVAGE_TEST_COMPOSITION_EVIDENCE;
         if (directory) {
@@ -164,6 +270,17 @@ export function scriptedWorkflowFixture(
           if (scriptFailure) throw scriptFailure;
           expect(selectedNode(input)).toEqual({ card: step.card ?? 'project', node: step.node });
           await step.before?.(input, signal);
+          if (step.tool === 'fixture-policy-refusal') {
+            if (!refusal) throw new Error('Missing local refusal provider');
+            if (input.routePass.kind === 'ordinary') {
+              const admission = await refusal.preparePrimaryRequestAdmission(input, signal);
+              if (admission.kind !== 'admitted') throw new Error('Expected ordinary admission');
+              return refusal.executeAdmittedWithRecovery(admission, publish, signal, observeWait);
+            }
+            const pinned = await refusal.preflightPinnedContentPolicyRequest(input, signal);
+            if (pinned.kind !== 'admitted') throw new Error('Expected pinned admission');
+            return refusal.executePinnedContentPolicyRequest(pinned, { attemptIndex }, publish, signal, observeWait);
+          }
           args = typeof step.args === 'function' ? step.args(input) : step.args;
         } catch (error) {
           if (!signal.aborted) scriptFailure = error;
@@ -187,8 +304,8 @@ export function scriptedWorkflowFixture(
           provider_exchanges: [],
         } satisfies ProviderTurnCompletion;
       },
-    ),
-    conversations: { projectRoot: root },
+    ) },
+    conversations: { projectRoot: root, changes },
     freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
     processRunner: processes.processRunner,
     runtimeProcessRootScope: processes.runtimeProcessRootScope,
@@ -235,14 +352,15 @@ export function scriptedWorkflowFixture(
       if (result.kind !== 'found') throw new Error('Missing card');
       return result.value.projection;
     },
+    checkScript() {
+      if (scriptFailure) throw scriptFailure;
+      expect(cursor).toBe(steps.length);
+    },
+    async close() {
+      await supervisor.cleanupForApplicationStop();
+    },
     async cleanup() {
-      if (started) await supervisor.stopProject();
-      await processes.processRunner.terminateScopeTree({
-        rootScope: processes.runtimeProcessRootScope,
-        categories: ['runtime_card'],
-        reason: 'test cleanup',
-        graceMs: 50,
-      });
+      await this.close();
       rmSync(root, { recursive: true, force: true });
     },
   };

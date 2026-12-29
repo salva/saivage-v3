@@ -1,4 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
+import { deriveRestartedContext } from '../../src/contracts/conversation-validation.js';
+import { buildContentPolicyRefusalMessage } from '../../src/runtime/actors/content-policy-messages.js';
+import { MODEL_RECOVERY_NOTICE_TEXT, restartedContextSchema } from '../../src/schemas/index.js';
 
 import { deriveRequiredModelFacts, validateAtomicCoveredSourcePrefix, validateCompactedHistorySuccessor, validateConversation } from '../../src/contracts/conversation-validation.js';
 import { RESPONSES_A, responsesBundle, responsesTurn } from '../helpers/responses-producer-fixture.js';
@@ -310,7 +313,7 @@ describe('canonical conversation validation', () => {
 
   it('materializes self-contained compacted history and inherited open round on read', () => {
     const history = validHistory() as CompactedHistory;
-    const conversation = validateConversation(SESSION, [], { markerId: 'activation', inputId: INPUT, activeSegmentKind: 'initial', startOrdinal: 0 }, { id: GENESIS_ID, timestamp: '2026-08-18T00:00:00.000Z', history, sourceVersion: 3, coveredThroughMessageId: activation().id });
+    const conversation = validateConversation(SESSION, [], { markerId: 'activation', inputId: INPUT, activeSegmentKind: 'initial', startOrdinal: 0 }, { id: GENESIS_ID, timestamp: '2026-08-18T00:00:00.000Z', history, sourceVersion: 3, latestRestartVersion: null, coveredThroughMessageId: activation().id });
     expect(conversation.effectiveCompactedHistory).toEqual(history);
     expect(conversation.rounds[0]!.rows).toEqual([]);
     expect(conversation.effectiveRequiredModelFacts).toEqual(history.requiredModelFacts);
@@ -324,6 +327,45 @@ describe('canonical conversation validation', () => {
     }
   });
 
+  it('folds terminal safety facts at restart without inheriting record observations, private responses or an activation', () => {
+    const child = 'agent:planner:card-a';
+    const prior = validHistory();
+    const marker = activation('next', GENESIS_ID);
+    const observed: AgentMessage = { ...observationRow('observed', [observation('brief.md', 1)]), session_id: child };
+    const refusal = buildContentPolicyRefusalMessage({
+      sessionId: child, sourceInputId: GENESIS_ID, candidate: { provider: 'test', account: null, model: 'test' }, providerResponse: 'private-response',
+    });
+    const rows: AgentMessage[] = [
+      { ...marker, session_id: child, content: marker.content.replace('project', 'card-a') },
+      observed,
+      agentMessageSchema.parse({ ...marker, session_id: child, id: `${GENESIS_ID}:model-recovered`,
+        kind: 'model_recovered', context_policy: STRUCTURAL_ROW_POLICY.model_recovery_notice, content: MODEL_RECOVERY_NOTICE_TEXT }),
+      refusal,
+    ];
+    const seed = { id: INPUT, timestamp: marker.timestamp, sourceVersion: 2, latestRestartVersion: null, coveredThroughMessageId: 'old', history: prior };
+    const source = validateConversation(child, rows, undefined, seed);
+    expect(source.effectiveRequiredModelFacts.latestRecordObservations).toHaveLength(1);
+    expect(source.effectiveRequiredModelFacts.latestRecovery).toEqual(prior.requiredModelFacts.latestRecovery);
+    const retained = deriveRestartedContext(source);
+    expect(retained.requiredModelFacts).toEqual({
+      latestRecordObservations: [],
+      latestRecovery: { sourceMessageId: rows[2]!.id, activationInputId: GENESIS_ID },
+      latestContentPolicyRefusal: { markerId: refusal.id, activationInputId: GENESIS_ID },
+    });
+    expect(JSON.stringify(retained)).not.toContain('private-response');
+    const restart = { sourceVersion: 3, retained };
+    const empty = validateConversation(child, [], undefined, restart);
+    expect(empty).toMatchObject({segmentVersion: 4, latestRestartVersion: 4, rounds: [], effectiveRequiredModelFacts: retained.requiredModelFacts});
+    expect(deriveRestartedContext(empty)).toEqual(retained);
+    expect(validateConversation(child, [observed], undefined, restart).effectiveRequiredModelFacts.latestRecordObservations[0]!.source.segmentVersion).toBe(4);
+    expect(() => restartedContextSchema.parse({...retained, requiredModelFacts: source.effectiveRequiredModelFacts})).toThrow();
+    expect(() => validateConversation(child, [], {markerId:'old', inputId:INPUT, activeSegmentKind:'initial', startOrdinal:0}, restart)).toThrow();
+    expect(() => validateConversation(SESSION, [], undefined, restart)).toThrow();
+    expect(() => validateConversation(child, [refusal], undefined, restart)).toThrow(/disjoint/);
+    expect(() => deriveRestartedContext(validateConversation(child, [...rows.slice(0, -1), {...refusal, id:'bad'}]))).toThrow(/canonical identity/);
+    expect(() => deriveRestartedContext(validateConversation(child, [...rows, {...text('late'), session_id:child}]))).toThrow(/terminal/);
+  });
+
   it('strictly validates protected-list sessions, ids, coordinates, policies, and suffix disjointness at current read', () => {
     const first = protectedText('protected-a', 'instruction a');
     const second = protectedText('protected-b', 'instruction b');
@@ -331,7 +373,7 @@ describe('canonical conversation validation', () => {
       { source: { segmentVersion: 1, rowIndex: 2 }, message: first },
       { source: { segmentVersion: 2, rowIndex: 0 }, message: second },
     ]);
-    const seed = (history: CompactedHistory) => ({ id: GENESIS_ID, timestamp: '2026-08-18T00:00:00.000Z', history, sourceVersion: 3, coveredThroughMessageId: second.id } as const);
+    const seed = (history: CompactedHistory) => ({ id: GENESIS_ID, timestamp: '2026-08-18T00:00:00.000Z', history, sourceVersion: 3, latestRestartVersion: null, coveredThroughMessageId: second.id } as const);
     expect(validateConversation(SESSION, [], undefined, seed(valid)).effectiveCompactedHistory?.protectedPrompts).toHaveLength(2);
 
     const wrongSession = protectedText('protected-other-session', 'instruction', 'agent:planner:card-a');
@@ -471,7 +513,7 @@ describe('record observation source derivation', () => {
     }];
     bundle[2] = agentMessageSchema.parse(result);
     const rows = [a, b, ac, activation(), ...bundle];
-    const source = validateConversation(SESSION, rows, undefined, { id: GENESIS_ID, timestamp: '2026-08-18T00:00:00.000Z', sourceVersion: 3, coveredThroughMessageId: inheritedB.source.messageId, history });
+    const source = validateConversation(SESSION, rows, undefined, { id: GENESIS_ID, timestamp: '2026-08-18T00:00:00.000Z', sourceVersion: 3, latestRestartVersion: null, coveredThroughMessageId: inheritedB.source.messageId, history });
     expect(source.segmentVersion).toBe(4);
     expect(source.effectiveRequiredModelFacts.latestRecordObservations).toEqual([fact(b, 1, 4), fact(ac, 2, 4), fact(ac, 2, 4, 1)]);
     const coveredRows = [a];

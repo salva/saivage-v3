@@ -1162,10 +1162,13 @@ and capture URLs do not mark global bytes. Operational callbacks and process-own
 capture parents retain their separate global and root-valued authority;
 commissioned Git source filters do not become whole-project dependencies.
 The minimum current compacted-genesis timestamp across unique configured card
-sessions is the card horizon; an empty set, empty session or ordinary genesis
+sessions is the card horizon; an empty set, empty session or ordinary or restarted genesis
 gives no horizon and protects that card's whole work area. Its content can still
 mark concrete paths in another specific card. Eligibility uses mtime against the
 horizon and optional cutoff, while ctime remains part of fresh identity checks.
+`readWorkGcConversation` projects retained instruction contents and later
+semantic rows from a restart, with no summary or horizon until compaction.
+References left only in earlier segments no longer mark even another card's files.
 
 `collectWorkGarbage` joins each candidate's physical owner to the fresh map only
 at final selection, for preview (including offline listing) and delete alike.
@@ -1825,8 +1828,15 @@ known partial stopped-descendant prefix is valid for a genuinely new attempt.
 Ordinary Stop can leave durable running for later Run recovery. No multi-card
 transaction, actor reconstruction, graph-position recovery or automatic Run exists.
 
-Ordinary conversations/evidence write only under durable running card ownership;
-urgent recovery joins summary/evidence before stopped publication. Thus running
+Ordinary card dialogue and provider evidence require durable running card
+ownership; urgent recovery joins summary/evidence before stopped publication.
+One explicit parent operation can publish a successor on an inactive child.
+`PlannerChildControlPort.restartChildConversation` in the Supervisor's
+`boundParentControl` checks the open running parent, executing node, session
+and compiled authority before target I/O. It excludes any child owner, checks
+fresh membership, status, reached-card grant and `cardSessionAgentNames`,
+then synchronously calls `restartConversation` under `publish(parent,…)`.
+It creates no child owner or evidence writer. Thus running
 chain/configured globals/app log explain interruption-suspect writers, **not** a
 narrower startup read scope or host/storage-loss completeness proof. Strict existing
 stopped-session reads still occur; they do not gain corrective appends. Recovery is
@@ -1996,7 +2006,7 @@ or rewriting survivors.
 | --- | --- |
 | `card-files.ts` | Card head selects ordinary/tombstone predecessor document plus current-only mailbox UUIDs; exact current read does not traverse old history. |
 | `authored-record-files.ts` | Record head selects sole draft/baseline/latest acceptance; exact accepted predecessors are consecutive documents, independent of mutable revision. |
-| `conversation-file.ts` | Exact cumulative index selects self-contained ordinary/compacted segments; shared loader distinguishes growing current from immutable historical. |
+| `conversation-file.ts` | Exact cumulative index selects self-contained ordinary, compacted or restarted segments; shared loader distinguishes growing current from immutable historical. |
 | `app-log.ts` | Complete strict event/control/external-receipt union and duplicate-ID validation before query filtering. |
 | `provider-exchange-log.ts` | One strict stream per canonical session across segments; validates primary/internal-summary IDs, then latest primary by time/attempt, earlier physical tie. |
 | `card-execution-log.ts` | Lazy execution format 3 entry/spawn/known finish/output associations and exact declared captures/artifacts; incomplete not live/replay state, no startup scan. |
@@ -2053,7 +2063,7 @@ free-draft recovery or seed-provenance inference exists.
 
 #### Conversation policy and format boundaries
 
-Conversation 16 stores producer choices, not what a model has seen.
+Conversation 17 stores producer choices, not what a model has seen.
 `schemas/context-policy.ts` owns optional `show_once` spans and their
 text-relative check. `agentMessageSchema` in `schemas/validators.ts` applies
 it on incoming append and strict consumption, including protected messages.
@@ -2289,7 +2299,7 @@ remain excerpts. Counts and source-order endpoints disclose selected-tail scope,
 not lifetime coverage or a snapshot. Inherited synthesized notices never enter
 diagnostics; exact `message_id` lookup can inspect either an actual row or a
 labeled synthesized notice with unavailable original event metadata. Default
-messages, compacted context and exact-entry details retain lossless slicing;
+messages, compacted or restarted context and exact-entry details retain lossless slicing;
 UI/full transcripts and strict consumed-state validation are unchanged. Scalar summary/
 workflow rejects position; historical children page stored carrier without live-child
 claims. Plain text/diffs use their own slices. These tool pages do not change
@@ -2337,7 +2347,7 @@ The primary walk separates prepared roles, configured user instructions,
 other runtime roles and each tool name. It spans protected history and the
 uncovered suffix, never a private group. Bookkeeping uses intact rows even
 when projection drops an empty standalone copy. The actual emitted dynamic
-count locates supplements; only emitted history needs a boundary. A result
+count locates supplements; only emitted non-dynamic context needs a boundary. A result
 keeps its pair and merges guidance removal with any process URL projection
 before transient hashing. Each changed coverage gets a fresh walk before
 estimation, fingerprinting and exact adapter admission, not a remembered
@@ -2390,8 +2400,9 @@ split; its ranges do not suppress a later complete occurrence. Labels and
 any added interpretation count in the actual serializer probe.
 
 Primary composition orders stable blocks, the optional project notice block,
-fresh record blocks, any current accepted-record supplements,
-one provenance boundary when non-dynamic context exists,
+fresh record blocks, any current accepted-record supplements, the conditional
+covered receipt, one provenance boundary when non-dynamic context exists,
+the latest restart warning if applicable,
 accumulated history, newest recovery/refusal facts, retained instructions and uncovered
 suffix. Record-observation bookkeeping remains internal to preparation and strict
 successor validation, with separate operator audit and explicit session-inspection
@@ -2399,6 +2410,18 @@ access; it is not synthesized into primary or summarizer requests. Ordinary refr
 reads do not change preceding retained history. Actual tool/prompt content, including
 requested inspection data, retains its normal projection. Structural preparation
 snapshots never reenter context.
+
+`llm-actor.ts` selects a direct primary refusal only for an open autonomous
+continuation with `restart_child_conversation` in its compiled tools (shipped
+Lean Manager). The validated final read pairs the parked turn's input and
+slot with the executed `activate_card` result, including before later skipped
+waves. It checks the immediate child, session and marker locator. Only the
+result row ID, card ID and safe typed result travel to that next live input.
+An uncovered result uses ordinary tool projection alone. Otherwise
+`composeContextProjection` quotes the return as user data keyed by row ID,
+not an unmatched tool result. This substitute is not refine input, a new
+history row, a GC root or interruption recovery. Completion drops it before
+any further continuation.
 
 `bootstrapContextSupplier` passes the prior and current observations to
 `renderRecordPrompt` in `src/runtime/records/record-prompt-content.ts`.
@@ -2507,7 +2530,7 @@ owners separate choosing a cut, constructing a proposal and publishing it.
    facts and physical suffix, publishes the segment and only then selects it
    in the cumulative index. Unknown publication permits no follow-up.
 
-The new compacted genesis is the next operation's sole prior-history input:
+The compacted genesis supplies the next operation's inherited history:
 `summaryText`, ordered `protectedPrompts`, newest recovery/refusal slots,
 descriptor-only `latestRecordObservations`, exact source/cutoff and
 between-rounds or inherited-open continuation. Current projection never
@@ -2562,7 +2585,24 @@ ranges, without replaying covered rows. The fold replaces the prose in full.
 Even a valid replacement can drop the notice; the cutoff records coverage,
 not which conclusions or warnings survived.
 
+Restart instead derives protection and the latest recovery and refusal
+facts over the entire validated current input. It refuses unanswered calls.
+`conversation-file.ts` publishes a fresh genesis-only segment, then replaces
+the cumulative index through its previous slot. Only selection makes the
+successor current. No tail, open round, summary or record observations cross.
+Refine therefore starts without prior prose and record preparation can feed
+unchanged selections again. The parsed catalog through the selected entry
+supplies `latestRestartVersion` even after further compaction; the projector
+uses it for one stable system warning without reading predecessor bodies.
+
 ### Request plans and exact admission
+
+The same logical input retains its direct refusal selection through refresh,
+preventive compaction, local admission, authoritative recovery and pinned
+retry. Fresh, prospective (including omission) and published projections
+all condition the quote on actual coverage. It counts before fingerprinting,
+reduction tests, hard limits and serialization. A candidate that cannot fit
+doesn't qualify by dropping it. No delivery or later recall is guaranteed.
 
 Actor weights and provider wire admission are separate. Candidate builder maps
 ordered projection once, serializes canonical body, hashes and estimates
@@ -3021,7 +3061,7 @@ private row and emits only allowlisted metadata in `AgentConversationEntrySchema
 Current, historical, exact-message and diagnostic readers reuse that boundary;
 reopen requires no credential lookup and does not relax operator authentication.
 Model and summary input use fixed synthetic text and the locator, not the body;
-compacted refusal facts retain identities for the synthesized notice, not a copy
+inherited refusal facts retain identities for the synthesized notice, not a copy
 of the original marker. The rendered timeline also uses fixed text and locator.
 
 Successful navigation data is independently parsed against the strict shared
@@ -3166,7 +3206,7 @@ neither establish a full baseline nor clear list feedback.
 ### Selected conversation
 
 `conversation-file.ts` exposes the first envelope's non-genesis row count
-from the existing validated read. For compacted segments,
+from the existing validated read. For compacted and restarted segments,
 `agent-conversation-read-model.ts` excludes private rows from that count,
 looks up the direct source UUID in the selected index and identifies any
 inherited notices before cursor slicing. `agent-operator-read-model.ts`
@@ -3202,8 +3242,13 @@ predecessor at the older edge, without changing selection or opening another
 subscription. Replacement, departure and authorization loss invalidate the
 request; ordinary appends to the same page do not.
 
-`conversation-window.ts` checks session, predecessor ordinal and UUID, then
-compares every public row after the covered-through ID with the successor's
+`SelectedSegmentContext.vue` distinguishes restart from compaction even
+without messages. `conversation-window.ts` checks session, predecessor
+ordinal and UUID. Restart has zero retained entries and no cutoff: the
+complete physical public source contributes, even when empty. Live replacement
+detaches the former page until an exact source read verifies it extends the
+observed prefix. For compaction the window compares every public row after
+the covered-through ID with the successor's
 retained prefix, in order and by value. A live direct successor can keep the
 verified window immediately. If the former page may lack final appends, the
 pane shows the successor alone and requests the exact source once. Reattaching
@@ -3364,18 +3409,18 @@ For `runtime.gcWork` and `runtime.gcWorkStatus`, see the
 <!-- saivage:operator-routes:start -->
 | Route | Purpose | Source |
 |---|---|---|
-| `GET /api/agents` | Active compiled-workflow session summaries. | `src/contracts/operator-api-agents.ts:571` |
-| `GET /api/agents/:id` | Exact known session detail: summary and nullable provider wait. | `src/contracts/operator-api-agents.ts:583` |
-| `GET /api/cards/:id/agent-sessions` | One active card's session summaries. | `src/contracts/operator-api-agents.ts:638` |
+| `GET /api/agents` | Active compiled-workflow session summaries. | `src/contracts/operator-api-agents.ts:591` |
+| `GET /api/agents/:id` | Exact known session detail: summary and nullable provider wait. | `src/contracts/operator-api-agents.ts:603` |
+| `GET /api/cards/:id/agent-sessions` | One active card's session summaries. | `src/contracts/operator-api-agents.ts:658` |
 | `GET /api/cards/:id/executions` | Bounded chronological non-LLM execution rows. | `src/contracts/operator-api-executions.ts:139` |
 | `GET /api/cards/:id/executions/:invocationId` | Exact invocation evidence, not liveness. | `src/contracts/operator-api-executions.ts:163` |
 | `GET /api/cards/:id/executions/:invocationId/files/:fileKey` | Selected bounded Files text and source; the attachment uses the same text. | `src/contracts/operator-api-executions.ts:268` |
 | `GET /api/cards/:id/executions/:invocationId/files/:fileKey/download` | Same confidential text as attachment. | `src/contracts/operator-api-executions.ts:286` |
-| `GET /api/agents/:id/conversation` | Current segment with exact segment cursor. | `src/contracts/operator-api-agents.ts:654` |
-| `GET /api/agents/:id/current-instructions` | All matching loaded static bindings. | `src/contracts/operator-api-agents.ts:553` |
-| `GET /api/agents/:id/conversation/versions` | Indexed segment catalog. | `src/contracts/operator-api-agents.ts:599` |
-| `GET /api/agents/:id/conversation/versions/:version` | Exact indexed segment. | `src/contracts/operator-api-agents.ts:616` |
-| `GET /api/agents/:id/llm-exchange` | Latest primary exchange. | `src/contracts/operator-api-agents.ts:673` |
+| `GET /api/agents/:id/conversation` | Current segment with exact segment cursor. | `src/contracts/operator-api-agents.ts:674` |
+| `GET /api/agents/:id/current-instructions` | All matching loaded static bindings. | `src/contracts/operator-api-agents.ts:573` |
+| `GET /api/agents/:id/conversation/versions` | Indexed segment catalog. | `src/contracts/operator-api-agents.ts:619` |
+| `GET /api/agents/:id/conversation/versions/:version` | Exact indexed segment. | `src/contracts/operator-api-agents.ts:636` |
+| `GET /api/agents/:id/llm-exchange` | Latest primary exchange. | `src/contracts/operator-api-agents.ts:693` |
 | `POST /api/auth/ws-ticket` | WebSocket ticket. | `src/contracts/operator-api-auth.ts:20` |
 | `GET /api/chat` | Configured global Analyst identity/availability. | `src/contracts/operator-api-chats.ts:105` |
 | `POST /api/chat` | Internal Analyst submission. | `src/contracts/operator-api-chats.ts:117` |
@@ -3388,7 +3433,7 @@ For `runtime.gcWork` and `runtime.gcWorkStatus`, see the
 | `GET /api/files` | Privacy-admitted listing. | `src/contracts/operator-api-files-debug.ts:348` |
 | `GET /api/files/content` | Admitted projected text. | `src/contracts/operator-api-files-debug.ts:364` |
 | `GET /api/files/image` | Fresh ordinary static raster bytes. | `src/contracts/operator-api-files-debug.ts:329` |
-| `GET /api/agents/:id/conversation/images` | Exact descriptor-selected recorded occurrence. | `src/contracts/operator-api-agents.ts:525` |
+| `GET /api/agents/:id/conversation/images` | Exact descriptor-selected recorded occurrence. | `src/contracts/operator-api-agents.ts:545` |
 | `GET /api/mcp/tools` | Server/tool hierarchy. | `src/contracts/operator-api-mcp.ts:94` |
 | `POST /api/mcp/servers/:name/start` | Start/install/complete discovery. | `src/contracts/operator-api-mcp.ts:77` |
 | `POST /api/mcp/servers/:name/stop` | Stop/join retained owner. | `src/contracts/operator-api-mcp.ts:83` |
@@ -3437,7 +3482,8 @@ compares ordered inventories in two OFF groups: `classic-typed` selects
 `resolve_workspace_url` after `read` for Planner, Executor and Reviewer.
 Relative to `classic-typed`, `lean` keeps Analyst, Oversight,
 Executor and Reviewer, duplicates the Reviewer inventory for Design Reviewer,
-gives Manager the Planner inventory and removes `create_card`, `edit_card`,
+gives Manager the Planner inventory plus `restart_child_conversation`
+immediately after `reopen_card`, and removes `create_card`, `edit_card`,
 `cancel_card`, `activate_card` and `reopen_card` from Lean Planner. Thus no
 tool is exclusive to the `planner` identity across bundles. Equal tool names
 do not imply equal resource grants.
@@ -3456,10 +3502,10 @@ not default grants. Shared reopen spelling never aliases scoped contracts.
 <!-- saivage:agent-tools:start -->
 | Agent | Tools | Source |
 |---|---|---|
-| `planner` | `diff_card_versions,edit,get_card,get_card_version,get_tree,glob,grep,list_card_versions,list_cards,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:235` |
-| `design-reviewer` | `diff_card_versions,edit,get_card_version,glob,grep,list_card_versions,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,skill,view_image,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:236` |
-| `manager` | `activate_card,cancel_card,create_card,diff_card_versions,edit,edit_card,get_card,get_card_version,get_tree,glob,grep,list_card_versions,list_cards,list_observed_collections,query_observed_collections,read,read_record_version,reopen_card,resolve_workspace_url,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:237` |
-| `reviewer` | `diff_card_versions,edit,get_card_version,glob,grep,list_card_versions,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,skill,view_image,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:238` |
+| `planner` | `diff_card_versions,edit,get_card,get_card_version,get_tree,glob,grep,list_card_versions,list_cards,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:241` |
+| `design-reviewer` | `diff_card_versions,edit,get_card_version,glob,grep,list_card_versions,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,skill,view_image,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:242` |
+| `manager` | `activate_card,cancel_card,create_card,diff_card_versions,edit,edit_card,get_card,get_card_version,get_tree,glob,grep,list_card_versions,list_cards,list_observed_collections,query_observed_collections,read,read_record_version,reopen_card,resolve_workspace_url,restart_child_conversation,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:243` |
+| `reviewer` | `diff_card_versions,edit,get_card_version,glob,grep,list_card_versions,list_observed_collections,query_observed_collections,read,read_record_version,resolve_workspace_url,skill,view_image,webfetch,websearch,write` | `src/config/system-templates/lean/template.ts:244` |
 | `executor` | `apply_patch,diff_card_versions,edit,get_card_version,glob,grep,kill_process,list_card_versions,list_observed_collections,mcp_server_control,mcp_tool_call,mcp_tools,query_observed_collections,read,read_record_version,resolve_workspace_url,run_command,skill,view_image,wait_process,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:300` |
 | `analyst` | `apply_patch,cancel_card,create_card,delete_card,diff_card_versions,edit,get_card,get_card_version,get_status,get_tree,glob,grep,kill_process,list_agent_sessions,list_card_versions,list_cards,list_observed_collections,list_processes_tool,mcp_server_control,mcp_tool_call,mcp_tools,navigate_back,navigate_workspace,pause_runtime,query_observed_collections,queue_notification,read,read_agent_session,read_control_actions,read_record_version,read_runtime_errors,read_runtime_events,reconfigure,reopen_card,restart_server,resume_runtime,run_command,show_config,skill,start_project,stop_project,view_image,wait_process,webfetch,websearch,write` | `src/config/system-templates/classic-shared.ts:177` |
 | `oversight` | `diff_card_versions,get_card,get_card_version,get_status,get_tree,glob,grep,list_agent_sessions,list_card_versions,list_cards,list_processes_tool,queue_notification,read,read_agent_session,read_record_version,read_runtime_errors,read_runtime_events` | `src/contracts/oversight-tool-policy.ts:2` |
@@ -3481,8 +3527,8 @@ second executable catalog.
 
 <!-- saivage:value-contract:tool-identities:start -->
 ```text
-tools.shipped-role-inventories = {"groups":[{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"design-reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]},{"name":"executor","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"manager","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["lean"]},{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"executor","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["classic-typed"]}]}
-tools.projector-presenter-equality = {"gates":["projectLiveToolInvocation","projectToolInvocation"],"names":["activate_card","apply_patch","cancel_card","checkpoint_source","code_quality_javascript_eslint","code_quality_python_ruff","code_quality_typescript_eslint","create_card","delete_card","diff_card_versions","edit","edit_card","emit_result","get_card","get_card_version","get_status","get_tree","glob","grep","kill_process","list_agent_sessions","list_card_versions","list_cards","list_observed_collections","list_processes_tool","mcp_catalog_refresh","mcp_server_control","mcp_server_register","mcp_server_replace","mcp_server_set_scope","mcp_server_unregister","mcp_servers","mcp_tool_call","mcp_tools","navigate_back","navigate_workspace","pause_runtime","query_observed_collections","queue_notification","read","read_agent_session","read_control_actions","read_record_version","read_runtime_errors","read_runtime_events","reconfigure","reopen_card","resolve_workspace_url","restart_server","resume_runtime","run_command","show_config","skill","start_project","stop_project","view_image","wait_process","webfetch","websearch","write"],"sources":["KNOWN_TOOL_INVOCATION_NAMES","TOOL_PRESENTERS","shipped-role-union-plus-terminal-and-optional-mcp-and-quality"]}
+tools.shipped-role-inventories = {"groups":[{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"design-reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]},{"name":"executor","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"manager","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","restart_child_conversation","list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["lean"]},{"agents":[{"name":"analyst","tools":["create_card","reopen_card","queue_notification","get_status","start_project","pause_runtime","resume_runtime","stop_project","restart_server","navigate_workspace","navigate_back","show_config","reconfigure","read_runtime_events","read_runtime_errors","read_control_actions","list_processes_tool","list_agent_sessions","read_agent_session","cancel_card","delete_card","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"executor","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","apply_patch","run_command","wait_process","kill_process","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections","mcp_tool_call","mcp_server_control","mcp_tools"]},{"name":"oversight","tools":["get_status","list_cards","get_card","get_tree","list_card_versions","get_card_version","diff_card_versions","read_record_version","read","glob","grep","read_runtime_events","read_runtime_errors","list_processes_tool","list_agent_sessions","read_agent_session","queue_notification"]},{"name":"planner","tools":["create_card","edit_card","cancel_card","activate_card","reopen_card","list_cards","get_card","get_tree","read","resolve_workspace_url","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","list_observed_collections","query_observed_collections"]},{"name":"reviewer","tools":["read","resolve_workspace_url","view_image","write","edit","glob","grep","list_card_versions","get_card_version","diff_card_versions","read_record_version","websearch","webfetch","skill","list_observed_collections","query_observed_collections"]}],"templates":["classic-typed"]}]}
+tools.projector-presenter-equality = {"gates":["projectLiveToolInvocation","projectToolInvocation"],"names":["activate_card","apply_patch","cancel_card","checkpoint_source","code_quality_javascript_eslint","code_quality_python_ruff","code_quality_typescript_eslint","create_card","delete_card","diff_card_versions","edit","edit_card","emit_result","get_card","get_card_version","get_status","get_tree","glob","grep","kill_process","list_agent_sessions","list_card_versions","list_cards","list_observed_collections","list_processes_tool","mcp_catalog_refresh","mcp_server_control","mcp_server_register","mcp_server_replace","mcp_server_set_scope","mcp_server_unregister","mcp_servers","mcp_tool_call","mcp_tools","navigate_back","navigate_workspace","pause_runtime","query_observed_collections","queue_notification","read","read_agent_session","read_control_actions","read_record_version","read_runtime_errors","read_runtime_events","reconfigure","reopen_card","resolve_workspace_url","restart_child_conversation","restart_server","resume_runtime","run_command","show_config","skill","start_project","stop_project","view_image","wait_process","webfetch","websearch","write"],"sources":["KNOWN_TOOL_INVOCATION_NAMES","TOOL_PRESENTERS","shipped-role-union-plus-terminal-and-optional-mcp-and-quality"]}
 tools.exclusive-identities = {"analystPresenterOnly":["delete_card","navigate_back","navigate_workspace","pause_runtime","read_control_actions","reconfigure","restart_server","resume_runtime","show_config","start_project","stop_project"],"plannerOnly":[]}
 ```
 <!-- saivage:value-contract:tool-identities:end -->

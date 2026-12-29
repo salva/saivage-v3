@@ -1,7 +1,7 @@
 import type { AgentConversationEntry } from '../../api/types';
 import type { ConversationPage } from './conversation-window';
 import type { ImageContext } from '../conversation-images';
-export type TimelineRoundKind = 'pre' | 'user' | 'assistant' | 'compacted';
+export type TimelineRoundKind = 'pre' | 'user' | 'assistant' | 'compacted' | 'restarted';
 export interface ParsedRoundId { kind: TimelineRoundKind }
 export interface TimelineRow {
   key?: string;

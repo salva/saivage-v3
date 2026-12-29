@@ -262,7 +262,7 @@ describe.each(['classic-typed'] as const)('%s typed edge composition', profile =
           }) : null;
           if (history) validateCompactedHistorySuccessor({ source, sourceVersion: 1, successor: history, coveredRows });
           const genesis = history ? { id: randomUUID(), timestamp, sourceVersion: 1,
-            coveredThroughMessageId: coveredRows.at(-1)!.id, history } : undefined;
+            latestRestartVersion: null, coveredThroughMessageId: coveredRows.at(-1)!.id, history } : undefined;
           const conversation = validateConversation(session, suffix, genesis && cutoff > prior
             ? { markerId: rows[prior]!.id, inputId, activeSegmentKind: 'initial', startOrdinal: 0 }
             : undefined, genesis);

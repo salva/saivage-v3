@@ -525,7 +525,7 @@ describe('sequential contextual refine accumulator', () => {
     });
     const ordinary = text('later', 'Later ordinary work.');
     const conversation = validateConversation(SESSION, [activation(next), ordinary, b], undefined, {
-      id: next, sourceVersion: 1, timestamp: a.timestamp, coveredThroughMessageId: a.id, history: inheritedHistory,
+      id: next, sourceVersion: 1, timestamp: a.timestamp, latestRestartVersion: null, coveredThroughMessageId: a.id, history: inheritedHistory,
     });
     const subsequent = createSequentialRefineAccumulator({ ...options, conversation, inheritedHistory });
     phase = 'inherited-unchanged';

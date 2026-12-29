@@ -3,11 +3,12 @@ import { z } from 'zod';
 import { mkdirSync, readFileSync } from 'node:fs';
 
 import {
+  deriveRestartedContext,
   validateCompactedHistorySuccessor,
   validateConversation,
   validateConversationAppend,
   throwIfPublicationOutcomeUnknown,
-  type CompactedGenesisSeed,
+  type SuccessorGenesisSeed,
   type ValidatedConversation,
 } from '../contracts/index.js';
 import {
@@ -110,24 +111,32 @@ export function readWorkGcConversation(
   const genesis = z
     .object({
       format_version: z.literal(CONVERSATION_FORMAT_VERSION),
-      kind: z.enum(['ordinary_segment_genesis', 'compacted_segment_genesis']),
+      kind: z.enum([
+        'ordinary_segment_genesis',
+        'compacted_segment_genesis',
+        'restarted_segment_genesis',
+      ]),
       id: uuidV4Schema,
       entry_id: z.literal(entry.entry_id),
       session_id: z.literal(sessionId),
       segment_version: z.literal(entry.version),
       timestamp: utcTimestampSchema,
       compaction: z.unknown().optional(),
+      retained: z.unknown().optional(),
     })
     .parse(source.next().value);
   function* references(): Generator<WorkGcReference> {
-    if (genesis.kind === 'compacted_segment_genesis') {
+    if (genesis.kind !== 'ordinary_segment_genesis') {
       const history = z
-        .object({
-          summaryText: z.string(),
-          protectedPrompts: z.custom<unknown[]>(Array.isArray),
-        })
-        .parse(genesis.compaction);
-      yield { kind: 'content', value: history.summaryText };
+        .object({ protectedPrompts: z.custom<unknown[]>(Array.isArray) })
+        .parse(
+          genesis.kind === 'compacted_segment_genesis' ? genesis.compaction : genesis.retained,
+        );
+      if (genesis.kind === 'compacted_segment_genesis')
+        yield {
+          kind: 'content',
+          value: z.object({ summaryText: z.string() }).parse(genesis.compaction).summaryText,
+        };
       for (const prompt of history.protectedPrompts)
         yield {
           kind: 'content',
@@ -195,10 +204,19 @@ export class ConversationHistoricalVersionUnavailableError extends Error {
     super('Historical conversation segment unavailable.');
   }
 }
-function validationSeeds(genesis: ConversationSegmentGenesis): {
+function latestRestartVersion(index: ConversationVersionIndex, through: number): number | null {
+  for (let i = through - 1; i >= 0; i--)
+    if (index.versions[i]!.genesis.kind === 'restarted') return i + 1;
+  return null;
+}
+
+function validationSeeds(
+  genesis: ConversationSegmentGenesis,
+  index: ConversationVersionIndex,
+): {
   inherited:
     import('../contracts/conversation-validation.js').InheritedConversationActivation | undefined;
-  compacted: CompactedGenesisSeed | undefined;
+  successor: SuccessorGenesisSeed | undefined;
 } {
   const inherited =
     genesis.kind === 'compacted_segment_genesis' &&
@@ -210,17 +228,20 @@ function validationSeeds(genesis: ConversationSegmentGenesis): {
           startOrdinal: 0,
         }
       : undefined;
-  const compacted =
+  const successor =
     genesis.kind === 'compacted_segment_genesis'
       ? {
           id: genesis.id,
           timestamp: genesis.timestamp,
           history: genesis.compaction,
+          latestRestartVersion: latestRestartVersion(index, genesis.segment_version),
           sourceVersion: genesis.source.version,
           coveredThroughMessageId: genesis.source.covered_through_message_id,
         }
-      : undefined;
-  return { inherited, compacted };
+      : genesis.kind === 'restarted_segment_genesis'
+        ? { sourceVersion: genesis.source.version, retained: genesis.retained }
+        : undefined;
+  return { inherited, successor };
 }
 
 interface ConversationLocation {
@@ -342,12 +363,18 @@ function parseSegment(
   const [genesis, ...retained] = all;
   if (
     !genesis ||
-    (genesis.kind !== 'ordinary_segment_genesis' && genesis.kind !== 'compacted_segment_genesis')
+    (genesis.kind !== 'ordinary_segment_genesis' &&
+      genesis.kind !== 'compacted_segment_genesis' &&
+      genesis.kind !== 'restarted_segment_genesis')
   )
     throw new Error(`Conversation segment '${path}' must begin with exactly one genesis row.`);
   const rows: AgentMessage[] = [];
   for (const row of retained) {
-    if (row.kind === 'ordinary_segment_genesis' || row.kind === 'compacted_segment_genesis')
+    if (
+      row.kind === 'ordinary_segment_genesis' ||
+      row.kind === 'compacted_segment_genesis' ||
+      row.kind === 'restarted_segment_genesis'
+    )
       throw new Error(`Conversation segment '${path}' contains a non-initial genesis row.`);
     rows.push(row);
   }
@@ -492,24 +519,27 @@ function validateLoadedSegment(
     (genesis.kind === 'ordinary_segment_genesis') !== (entry.genesis.kind === 'ordinary')
   )
     throw new Error(`Conversation segment '${entry.filename}' does not match its index entry.`);
-  if (genesis.kind === 'compacted_segment_genesis') {
+  if (genesis.kind !== 'ordinary_segment_genesis') {
     if (
-      entry.genesis.kind !== 'compacted' ||
+      entry.genesis.kind === 'ordinary' ||
       genesis.source.version !== entry.genesis.source_version ||
       genesis.source.filename !== entry.genesis.source_filename ||
-      genesis.source.covered_through_message_id !== entry.genesis.covered_through_message_id
+      (genesis.kind === 'compacted_segment_genesis'
+        ? entry.genesis.kind !== 'compacted' ||
+          genesis.source.covered_through_message_id !== entry.genesis.covered_through_message_id
+        : entry.genesis.kind !== 'restarted' || (rows.length > 0 && !parsed.envelopeStarts.has(0)))
     )
       throw new Error(
-        `Compacted conversation segment '${entry.filename}' does not match its index genesis metadata.`,
+        `Conversation segment '${entry.filename}' does not match its index genesis metadata.`,
       );
   }
   try {
-    const { inherited, compacted } = validationSeeds(genesis);
+    const { inherited, successor } = validationSeeds(genesis, index);
     const conversation = validateConversation(
       sessionId,
       rows,
       inherited,
-      compacted,
+      successor,
       parsed.envelopeStarts,
     );
     return Object.freeze({
@@ -654,6 +684,79 @@ export function appendConversationBatch(
   }
 }
 
+export type ConversationRestartResult =
+  | { readonly kind: 'empty_catalog' | 'already_restarted' | 'outstanding_calls' }
+  | {
+      readonly kind: 'restarted';
+      readonly previous_segment_id: string;
+      readonly previous_segment_version: number;
+      readonly segment_id: string;
+      readonly segment_version: number;
+    };
+
+export function restartConversation(
+  conversations: ConversationFileContext,
+  sessionId: ConversationSessionId,
+): ConversationRestartResult {
+  const { cardId } = conversationSessionIdentity(sessionId);
+  if (cardId === null || cardId === 'project')
+    throw new Error('Only child card sessions can restart.');
+  const current = readSegment(conversations.projectRoot, sessionId);
+  if (!current) return { kind: 'empty_catalog' };
+  if (current.entry.genesis.kind === 'restarted' && !current.rows.length)
+    return { kind: 'already_restarted' };
+  if (current.conversation.outstandingCalls.length) return { kind: 'outstanding_calls' };
+
+  const target = location(conversations.projectRoot, sessionId);
+  const version = current.entry.version + 1;
+  const filename = versionFilename(version, randomUUID());
+  const entryId = randomUUID();
+  const timestamp = new Date().toISOString();
+  const entry = {
+    entry_id: entryId,
+    version,
+    filename,
+    created_at: timestamp,
+    genesis: {
+      kind: 'restarted',
+      source_version: current.entry.version,
+      source_filename: current.entry.filename,
+    },
+  } as const;
+  const next = conversationVersionIndexSchema.parse({
+    ...current.index,
+    versions: [...current.index.versions, entry],
+    current_version: version,
+    current_filename: filename,
+  });
+  const genesis = {
+    format_version: CONVERSATION_FORMAT_VERSION,
+    kind: 'restarted_segment_genesis',
+    id: randomUUID(),
+    entry_id: entryId,
+    session_id: sessionId,
+    segment_version: version,
+    timestamp,
+    source: { version: current.entry.version, filename: current.entry.filename },
+    retained: deriveRestartedContext(current.conversation),
+  } as const;
+  publishFreshFile(target.versionPath(filename), segmentEnvelope([genesis]));
+  publishIndex(target.indexPath, next, 'replacement');
+  conversations.changes?.conversationChanged({
+    session_id: sessionId,
+    segment_id: entryId,
+    segment_version: version,
+    visible_message_id: null,
+  });
+  return {
+    kind: 'restarted',
+    previous_segment_id: current.entry.entry_id,
+    previous_segment_version: current.entry.version,
+    segment_id: entryId,
+    segment_version: version,
+  };
+}
+
 interface ConversationCompactionPublication {
   readonly identity: CompactionSuccessorIdentity;
   readonly history: CompactedHistory;
@@ -698,7 +801,7 @@ export function publishCompactedConversationSegment(
   if (sourceRows[compaction.cutoffSourceIndex]?.id !== compaction.cutoffMessageId)
     throw new Error('Conversation compaction cutoff does not identify the source segment.');
   const coveredRows = sourceRows.slice(0, compaction.cutoffSourceIndex + 1);
-  const { inherited: currentInherited } = validationSeeds(current.genesis);
+  const { inherited: currentInherited } = validationSeeds(current.genesis, current.index);
   validateCompactedHistorySuccessor({
     source: current.conversation,
     sourceVersion: current.entry.version,
@@ -771,6 +874,7 @@ export function publishCompactedConversationSegment(
     id: compaction.identity.genesisId,
     timestamp,
     history: compaction.history,
+    latestRestartVersion: current.conversation.latestRestartVersion,
     sourceVersion: current.entry.version,
     coveredThroughMessageId: compaction.cutoffMessageId,
   });

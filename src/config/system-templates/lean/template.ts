@@ -25,7 +25,13 @@ function planningAgent(
     grants.push(
       { tools: ['create_card'], resources: [{ kind: 'card', scopes: ['self'] }] },
       {
-        tools: ['edit_card', 'cancel_card', 'activate_card', 'reopen_card'],
+        tools: [
+          'edit_card',
+          'cancel_card',
+          'activate_card',
+          'reopen_card',
+          'restart_child_conversation',
+        ],
         resources: [{ kind: 'card', scopes: ['children'] }],
       },
     );

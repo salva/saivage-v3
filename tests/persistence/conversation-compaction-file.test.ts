@@ -405,7 +405,7 @@ describe('conversation compaction file persistence', () => {
         kind: 'conversation',
         sessionId: SESSION,
       });
-      expect(decision.summary.join('\n')).toContain('potentially days-long');
+      expect(decision.summary.join('\n')).toContain('Restoring the earlier selection may lose days of interactions');
       expect(decision.steps.map((step) => step.description)).toEqual([
         expect.stringContaining('immediate wholly valid'),
         expect.stringContaining('Move exact corrupt'),

@@ -150,7 +150,7 @@ it('distinguishes established empty and required absent conversations', () => {
   expect(() => readWorkGcConversation(root, 'agent:absent:project')).toThrow();
   expect(readWorkGcConversation(root, 'agent:absent:project', true).horizon).toBeNull();
 });
-it.each([13, 14, 15].flatMap(version => (['index', 'envelope', 'genesis'] as const).map(part => ({ version, part }))))('refuses a format-$version selected conversation $part without truncating', ({ version, part }) => {
+it.each([13, 14, 15, 16].flatMap(version => (['index', 'envelope', 'genesis'] as const).map(part => ({ version, part }))))('refuses a format-$version selected conversation $part without truncating', ({ version, part }) => {
   const root = fixture(); compactWorkGcCard(root, TEST_WORKFLOWS);
   const session = 'agent:planner:project';
   const current = readCurrentConversationSegment(root, session)!;

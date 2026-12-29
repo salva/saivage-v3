@@ -14,7 +14,9 @@ import { createEventLog } from '../../src/observability/index.js';
 import { AuthPolicy } from '../../src/server/auth-policy.js';
 import { ContractRuntime } from '../../src/server/contract-runtime.js';
 import { buildAgentOperatorContractHandlers } from '../../src/server/routes/operator-agent-handlers.js';
-import { initProjectTree, TEST_RUNTIME_WORKFLOWS } from '../helpers/canonical-project.js';
+import { CardService, initProjectTree, TEST_RUNTIME_WORKFLOWS } from '../helpers/canonical-project.js';
+import { restartConversation } from '../../src/persistence/session-api.js';
+import { buildContentPolicyRefusalMessage } from '../../src/runtime/actors/content-policy-messages.js';
 import {
   COMPACTED_FIXTURE_REFUSAL_METADATA, COMPACTED_FIXTURE_REFUSAL_PRIVATE,
   publishThreeGenerationCompactedConversation, requireCompacted,
@@ -39,6 +41,58 @@ afterEach(() => {
 });
 
 describe('mounted operator compacted Agent conversations', () => {
+  it('distinguishes empty and notice-only restart selections from exact physical evidence', async () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-restart-api-'));
+    roots.push(projectRoot);
+    initProjectTree(projectRoot);
+    const child = new CardService(projectRoot).create({ parent: 'project', type: 'code', title: 'Child', bootstrap_content: 'brief', created_by: 'analyst' });
+    const sessionId = `agent:executor:${child.id}` as const;
+    const sourceInputId = '11111111-1111-4111-8111-111111111111';
+    const timestamp = '2026-08-11T00:00:00.000Z';
+    appendConversationBatch({ projectRoot }, [{
+      id: 'keep', role: 'user', session_id: sessionId, content: 'Keep this', kind: 'text',
+      context_policy: { ...TEXT_ROW_POLICY, compactable: false }, instruction_origin: 'workflow_prompt',
+      round_id: `r-user-${'0'.repeat(32)}`, message_index: 1, block_index: 0, timestamp,
+    }]);
+    const fastify = Fastify({ logger: false });
+    new ContractRuntime({ authPolicy: new AuthPolicy(), eventLogger: createEventLog(projectRoot), fatalPort: testApplicationFatalPort })
+      .mount(fastify, agentOperatorApiContracts, buildAgentOperatorContractHandlers({
+        projectRoot, workflows: TEST_RUNTIME_WORKFLOWS, captureExecutingLlmSnapshots: () => executingLlmSnapshots([]),
+      }));
+    try {
+      const base = `/api/agents/${encodeURIComponent(sessionId)}/conversation`;
+      const current = async () => AgentConversationResponseSchema.parse((await fastify.inject(base)).json());
+      const first = await current();
+      restartConversation({ projectRoot }, sessionId);
+      const empty = await current();
+      expect(empty).toMatchObject({ entries: [], cursor: { message_id: null }, segment_version: 2,
+        segment_context: { kind: 'restarted', source_version: 1, protected_prompts: [{ source: { segment_version: 1, row_index: 0 }, message: { id: 'keep' } }],
+          timeline: { source_segment_id: first.segment_id, retained_entry_count: 0, notice_ids: [] } } });
+      const refusal = buildContentPolicyRefusalMessage({ sessionId, sourceInputId, candidate: { provider: 'test', account: null, model: 'test' }, providerResponse: 'private-refusal-body' });
+      appendConversationBatch({ projectRoot }, [{
+        id: 'start', session_id: sessionId, role: 'system', kind: 'activity', context_policy: { kind: 'structural', behavior: 'activation_boundary' },
+        content: JSON.stringify({ event: 'activation_open', instructions: { kind: 'unavailable', reason: 'not_recorded' }, agent_name: 'executor', card_id: child.id, input_id: sourceInputId, timestamp }),
+        round_id: `r-pre-${sourceInputId.replaceAll('-', '')}`, message_index: 0, block_index: 0, timestamp,
+      }, refusal]);
+      restartConversation({ projectRoot }, sessionId);
+      const page = await current();
+      expect(page.entries.map(row => row.id)).toEqual([refusal.id]);
+      expect(page.segment_context).toMatchObject({ kind: 'restarted', source_version: 2,
+        timeline: { source_segment_id: empty.segment_id, retained_entry_count: 0, notice_ids: [refusal.id] },
+        required_model_facts: { latestRecordObservations: [], latestContentPolicyRefusal: { markerId: refusal.id } } });
+      for (const extra of [{ summary_text: 'old' }, { covered_through_message_id: refusal.id }, { continuation: { kind: 'between_rounds' } },
+        { timeline: { ...page.segment_context!.timeline, retained_entry_count: 1 } }])
+        expect(AgentConversationResponseSchema.safeParse({ ...page, segment_context: { ...page.segment_context, ...extra } }).success).toBe(false);
+      const exact = async (version: number) => ConversationVersionContentResponseSchema.parse((await fastify.inject(`${base}/versions/${version}`)).json());
+      expect(await exact(3)).toMatchObject({ entries: [], segment_context: { kind: 'restarted', timeline: { notice_ids: [] } } });
+      const prior = await exact(2);
+      expect(prior.entries.map(row => row.id)).toEqual(['start', refusal.id]);
+      expect(JSON.stringify([prior, page])).not.toContain('private-refusal-body');
+      const catalog = ConversationVersionListResponseSchema.parse((await fastify.inject(`${base}/versions`)).json());
+      expect(catalog.versions.at(-1)).toMatchObject({ genesis_kind: 'restarted', source_version: 2, entry_id: page.segment_id });
+      expect((await fastify.inject({ method: 'GET', url: base, query: { segment_version: '2', segment_id: empty.segment_id, since: 'unknown' } })).statusCode).toBe(409);
+    } finally { await fastify.close(); }
+  });
   it.each(['agent:analyst:global', 'agent:planner:project'] as const)('filters failed and unmatched %s current/history requests while preserving exact raw segment bytes', async (sessionId) => {
     for (const unmatched of [false, true]) {
       const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-mounted-location-egress-'));
@@ -141,8 +195,8 @@ describe('mounted operator compacted Agent conversations', () => {
           expect(serialized).not.toContain(canary);
         }
       }
-      expect(current.segment_context?.summary_text).toBe('fixture summary token=summary-canary final-safe-character-Z');
-      expect(history[1]!.segment_context?.summary_text).toBe(current.segment_context?.summary_text);
+      for (const page of [current, history[1]!])
+        expect(page.segment_context).toMatchObject({ kind: 'compacted', summary_text: 'fixture summary token=summary-canary final-safe-character-Z' });
       const tail = current.entries.slice(-5);
       expect(tail.map(row => row.id)).toEqual([call!.id, secondId, result!.id, `${source}:tool-result:skipped`, 'correction']);
       for (const row of tail.slice(0, 2)) {
@@ -402,9 +456,9 @@ type ConversationSegmentContext = ReturnType<typeof AgentConversationResponseSch
 function assertCompactedContext(
   context: ConversationSegmentContext,
   expectLaterGeneration: boolean,
-): asserts context is Exclude<ConversationSegmentContext, null> {
+): asserts context is Extract<ConversationSegmentContext, { kind: 'compacted' }> {
   expect(context).not.toBeNull();
-  if (context === null) throw new Error('Expected compacted segment context.');
+  if (context?.kind !== 'compacted') throw new Error('Expected compacted segment context.');
   expect(Object.keys(context).sort()).toEqual([
     'continuation',
     'covered_through_message_id',

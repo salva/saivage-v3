@@ -24,8 +24,16 @@ function equal(a: unknown, b: unknown): boolean {
     Object.entries(a).every(([key, value]) => Object.hasOwn(b, key) && equal(value, Reflect.get(b, key)));
 }
 
+export function sameBoundary(a: ConversationPage['context'], b: ConversationPage['context']): boolean {
+  return a?.kind === b?.kind && a?.source_version === b?.source_version &&
+    a?.timeline.source_segment_id === b?.timeline.source_segment_id &&
+    a?.timeline.retained_entry_count === b?.timeline.retained_entry_count &&
+    (a?.kind !== 'compacted' || (b?.kind === 'compacted' && a.covered_through_message_id === b.covered_through_message_id));
+}
+
 export function extendsObserved(observed: ConversationPage, complete: ConversationPage): boolean {
-  return observed.entries.every((entry, i) => equal(entry, complete.entries[i]));
+  return sameBoundary(observed.context, complete.context) &&
+    observed.entries.every((entry, i) => equal(entry, complete.entries[i]));
 }
 
 export function directSource(source: ConversationPage, successor: ConversationPage): boolean {
@@ -37,6 +45,7 @@ export function directSource(source: ConversationPage, successor: ConversationPa
 export function seam(source: ConversationPage, successor: ConversationPage): number | null {
   if (!directSource(source, successor)) throw new Error('Changed conversation source');
   const context = successor.context!;
+  if (context.kind === 'restarted') return source.entries.length;
   const end = source.entries.findIndex(entry => entry.id === context.covered_through_message_id) + 1;
   if (!end) return null;
   const suffix = source.entries.slice(end);
@@ -78,7 +87,7 @@ export function projectWindow(history: HistorySlice[], tail: ConversationPage, c
   function insertThrough(position: number) {
     while (next < boundaries.length && boundaries[next].position <= position) {
       const { page } = boundaries[next++];
-      rounds.push({ boundary: page, id: pageKey(page), kind: 'compacted', entries: [], rows: [], position: rounds.length + 1 });
+      rounds.push({ boundary: page, id: pageKey(page), kind: page.context!.kind, entries: [], rows: [], position: rounds.length + 1 });
     }
   }
   for (const slice of slices) {

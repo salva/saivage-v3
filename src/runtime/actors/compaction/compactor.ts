@@ -260,9 +260,8 @@ export async function compact(args: CompactArgs): Promise<CompactionResult> {
   assertFreshCompactionProjection(args.input, conversation);
   const sourceRows = conversation.sourceRows;
   const sourceVersion = segment.entry.version;
-  const inheritedHistory = conversation.effectiveCompactedHistory;
   const operationProtection = selectConversationProtection({
-    inherited: inheritedHistory?.protectedPrompts ?? [],
+    inherited: conversation.inheritedContext?.protectedPrompts ?? [],
     rows: sourceRows,
     sourceVersion,
     cutoffCount: sourceRows.length,
@@ -280,7 +279,7 @@ export async function compact(args: CompactArgs): Promise<CompactionResult> {
     ? null
     : createSequentialRefineAccumulator({
         conversation,
-        inheritedHistory,
+        inheritedHistory: conversation.effectiveCompactedHistory,
         preparedBlocks: composedPreparedBlocks(args.input.preparedContext),
         summarizerProvider: args.summarizerProvider,
         budget: { contextUtilizationFraction: budget.contextUtilizationFraction },
@@ -326,6 +325,7 @@ export async function compact(args: CompactArgs): Promise<CompactionResult> {
       id: successorIdentity.genesisId,
       timestamp: successorIdentity.timestamp,
       history: successor,
+      latestRestartVersion: conversation.latestRestartVersion,
       sourceVersion,
       coveredThroughMessageId: coveredRows[cutoffSourceIndex]!.id,
     };
@@ -335,6 +335,7 @@ export async function compact(args: CompactArgs): Promise<CompactionResult> {
       prospective,
       composedPreparedBlocks(args.input.preparedContext),
       args.input.preparedContext.recordProjections,
+      args.input.directRefusalReceipt,
     );
     const estimatedProviderMessageTokens = estimateProviderConversationTokens(providerConversation);
     smallestCandidateEstimatedProviderMessageTokens =
@@ -487,6 +488,7 @@ export async function compact(args: CompactArgs): Promise<CompactionResult> {
     published,
     composedPreparedBlocks(args.input.preparedContext),
     args.input.preparedContext.recordProjections,
+    args.input.directRefusalReceipt,
   );
   return {
     kind: 'compacted',
@@ -687,6 +689,7 @@ function assertFreshCompactionProjection(
     conversation,
     composedPreparedBlocks(input.preparedContext),
     input.preparedContext.recordProjections,
+    input.directRefusalReceipt,
   );
   if (
     providerConversationFingerprint(fresh) !==
@@ -757,7 +760,7 @@ function buildSuccessorHistory(args: {
   summaryText: string;
 }): CompactedHistory {
   const protection = selectConversationProtection({
-    inherited: args.conversation.effectiveCompactedHistory?.protectedPrompts ?? [],
+    inherited: args.conversation.inheritedContext?.protectedPrompts ?? [],
     rows: args.conversation.sourceRows,
     sourceVersion: args.sourceVersion,
     cutoffCount: args.coveredRows.length,
@@ -766,7 +769,7 @@ function buildSuccessorHistory(args: {
     summaryText: args.summaryText,
     protectedPrompts: protection.protectedPrompts,
     requiredModelFacts: deriveRequiredModelFacts({
-      inherited: args.conversation.effectiveCompactedHistory?.requiredModelFacts ?? {
+      inherited: args.conversation.inheritedContext?.requiredModelFacts ?? {
         latestRecovery: null,
         latestContentPolicyRefusal: null,
         latestRecordObservations: [],

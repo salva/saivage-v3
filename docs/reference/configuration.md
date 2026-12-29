@@ -54,7 +54,8 @@ agents have these exact `write`/`edit` record scopes:
 All four can inspect records and workspace files but cannot write workspace
 files, save fetches, run commands or call MCP. Both reviewers have image and
 skill access. Only Manager among them receives notifications, creates on self
-and edits, cancels, activates or reopens immediate children. See the
+and edits, cancels, activates or reopens immediate children. Only Lean Manager
+ships with `restart_child_conversation`, scoped to `children`. See the
 [Lean graph](../spec/system-specification.md#lean-design-and-delivery).
 
 ## Native Git policy declarations
@@ -675,7 +676,8 @@ capabilities:
 ```
 
 This is a `classic-typed` Planner example, not a complete agent. In Lean,
-Manager holds these child controls and record scopes without workspace writes;
+Manager holds these child controls and record scopes without workspace writes,
+plus `restart_child_conversation` after `reopen_card` in the child card grant;
 Planner writes only its own `plan.md`. Card resources require unique
 nonempty `scopes` and forbid patterns; record resources also require unique nonempty
 bounded record-name `patterns`. Workspace resources have neither scopes nor patterns:
@@ -710,6 +712,7 @@ writer eligibility from these same compiled tools; creation derives from
 | `resolve_workspace_url` | workspace only; card-bound read-mode filesystem observation, no record clause or effect authority |
 | `create_card` | existing parent, implicit self for Planner (Manager in Lean), explicit for Analyst |
 | `edit_card`, `activate_card`, `reopen_card`, `cancel_card`, `delete_card` | selected card; every supplied deletion root must qualify; functional binding/lifecycle rules still narrow availability |
+| `restart_child_conversation` | selected immediate child; the active parent must name one configured card-session agent of that child, even on a leaf |
 | `queue_notification` | explicit card; designated recipient and urgency rules remain |
 | `checkpoint_source` | implicit self card; active native ownership remains |
 | `webfetch` | optional record/workspace save target; omit resources for no-save-only fetch |

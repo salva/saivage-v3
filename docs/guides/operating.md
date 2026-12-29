@@ -186,6 +186,14 @@ Messages carried forward appear once, before that line. If earlier history
 can't load or doesn't match, keep reading current messages and use **Retry
 earlier history** when available.
 
+**Conversation restarted** means one child agent's old dialogue was left
+behind without changing the card or launching work. In the shipped profiles,
+only Lean Manager has this control.
+The line can appear before any new messages. Open it for retained instructions
+and recovery or refusal facts. Unlike compaction, there's no summary or
+copied tail. Reading back doesn't put the dialogue back into the agent's
+input. Check current records and direction before relying on earlier work.
+
 For one exact segment, choose **Inspect source segment N** or use Cockpit's
 **Segment history**. Choose **Current segment** there to follow live updates
 again. **Activation entries** covers only the current or explicitly selected

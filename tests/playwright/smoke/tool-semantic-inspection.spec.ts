@@ -191,6 +191,47 @@ async function openComparison(page: Page, surface: typeof surfaces[number]) {
   return page.getByTestId('route-cockpit').locator('.conversation-reading-surface');
 }
 
+test('restart selection and absent or uncertain receipts remain distinct in current and exact inspection', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const rest = await installComparison(page);
+  const tool = 'restart_child_conversation';
+  const args = { card_id: `${smokeCardId}-a`, agent_name: 'design-reviewer' };
+  const receipt = { success: true, data: { ...args, session_id: `agent:design-reviewer:${args.card_id}`,
+    previous_segment_id: '22222222-2222-4222-8222-222222222222', previous_segment_version: 2,
+    segment_id: '33333333-3333-4333-8333-333333333333', segment_version: 3 } };
+  const entries = [
+    ...pair(executor, 'selected', tool, args, receipt),
+    ...pair(executor, 'malformed', tool, args, { success: true, data: { ...receipt.data, previous_segment_id: receipt.data.segment_id } }),
+    ...pair(executor, 'denied', tool, args, { success: false, error: 'Target has an activation owner.' }),
+    ...pair(executor, 'uncertain', tool, args, { success: false, error: 'Unknown effects.', data: { outcome_unknown: true } }),
+    pair(executor, 'missing', tool, args, {})[0]!,
+  ];
+  await page.route('**/api/agents/*/conversation**', route => {
+    const url = new URL(route.request().url());
+    if (decodeURIComponent(url.pathname.split('/')[3]!) !== executor || url.pathname.endsWith('/versions')) return route.fallback();
+    return route.fulfill({ json: url.pathname.endsWith('/versions/1')
+      ? parseOperatorResponse('agents.conversationVersions.get', 200, { session_id: executor, version: 1, entry_id: segment, published_at: timestamp, segment_context: null, entries })
+      : parseOperatorResponse('agents.conversation', 200, { session_id: executor, segment_id: segment, segment_version: 1, segment_context: null, entries, cursor: { segment_id: segment, segment_version: 1, message_id: entries.at(-1)!.id } }) });
+  });
+  for (const surface of ['card', 'card exact'] as const) {
+    const owner = await openComparison(page, surface);
+    const selected = chip(owner, 'selected');
+    await expect(selected).toContainText('Selected segment 3 · No launch');
+    await expect(selected).toContainText(args.agent_name);
+    await expect(chip(owner, 'malformed').locator('.tool-chip-status')).toHaveText('Presentation unavailable');
+    await expect(chip(owner, 'denied')).toContainText('Failed');
+    await expect(chip(owner, 'uncertain')).toContainText('Effects uncertain');
+    await expect(chip(owner, 'missing')).toContainText('No result recorded');
+    await expand(selected);
+    await expect(selected).toContainText(receipt.data.previous_segment_id);
+    const raw = selected.locator('.tool-result .safe-original');
+    await raw.locator('summary').click();
+    await raw.getByRole('button', { name: 'copy', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(JSON.stringify(receipt));
+  }
+  expect(rest.unknown).toEqual([]);
+});
+
 function analystTab(page: Page) {
   return page.getByRole('navigation', { name: 'Switch pane' }).getByRole('button', { name: 'Analyst', exact: true });
 }

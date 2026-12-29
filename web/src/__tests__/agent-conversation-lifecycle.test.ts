@@ -361,6 +361,25 @@ describe('non-Debug keyed agent conversation lifecycle', () => {
     wrapper.unmount();
   });
 
+  it('anchors the only inherited notice on a restart, even after loading its physical original', async () => {
+    api.getAgentConversation.mockResolvedValueOnce({
+      ...response(letters('A'), 'A', successorId, 2),
+      segment_context: {
+        kind: 'restarted', source_version: 1, protected_prompts: [],
+        timeline: { source_segment_id: sourceId, retained_entry_count: 0, notice_ids: ['A'] },
+        required_model_facts: { latestRecovery: null, latestRecordObservations: [], latestContentPolicyRefusal: null },
+      },
+    });
+    api.getAgentConversationVersion.mockResolvedValueOnce(former);
+    const { wrapper, callback } = await mountConversation('A');
+    await callback(null); await flushPromises();
+    expect(wrapper.get('[data-restart-version="2"] > summary').text()).toBe('Conversation restarted');
+    await wrapper.get('.history-edge button').trigger('click'); await flushPromises();
+    expect(wrapper.findAll('[data-entry-id="A"]')).toHaveLength(2);
+    expect(wrapper.get('.targeted-conversation-entry').classes()).toContain('inherited-notice');
+    wrapper.unmount();
+  });
+
   it('targets the inherited notice, not its historical original, and retires only that notice on delta', async () => {
     api.getAgentConversation.mockResolvedValueOnce(compacted('BCD', true)).mockResolvedValueOnce(compacted('E'));
     api.getAgentConversationVersion.mockResolvedValueOnce(former);

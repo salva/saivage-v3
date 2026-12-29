@@ -929,12 +929,17 @@ describe('documentation value contracts', () => {
 
   it.each([
     ["if (name === 'manager')", "if (name === 'manager' || name === 'planner')"],
-    ["'edit_card', 'cancel_card'", "'cancel_card', 'edit_card'"],
+    [/,\s*'restart_child_conversation'/, ''],
+    [/'edit_card',\s*'cancel_card'/, "'cancel_card', 'edit_card'"],
     ['analyst: base.agents.analyst!,\n    oversight: base.agents.oversight!,',
       'oversight: base.agents.oversight!,\n    analyst: base.agents.analyst!,'],
   ])('rejects unauthorized Lean inventory changes at %s', (before, after) => {
     withProject(root => {
-      replaceChecked(root, LEAN_SOURCE, before, after);
+      const anchor = before instanceof RegExp
+        ? readFileSync(join(root, LEAN_SOURCE), 'utf8').match(before)?.[0]
+        : before;
+      expect(anchor).toBeDefined();
+      replaceChecked(root, LEAN_SOURCE, anchor, after);
       expect(verifyToolContractDocs({ projectRoot: root }).failures).toContainEqual(expect.objectContaining({
         type: 'value-contract-source', claim: 'tools.shipped-role-inventories',
         message: expect.stringContaining('Shipped lean role/tool inventory delta differs'),
