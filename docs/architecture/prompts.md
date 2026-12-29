@@ -966,7 +966,8 @@ by its requirement owner; the parent keeps the remaining obligations.
 
 #### Reuse an assignment
 
-Before creating work, the Planner accounts for all immediate children from
+Before creating work, the dispatching parent (Manager in Lean, otherwise
+Planner) accounts for all immediate children from
 current evidence, reading missing detail as needed rather than repeatedly
 opening every brief. Accepted obligations and criteria determine reuse, not
 titles or file overlap. The original owner keeps unfinished work; a distinct
@@ -974,7 +975,8 @@ deliverable can merit its own assignment. A different goal needs a reasoned
 alternative route to the objective, not a new label for failed work.
 An in-scope change of tactic alone needs no new goal, brief or permission.
 
-In the `classic-typed` Planner role, **Select** ties responsibility to
+Lean Manager's **Coordinate approved work** and the `classic-typed`
+Planner's **Select** tie responsibility to
 the assignment, not permanent ownership of an asset. A new test needed to prove
 the original delivery belongs with the original child. If it exposes a regression
 caused by a later child, that later child owns the repair. A related outcome
@@ -982,6 +984,13 @@ is distinct if it would still be needed after correct, complete delivery under
 the requirements that applied to the assignment. If delegation is needed and
 no assignment covers it, the appropriate parent scopes separate bounded work.
 Applicable evidence carries forward, not acceptance.
+
+In Lean, DONE normally ends the assignment. Later evidence of an omission,
+missing required proof or a defect attributable to that work can justify
+reopening for correction and fresh checks. A return from review to Manager
+within the active card doesn't itself justify another activation of a finished
+child. Progress and changed tactics belong in plan, status, reviews or current
+direction, not repeated amendments to a sound brief.
 
 #### Correct the assignment or the direction
 
@@ -1562,6 +1571,13 @@ links. Both `design-review` verdicts use that handoff into `manage`.
 `approval-to-manager` belongs only to final acceptance diverted by pending
 notifications, not design approval.
 
+In `process/_shared/plan.md`, initial and revised plans give each commission
+a testable endpoint through authorized delivery and verification. The
+`process/_shared/design-review.md` task asks whether the card can actually
+finish: a needless permission stop and a promise beyond the parent's authority
+both deserve scrutiny. A justified return to another owner isn't itself a
+design defect.
+
 The Design Reviewer role traces a representative input through producers,
 callers, delivery and proof. On return it starts with dispositions and changed
 assumptions, without excluding late demonstrated blockers or replacing required
@@ -1580,6 +1596,24 @@ that status with the actual design findings and applicable acceptance returns;
 tracks checks against their sources and assigns them through binding child
 briefs or retains responsibility for integration. Executor reports actual
 inputs, evidence and gaps against its own brief.
+
+`agents/_shared/manager.md` puts the delegation decision in the role so it
+also applies on direct reentry. The parent remains responsible for interactions
+and gaps across children. That needn't mean reserving a child's delivery:
+`create_card.bootstrap_content` can bind the destination, required independent
+checks, evidence and conditions under which the child can finish. Activation
+direction can point to evidence that a condition now holds. It cannot lift a
+binding restriction or substitute for an authorized amendment.
+
+For example, a goal can stay active while its sole writer returns BLOCKED
+because required outside review leaves the leaf nothing else it can do.
+`process/_shared/review.md` distinguishes missing work already due (`repair`)
+from satisfactory work awaiting this judgment before incorporation
+(`candidate_approved`). Both return to the goal's Manager. In the latter
+case, once authorized, Manager can activate the BLOCKED writer again under
+the same brief. This costs a second leaf activation, not a second goal
+commission. The verdict confers no write authority and the delivered result
+still needs fresh final review.
 
 For project and goal, the Lean roles apply the
 [same sequencing principles](#sequence-unfinished-work) at different decisions. Planner proposes

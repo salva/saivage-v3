@@ -1102,6 +1102,28 @@ For Lean design returns, compare three witnesses:
   Follow missing proof through `repair`,
   correction by the same child and fresh examination of both values.
 
+For conditional delivery in `tests/e2e/lean-flows.e2e.test.ts`, follow the
+goal that stays active while its writer returns BLOCKED. Compare prepared
+`instructions.activation_id` values on `activation_open` rows: one distinct
+ID across the four goal sessions, two for the leaf. Compare the changing leaf
+directions with the unchanged accepted v1 bootstrap briefs. The goal plan
+and design assessment also stay at v1.
+
+Check leaf `status.md` v1 for the outstanding delivery. At `candidate_approved`
+the goal reviewer has read the base and `delivery/private.json`, the leaf
+is still BLOCKED and `delivery/development.json` is unchanged. Follow direct
+reactivation without reopening through the exact base, candidate and
+`turn-current` check, one submission and write, and the successful consumer
+receipt. Compare quota 3 at the destination with `nextQuota` 4 in
+`delivery/dependent.json`. Follow leaf and goal status v2, fresh goal review
+v2, the single goal DONE return and separate project examination.
+
+Contrast the repair and compaction examples where a DONE writer needs
+reopening before another activation. Those scripts exercise admission, not
+a recommendation to declare unfinished work DONE. The blocked-writer case
+demonstrates a possible route, not autonomous recognition of a review gate
+or a guarantee of fewer activations.
+
 For acceptance across compaction, follow the combined review in
 `tests/e2e/lean-flows.e2e.test.ts`. The script selects three real compactions
 in the project reviewer session with no retained tail and a deliberately

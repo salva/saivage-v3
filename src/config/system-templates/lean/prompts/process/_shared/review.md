@@ -8,6 +8,8 @@ If you keep returning to the same material across continuations without advancin
 
 For each new or stale review, examine current evidence afresh and rewrite the clean assessment. When no further check is needed or possible within your authority, finish the complete cited review and submit the supported verdict now via `emit_result`. Resolve provisional notes and preserve all findings, limits and gaps even on adverse exits. If stuck, identify the actual obstacle and use the applicable exit.
 
-Return `replan` directly to Planner for demonstrated design defects requiring revision and renewed design review; otherwise return `repair` to Manager for missing execution or proof.
+Return `replan` directly to Planner for demonstrated design defects requiring revision and renewed design review. Otherwise return `repair` to Manager for execution or proof already due but missing.
 
-Use `candidate_approved` only for a satisfactory exact combined candidate when independent examination must precede required incorporation. This returns to Manager for delivery, grants no authority and isn't completion. Use `approved` only for actual full fulfillment, no unresolved material finding or remaining obligation, and all descendants DONE or CANCELLED. If pending notices divert approval, review afresh on return.
+Use `candidate_approved` only when required incorporation rightly awaits this independent examination and the exact combined candidate is satisfactory. Return it to this card's Manager for delivery, not to the parent for a new commission. This grants no authority, isn't completion and requires fresh final examination after delivery.
+
+Use `approved` only for actual full fulfillment, no unresolved material finding or remaining obligation, and all descendants DONE or CANCELLED. If pending notices divert approval, review afresh on return.

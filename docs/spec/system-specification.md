@@ -6167,6 +6167,20 @@ owners and integration. Planner resolves or rebuts findings with evidence,
 including on a direct `replan` from acceptance. Rejected work needs a substantive
 accepted plan update, `ready` and fresh applicable design approval.
 
+**One brief through delivery.** Lean favors a finite, testable outcome per
+assignment. Within the parent's authority, the plan covers required independent
+checks, authorized delivery and verification at the actual destination.
+Design Reviewer challenges both unnecessary returns for permission and powers
+the parent cannot grant. A real outside decision, prerequisite or writer
+boundary can justify a return without invalidating the design.
+
+The aim is one activation where feasible, not one pass through the agents.
+Planning, child calls, review, repair and renewed examination can all happen
+while the calling parent awaits the result. A return to this card's Manager
+is internal; dispatching a returned child starts another activation **of that
+child** if admitted. This preference neither limits activation counts nor
+guarantees completion.
+
 For both project and goal, Planner proposes the order of work in each initial
 or revised `plan.md`. Manager chooses what to advance as circumstances change
 within the applicable approved design, including on direct reentry to `manage`
@@ -6249,15 +6263,28 @@ An unavailable necessary prerequisite warrants `blocked` only when no
 admissible progress remains, with impact, alternatives and owner identified.
 Only conclusive failure warrants `failed`.
 
-Missing execution or proof returns via `repair` to Manager, including separate
-non-author work where needed; demonstrated design defects take `replan` to
+If work or proof is already due but missing, `repair` returns to Manager
+for execution or checks, including separate non-author work where needed.
+Demonstrated design defects take `replan` to
 Planner for renewed design review. Reviewers cannot run commands
 or repair the workspace. A verified private candidate may be the entire brief.
-When independent review must precede required incorporation, the intermediate
-verdict is `candidate_approved`. It grants no write authority. Manager
-arranges authorized delivery of the exact candidate, verifies the destination
+When required incorporation rightly awaits this independent review of a
+satisfactory combined candidate, `candidate_approved` returns it to this
+card's Manager, not to the parent for a new commission. The verdict grants no
+write authority. Manager arranges delivery by the authorized writer, verifies
+the exact candidate at the destination
 and affected interactions, then returns for fresh review. `approved` means full
 fulfillment; DONE requires every descendant DONE or CANCELLED.
+
+If the same leaf owes both preparation and delivery but must return for
+outside examination between them, its original brief specifies that gate.
+The leaf has no internal reviewer. Only when no admissible progress remains
+does it return `blocked` with updated status identifying the exact candidate,
+evidence, outstanding duty and prerequisite. The planning card can stay active
+through candidate review with that leaf BLOCKED. Once cleared and authorized,
+Manager directly activates the leaf again with fresh direction under the same
+brief, without reopening. If another authorized writer owns incorporation,
+that writer can deliver without recalling a finished producer.
 
 **Evidence and interruption.** Only `review` selects descendant status:
 navigation on demand at project, inventory at goal. Freshness covers the
@@ -6446,7 +6473,7 @@ of `review.md` even if the cue looks unchanged. None of this increases the
 
 Across all shipped profiles, the dispatching parent (Manager in Lean, otherwise Planner) accounts for every immediate child before creation, using current evidence and inspecting missing details as needed. This does not require rereading every body. Accepted obligations and completion criteria determine ownership, not titles, familiar files or prior reviews. Unfinished work and corrections stay with the responsible child. Work outside the current parent's scope returns to its responsible parent through ordinary outcomes or directions, without grandchild administration or a new approval gate.
 
-Shared Analyst and Planner guidance leads briefs, activation directions and
+Analyst and the dispatching parent lead briefs, activation directions and
 advisory notices with the useful outcome, necessary scope, evidence and
 meaningful acceptance or next action. Parents maintain the enduring child
 brief at creation, material amendment and preparation for reuse. They
@@ -6463,27 +6490,53 @@ work. Fresh direction can replace conflicting agent-added direction within
 the author's authority, not accepted constraints or independent assessment.
 Changing requirements still needs their authorized owner.
 
-The combined Planner duties below describe `classic-typed` and `classic-git`. Lean
-splits design from dispatch and status as specified [above](#lean-design-and-delivery).
+In [Lean](#lean-design-and-delivery), Manager uses `create_card.bootstrap_content`
+to bind the outcome, destination, bounds, dependencies, acceptance criteria,
+checks, sources, expected proof and conditions for delivery. Manager owns
+interactions and uncovered criteria across assignments without reserving
+the child's own delivery for another decision. The child chooses tactics and
+resolves in-scope findings. An investigation or private candidate can itself
+be the agreed endpoint.
 
-The `classic-typed` Planner asks whether the requested outcome would still be needed after correct, complete delivery under the requirements that applied to the assignment. If so, it is distinct even on the same asset. The Planner scopes bounded work under the appropriate parent only if delegation is needed and no assignment already covers it. Omissions and tests needed to establish the original delivery stay with that child regardless of status. Defects and regressions go back to the child whose work caused them, even if the evidence is new. Other shipped profiles distinguish materially different deliverables from corrections to existing work.
+Lean Manager and `classic-typed` Planner ask whether the requested outcome
+would still be needed after correct, complete delivery under the original
+requirements. If so, it is distinct even on the same asset. The responsible
+parent commissions a new bounded card for uncovered work needing delegation.
+DONE normally ends the assignment, but later evidence, even from another team,
+can justify reopening the responsible child for an original defect, attributable
+regression, omission or missing required proof, followed by fresh checks.
+`classic-git` also distinguishes different deliverables from corrections.
 
 Applicable findings and artifacts carry forward as evidence, not inherited acceptance. Activation directions, metadata and cumulative status cannot silently amend the accepted brief. Same-assignment reuse and avoiding clones are guidance, not runtime-enforced scope guarantees. [Provider refusal and replacement](#provider-refusal-and-replacement) distinguishes profile-specific exceptions from scoped operator overrides.
-Planner may activate BACKLOG, CHANGED, BLOCKED, or STOPPED children through their matching entries with explicit `instructions`; only configured globals produce public notifications.
+The active dispatching parent can request `activate_card` for an immediate
+BACKLOG, CHANGED, BLOCKED or STOPPED child with nonblank `instructions` and
+awaits settlement. Only configured globals produce public notifications.
 `edit_card` is for genuine immediate-child title corrections, not reopening. It cannot change the brief, parent or type, request a status or activate the child. A real correction on BLOCKED or FAILED incidentally publishes CHANGED before the title update; CHANGED can stand even if that update never completes.
-An owning Planner with the configured card-scoped `reopen_card` capability may reopen only its exact DONE or FAILED immediate child through `reopen_card({card_id:"<id>"})`; success changes only that child to CHANGED, after which explicit activation supplies the corrective direction under separate ordinary admission.
-An actionable BLOCKED child normally needs only explicit Planner activation direction. CANCELLED never reopens.
+With card-scoped `reopen_card({card_id:"<id>"})`, the active dispatching
+parent can reopen only its ownerless DONE or FAILED immediate child. Success
+changes only that child to CHANGED; activation requires separate admission.
+Actionable BLOCKED and STOPPED need no reopen. CANCELLED cannot resume.
 The distinct global Analyst operation retains `reopen_card({cardId:"<id>"})`: while intervention-ready it may target BLOCKED, DONE, or FAILED work and applies the existing target-to-ancestor changed propagation and notifications. The two scoped contracts share a tool name but are not aliases or interchangeable authority.
+
+Lean keeps progress, findings and tactics in the plan, status, reviews and
+current direction. Supplying an input or correcting direction needs no change
+to a sound brief. Amendment is for a material assignment error, omission or
+authorized change to that same objective. A card cannot amend its own brief;
+delegated merit belongs to the parent and root intent to the operator through
+Analyst. Notices and old verdicts cannot lift binding limits. Manager reassesses
+which approvals still apply.
 
 For `classic-typed` Planner and Lean Manager, a binding correction
 calls for authorized `write` or `edit` acceptance at the same inactive child's
 current `brief.md` URL, after admitted reopening for DONE or FAILED and
-before separate activation. `written:true` with
+before separate activation. Active or settling owners and conflicting open
+drafts preclude the amendment. `written:true` with
 `propagation:{ok:false,partial:true,error}` establishes acceptance and failed
 propagation, not CHANGED, a particular entry or absence of other effects.
 The parent can inspect current card and record and proceed under ordinary
 admission without repeating the accepted write. Activation follows the
-configured entry (for example `red` for code), not a historical phase.
+configured entry (`red` for `classic-typed` code, `execute` for Lean code),
+not a historical phase.
 
 An edit rejection ends that invocation. A missing or ambiguous match can
 lead to a freshly scoped authorized edit with sufficient current context,

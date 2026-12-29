@@ -1120,6 +1120,156 @@ function statusFromCommand(card: string, expected: object): Step {
 }
 
 
+it('keeps one goal active through independent candidate review and direct resumption of its blocked writer', async () => {
+  const project = 'Deliver widget quota 3 in delivery/development.json and prove nextQuota 4 from that line.';
+  f = scriptedWorkflowFixture([], project, { freshInit: true });
+  const { directory, base } = seedDeliveryWorkspace(f.root, false);
+  const goal = 'card-a', leaf = 'card-a-a';
+  const baseId = sha256Hex(JSON.stringify(base));
+  const candidate = { ...base, quota: 3 };
+  const identity = sha256Hex(JSON.stringify(candidate));
+  const evidence = { base: baseId, identity, candidate, affectedCheck: true };
+  const landed = { destination: 'development.json', base: baseId, identity, value: candidate };
+  const dependent = { base: identity, nextQuota: 4 };
+  const goalBrief = `${project} Preserve the label. Require independent goal review of the private candidate ` +
+    `before the sole writer submits it from base ${baseId} under turn-current. Verify delivery and dependent.json.`;
+  const leafBrief = `${goalBrief} You alone write development. Prepare delivery/private.json with project.cjs; ` +
+    'after goal approval submit only the examined candidate and run continue against the destination.';
+  const direction = 'Coordinate through verified delivery.';
+  const prepare = 'Establish the baseline and prepare the gated replacement.';
+  const resume = `Goal review v1 cleared ${identity}. Recheck base and turn-current, submit and verify the consumer.`;
+  const plan = 'One writer prepares, then submits after label and quota review; derive nextQuota from development, not parked.';
+  const blocked = `delivery/private.json: ${JSON.stringify(evidence)}. Base fails quota. Await only goal review; submit and continue still owed.`;
+  const pending = `Inspect delivery/private.json against ${baseId}: quota 3, label widget. Writer blocked pending that check.`;
+  const examined = `${identity} from ${baseId} changes only quota to 3, preserving widget. Delivery and consumer check outstanding.`;
+  const delivered = `${JSON.stringify(landed)}; continue: ${JSON.stringify(dependent)}`;
+  const combined = `Development now matches ${identity}; delivery/dependent.json uses that identity and reports 4.`;
+  const accepted = `Rechecked widget quota 3 at development and nextQuota 4 derived from ${identity}.`;
+  const operation = (args: string) => call('execute', 'run_command', {
+    command: `node project.cjs ${args}`, cwd: 'delivery',
+  }, leaf);
+  const success = (output: object) => ({ success: true, data: {
+    status: 'exited', exit_code: 0, stdout_complete: true, stdout: JSON.stringify(output),
+  } });
+  const after = (expected: object, step: Step): Step => ({
+    ...step, before: input => { expect(receipt(input)).toMatchObject(expected); },
+  });
+  const leafStatus = (version: number) => call('manage', 'read_record_version', {
+    card_id: leaf, record_name: 'status.md', version,
+  }, goal);
+  const target = join(directory, 'development.json');
+  const stillPending = () => {
+    expect(f.cards.read(leaf)!.lifecycle).toMatchObject({ status: 'blocked', result: {
+      node_id: 'execute', outcome: 'blocked', records: [{ name: 'status.md', version: 1 }],
+    } });
+    expect(f.record('status.md', leaf)!.accepted).toMatchObject({ source_version: 1, content: blocked });
+    expect(readFileSync(target, 'utf8')).toBe(JSON.stringify(base));
+    expect(existsSync(join(directory, 'submit-attempts'))).toBe(false);
+    expect(existsSync(join(directory, 'dependent.json'))).toBe(false);
+  };
+  const finalReview = (card: string, version: number, status: string): Step[] => [
+    { ...readVersion('review', 'status.md', version, card), before: input => {
+      handoff(input, 'manage', 'ready_for_review', version);
+    } },
+    after(observed(status), read('review', 'delivery/development.json', card)),
+    after(observed(JSON.stringify(candidate)), read('review', 'delivery/dependent.json', card)),
+    after(observed(JSON.stringify(dependent)), write('review', accepted, card)),
+    verdict('review', 'approved', card),
+  ];
+
+  const requests = await run([
+    ...design(goalBrief), create('goal', goalBrief), dispatch(goal, direction),
+    ...design(plan, goal),
+    { ...create('code', leafBrief, goal), before: input => {
+      handoff(input, 'design-review', 'approved', 1);
+    } },
+    dispatch(leaf, prepare, goal),
+    operation(`check-base ${baseId}`),
+    after({ success: true, data: { status: 'failed', exit_code: 1, stdout: JSON.stringify({ base: baseId, passed: false }) } },
+      operation(`prepare private ${baseId} widget`)),
+    after(success(evidence), write('execute', blocked, leaf)), verdict('execute', 'blocked', leaf),
+    { ...leafStatus(1), before: input => {
+      expect(receipt(input)).toMatchObject(returned(leaf, 'blocked'));
+      stillPending();
+    } },
+    after(observed(blocked), write('manage', pending, goal)), verdict('manage', 'ready_for_review', goal),
+    { ...readVersion('review', 'status.md', 1, goal), before: input => {
+      handoff(input, 'manage', 'ready_for_review', 1);
+    } },
+    after(observed(pending), read('review', 'delivery/development.json', goal)),
+    after(observed(JSON.stringify(base)), read('review', 'delivery/private.json', goal)),
+    after(observed(JSON.stringify(evidence)), write('review', examined, goal)),
+    verdict('review', 'candidate_approved', goal),
+    { ...dispatch(leaf, resume, goal), before: input => {
+      handoff(input, 'review', 'candidate_approved', 1);
+      expect(f.record('review.md', goal)!.accepted).toMatchObject({ source_version: 1, content: examined });
+      stillPending();
+    } },
+    operation(`submit private ${baseId} ${identity} turn-current`),
+    after(success(landed), operation(`continue ${identity}`)),
+    after(success(dependent), write('execute', delivered, leaf)), verdict('execute', 'done', leaf),
+    after(returned(leaf), leafStatus(2)),
+    after(observed(delivered), write('manage', combined, goal)), verdict('manage', 'ready_for_review', goal),
+    ...finalReview(goal, 2, combined),
+    after(returned(goal), call('manage', 'read_record_version', { card_id: goal, record_name: 'review.md', version: 2 })),
+    after(observed(accepted), write('manage', `Goal verified: ${combined}`)), verdict('manage', 'ready_for_review'),
+    ...finalReview('project', 1, `Goal verified: ${combined}`),
+  ]);
+  expect(readFileSync(target, 'utf8')).toBe(JSON.stringify(candidate));
+  expect(readFileSync(join(directory, 'submit-attempts'), 'utf8')).toBe('turn-current\n');
+  expect(readFileSync(join(directory, 'writes'), 'utf8')).toBe(`${identity}\n`);
+  expect(readFileSync(join(directory, 'dependent.json'), 'utf8')).toBe(JSON.stringify(dependent));
+  for (const [card, name, version, content] of [
+    [goal, 'brief', 1, goalBrief], [leaf, 'brief', 1, leafBrief],
+    [goal, 'plan', 1, `Proposal: ${plan}`], [goal, 'design-review', 1, `Design verdict: verified ${plan}`],
+    [leaf, 'status', 2, delivered], [goal, 'status', 2, combined],
+    [goal, 'review', 2, accepted], ['project', 'review', 1, accepted],
+  ] as const) {
+    expect(f.record(`${name}.md`, card)!.accepted).toMatchObject({ source_version: version, content });
+  }
+  expect(f.cards.read(goal)!.lifecycle).toMatchObject({ status: 'done', result: {
+    node_id: 'review', outcome: 'approved', records: [{ name: 'review.md', version: 2 }],
+  } });
+
+  function activationIds(card: string, node: Node): string[] {
+    const ids = readConversation(f.root, `agent:${roles[node]}:${card}`).sourceRows.flatMap(row => {
+      if (row.kind !== 'activity') return [];
+      const { event, instructions } = JSON.parse(row.content);
+      if (event !== 'activation_open') return [];
+      expect(instructions).toMatchObject({ kind: 'prepared', node: { node_id: node }, activation_id: expect.any(String) });
+      return [instructions.activation_id as string];
+    });
+    expect(ids.length).toBeGreaterThan(0);
+    return [...new Set(ids)];
+  }
+  const goalIds = new Set((['plan', 'design-review', 'manage', 'review'] as const).flatMap(node => activationIds(goal, node)));
+  expect(goalIds.size).toBe(1);
+  const leafIds = activationIds(leaf, 'execute');
+  expect(leafIds).toHaveLength(2);
+  const [goalId] = goalIds;
+  const directions = new Map([
+    [`parent-direction:${goalId}`, direction],
+    [`parent-direction:${leafIds[0]}`, prepare],
+    [`parent-direction:${leafIds[1]}`, resume],
+  ]);
+  expect(directions.size).toBe(3);
+  for (const input of requests) {
+    const { card } = selectedNode(input);
+    const blocks = new Map(input.providerConversation.messages.flatMap(row =>
+      'block_identity' in row ? [[row.block_identity, row.content] as const] : []));
+    const bootstrap = blocks.get(`current-bootstrap:${card}`)!;
+    expect(JSON.parse(bootstrap.slice(bootstrap.indexOf('\n') + 1))).toMatchObject({
+      content: card === goal ? goalBrief : card === leaf ? leafBrief : project,
+      selection: { card_id: card, record_name: 'brief.md', selection: { kind: 'accepted', version: card === 'project' ? 2 : 1 } },
+    });
+    if (card !== 'project') {
+      const parent = input.preparedContext.stableBlocks.find(block => block.id.startsWith('parent-direction:'))!;
+      expect(blocks.get(parent.id)).toBe(parent.content);
+      expect(JSON.parse(parent.content.slice(parent.content.indexOf('\n') + 1))).toEqual({ instructions: directions.get(parent.id) });
+    }
+  }
+});
+
 it.each([false, true])('binds consumer dispatch to verified incorporation (interrupt writer: %s)', async interrupt => {
   f = scriptedWorkflowFixture([], 'Deliver quota 3 and its dependent calculation from the designated development line.');
   const { directory, base } = seedDeliveryWorkspace(f.root, interrupt);

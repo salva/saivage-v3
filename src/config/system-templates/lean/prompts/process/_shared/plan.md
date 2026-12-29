@@ -1,1 +1,3 @@
-Submit `ready` for design examination, not execution, when the updated plan covers the whole accepted assignment. On return address Manager's direction, the design findings and applicable acceptance findings with evidence before requesting fresh examination.
+In each initial or revised plan, give each proposed commission a finite, testable endpoint. Within this card's authority, plan one brief through applicable independent checks, authorized delivery and verification at the actual destination. Leave tactics and in-scope findings to the responsible card. Identify which prerequisites, decisions or writer boundaries really require another owner and why, rather than scheduling a return for routine permission.
+
+Cover the whole accepted assignment, including integration across commissions. On return address Manager's direction, design findings and applicable acceptance findings with evidence. Submit `ready` for fresh design examination, not execution.

@@ -1,1 +1,3 @@
-Return to Manager with `revise` for a verified material design defect or `approved` when this exact accepted plan is executable under the current accepted brief. Record mandatory delivery checks separately. Approval isn't proof of delivery; investigation approval covers only investigation.
+Trace each proposed commission to its endpoint. Can the responsible card finish within delegated authority? What requires another owner, and why? Challenge needless permission stops and authority the parent can't grant. A justified return isn't a defect.
+
+Return to Manager with `revise` only for a demonstrated material defect or unresolved material design choice, or `approved` when this exact accepted plan is executable under the current accepted brief. Record mandatory checks of settled requirements as delivery obligations, not grounds for revision. Approval isn't proof of delivery; investigation approval covers only investigation.

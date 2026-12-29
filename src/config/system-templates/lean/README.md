@@ -8,7 +8,9 @@ provisioned native Git. Init cannot switch an existing project; check
 
 On a project or goal, follow the accepted records in **Records & History**:
 
-1. `brief.md` defines the assignment. The Planner proposes `plan.md`.
+1. `brief.md` defines the assignment. For a goal responsible for delivery,
+   find the destination, conditions for writing and expected proof. Follow
+   that outcome through the Planner's `plan.md`.
 2. The Design Reviewer challenges that plan in `design-review.md`, separating
    design defects from required delivery checks. Both verdicts go to the Manager.
 3. Check `status.md` for the Manager's response to new direction and findings.
@@ -18,7 +20,19 @@ On a project or goal, follow the accepted records in **Records & History**:
    Each leaf has one Executor, one `execute` node and its own `status.md`.
 4. The Acceptance Reviewer judges the combined result against the brief in
    `review.md`. Repair goes to the Manager, redesign to the Planner. Candidate
-   approval is not delivery or DONE.
+   approval is not delivery or DONE. These returns can all occur within one
+   goal activation while the project waits.
+
+For example, suppose the same leaf must prepare a private candidate and
+deliver it only after independent goal review. Look for both duties in the
+original leaf brief. If that outside check leaves no admissible work, the
+leaf returns BLOCKED with the candidate, evidence and remaining duty in
+`status.md`. The goal's `candidate_approved` returns to its own Manager.
+Once authorized, Manager activates the leaf again with fresh direction,
+without reopening or changing either brief. Compare the delivered result
+and affected checks with the goal's fresh final `review.md`. This is a
+second leaf activation, not a routine stop for every leaf or a new request
+to the project.
 
 Changed, blocked or stopped planning work reenters through the Manager, not a
 saved step. Prior evidence can still apply; an old verdict alone is not enough.
