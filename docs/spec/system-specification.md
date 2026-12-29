@@ -6223,8 +6223,32 @@ accepted sources. Omission or unexplained replacement doesn't discharge a check.
 Executor chooses methods and checks for the asset; even architecture has no
 separate leaf review. Acceptance Reviewer independently compares actual combined
 delivery, checks, destination and remaining obligations with the accepted
-objective, not just the plan. Review independently retrieves applicable accepted
-status and design evidence, checks their basis and investigates omissions.
+objective, not just the plan. The reviewer retrieves the exact applicable accepted
+status, design assessment and plan, reconciles them with the brief and prior
+decisions, and investigates omitted or replaced checks.
+
+**Working assessment.** When substantive findings emerge and investigation
+remains, the reviewer updates the open `review.md` in place. It records which
+criteria are settled and why, exact inputs, evidence and limits, superseded
+conclusions, adverse findings, open obligations and the next check that could
+change the verdict. A short review can go straight to the final assessment.
+
+Within the same review, findings carry forward only while criteria and inputs
+still match. Changes or uncertainty reopen affected judgments. If revisiting
+the same material adds no evidence, coverage or decision, the reviewer
+consolidates findings and targets the specific unresolved question. Repetition
+alone warrants neither stopping nor approval: different ranges, independent
+corroboration and required fresh or exhaustive checks can justify rereading.
+
+A substantive draft update can satisfy `updated` without completing review.
+When no further check is needed or possible within the reviewer's authority,
+the reviewer resolves provisional notes into a complete, cited assessment
+before `emit_result`, preserving findings, limits and gaps even on adverse
+exits. Each new review requires fresh examination and a clean rewrite.
+An unavailable necessary prerequisite warrants `blocked` only when no
+admissible progress remains, with impact, alternatives and owner identified.
+Only conclusive failure warrants `failed`.
+
 Missing execution or proof returns via `repair` to Manager, including separate
 non-author work where needed; demonstrated design defects take `replan` to
 Planner for renewed design review. Reviewers cannot run commands

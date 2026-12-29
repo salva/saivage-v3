@@ -1102,6 +1102,37 @@ For Lean design returns, compare three witnesses:
   Follow missing proof through `repair`,
   correction by the same child and fresh examination of both values.
 
+For acceptance across compaction, follow the combined review in
+`tests/e2e/lean-flows.e2e.test.ts`. The script selects three real compactions
+in the project reviewer session with no retained tail and a deliberately
+lossy synthetic summary. Check published successor segments 2–4, not the
+number of summary calls. Compare the role, node, brief and available tools
+with the accepted source receipts and three identical `samples.csv` results.
+The repetition is fixture setup, not a threshold.
+
+The provisional join key reaches summary refinement but is absent from the
+next primary conversation. Check that the effective read recovers it from
+open `review.md` v2 while accepted v1 still covers the private candidate.
+The next read checks `index.json` against the delivered file and last row
+(400, 40000 cm). Only the complete replacement assessment is accepted as
+v2, with `approved` and project DONE.
+
+Separately, compare the composed project and goal inputs against these controls:
+
+- Contrast a detailed but undecided summary and empty draft with recoverable
+  working notes and a short review needing no interim write. Repeated reads
+  can still answer new questions or supply required fresh or exhaustive proof.
+- Changed or uncertain inputs reopen findings. Contrast missing proof
+  (`repair`) with an indispensable owner decision leaving no admissible
+  alternative (`blocked`).
+- Ordinary correction retains valid work; staleness requires fresh examination
+  and a clean rewrite even with the same navigation cue. Contrast urgent or
+  STOPPED return through Manager with explicit child-session restart, which
+  carries no old summary, tail or observations.
+
+The script demonstrates possible transitions and draft retrieval, not model
+recognition of repetition, convergence, elapsed time or savings.
+
 The specialized card-type suite uses fixture-local context pressure to exercise
 real compaction and check retained raw and summary evidence. It does not change
 production compaction policy.

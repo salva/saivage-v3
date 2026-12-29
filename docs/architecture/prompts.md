@@ -1639,6 +1639,29 @@ cover the reviewing card's own status, plan, design assessment or workspace
 bytes. Paging `list_card_versions` and `get_card_version` supports
 tracing committed descendants past the cited examples, skipping tombstones.
 
+For project and goal, `process/_shared/review.md` carries the working
+assessment method in the current `review` node, including on primary requests
+after compaction. The node orients summary refinement; it isn't historical
+evidence or a request for the summarizer to judge delivery. The reviewer
+judges whether repeated investigation still advances the decision. No runtime
+detector counts rereads or compactions to trigger a write or end the review.
+
+Compaction can lose decisive details without reopening or clearing the draft.
+If progress is unclear, the reviewer first recovers the effective assessment
+with `read` on `record:///review.md?card=<id>` before repeating a broad survey.
+For more text, `content.next_offset_bytes` supplies `position.byte_offset`
+with `position.kind` set to `text`. An accepted `&v=N` URL or
+`read_record_version` retrieves accepted history, not those working notes.
+Starter or empty text supplies no judgment. Where notes or summaries fall
+short, the reviewer returns to authoritative sources for the missing evidence.
+
+There is no draft history or guarantee of recovery across interruption.
+Graceful nonacceptance discards written drafts. STOPPED entry goes to Manager,
+not back to the interrupted review. A new review starts clean even in a
+continuing session. Explicit child-session restart is separate: the old
+summary, tail and observations don't carry over, but protected instructions,
+applicable recovery or refusal facts and the restart warning still matter.
+
 `correct-result` targets the reported violation. Stale review calls for fresh
 inspection and a rewritten clean review even if the cue looks identical.
 Other corrections retain valid work. The runtime shares one 16-rearm budget
@@ -1703,7 +1726,7 @@ hook acceptance rather than design review:
 | `project-guidance-common.md` | `No additional project-specific guidance is configured in this file.` |
 | `project-guidance-planner.md` | `No additional project-specific Planner guidance is configured in this file.` |
 | `project-guidance-executor.md` | `No additional project-specific Executor guidance is configured in this file.` |
-| `project-guidance-reviewer.md` | `No additional project-specific Reviewer guidance is configured in this file.` |
+| `project-guidance-reviewer.md` | Lean: `No additional Acceptance Reviewer guidance is configured in this file.` Other profiles: `No additional project-specific Reviewer guidance is configured in this file.` |
 | `project-guidance-analyst.md` | `No additional project-specific Analyst guidance is configured in this file.` |
 | `project-guidance-oversight.md` | `No additional project-specific Oversight guidance is configured in this file.` |
 

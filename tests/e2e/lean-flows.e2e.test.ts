@@ -573,6 +573,122 @@ it('repairs in place, redesigns on acceptance and Manager findings, then incorpo
   expect(readFileSync(join(f.root, 'result.txt'), 'utf8')).toBe('42 cm');
 });
 
+it('recovers an unfinished combined review from its draft after successive lossy compactions', async () => {
+  const session = 'agent:reviewer:project', leaf = 'card-a';
+  const brief = 'Review the private table before publication. Deliver metres 1–400 in order with centimetre equivalents and a matching final-row index.';
+  const plan = 'Prepare private.csv with rows 1 through 400, then copy to samples.csv and index the last row in index.json.';
+  const table = Array.from({ length: 400 }, (_, i) => `${i + 1},${(i + 1) * 100},cm\n`).join('');
+  const index = JSON.stringify({ file: 'samples.csv', row: 400, cm: 40000 });
+  const candidate = 'private.csv rows 1–400 convert each metre count to cm correctly. Publication and index pending.';
+  const status = 'Published private.csv unchanged as samples.csv with final-row lookup in index.json.';
+  const detail = 'Join key 400:40000';
+  const provisional = `Plan and design v1, status v2: samples.csv matches the reviewed private.csv in full. ${detail} must still match index.json and its file target.`;
+  const final = 'Approved against brief, plan and design-review v1, status v2: samples.csv matches private.csv from review v1, all 400 ordered rows convert metres to cm. index.json targets samples.csv row 400 at 40000 cm, matching its last row.';
+  const reviewUrl = 'record:///review.md?card=project';
+  const summary = 'Publication review undecided. The table was inspected; verify the outstanding delivery obligation.';
+  const folds: string[] = [];
+  const covered: PreparedLlmInvocationInput[] = [];
+  let compactNext = false;
+  f = scriptedWorkflowFixture([], brief, {
+    shouldCompact: input => {
+      if (input.sessionId !== session || !compactNext) return false;
+      compactNext = false;
+      covered.push(input);
+      return true;
+    },
+    summarizerProvider: {
+      ...unusedSummarizerProvider, serializeSummaryRequest: deterministicSummarySerialization,
+      completeTurn: async input => {
+        folds.push(JSON.stringify(input.providerConversation));
+        return { result: { kind: 'message', content: summary }, chatFinishControl: 'absent', provider_exchanges: [] };
+      },
+    },
+  });
+  const pending = (content: string) => {
+    expect(f.record('review.md')).toMatchObject({
+      accepted: { source_version: 1, content: candidate }, draft: { target_version: 2, content },
+    });
+  };
+  function successor(input: PreparedLlmInvocationInput, version: number) {
+    const conversation = readConversation(f.root, session);
+    expect(conversation.segmentVersion).toBe(version);
+    expect(conversation.compactedGenesis).not.toBeNull();
+    expect(input.providerConversation.messages.some(row =>
+      row.kind === 'synthetic_context' && row.origin === 'history_summary' && row.content.includes(summary),
+    )).toBe(true);
+    expect(text(input)).toContain(brief);
+    expect(input.tools.map(tool => tool.function.name)).toEqual(expect.arrayContaining([
+      'read', 'read_record_version', 'write', 'edit', 'emit_result',
+    ]));
+  }
+  const sources = [
+    ['status.md', 2, status], ['plan.md', 1, `Proposal: ${plan}`],
+    ['design-review.md', 1, `Design verdict: verified ${plan}`], ['review.md', 1, candidate],
+  ] as const;
+  const requests = await run([
+    ...design(plan), create('doc', plan), dispatch(leaf, 'Prepare only the private table.'),
+    call('execute', 'write', { path: 'project:///private.csv', content: table }, leaf),
+    ...decide('execute', 'done', 'Prepared private.csv.', leaf),
+    ...ready('Private table ready for examination.'), read('review', 'private.csv'),
+    { ...write('review', candidate), before: input => expect(receipt(input)).toMatchObject(observed(table)) },
+    verdict('review', 'candidate_approved'),
+    { ...reopen(leaf), before: input => {
+      handoff(input, 'review', 'candidate_approved', 1);
+      expect(existsSync(join(f.root, 'samples.csv'))).toBe(false);
+    } },
+    dispatch(leaf, 'Publish the examined table and index.'),
+    command(leaf, "require('node:fs').copyFileSync('private.csv','samples.csv')"),
+    { ...call('execute', 'write', { path: 'project:///index.json', content: index }, leaf),
+      before: input => expect(receipt(input)).toMatchObject(exited) },
+    ...decide('execute', 'done', status, leaf), ...ready(status),
+    ...sources.map(([name, version]) => readVersion('review', name, version)),
+    ...[1, 2, 3].map((version): Step => ({
+      ...read('review', 'samples.csv'), before: input => {
+        pending('');
+        if (version > 1) successor(input, version);
+        compactNext = version < 3;
+      },
+    })),
+    { ...write('review', provisional), before: input => {
+      expect(covered).toHaveLength(2);
+      for (const exchange of [...covered, input]) expect(receipt(exchange)).toMatchObject(observed(table));
+      compactNext = true;
+    } },
+    { ...call('review', 'read', { path: reviewUrl }), before: input => {
+      successor(input, 4);
+      pending(provisional);
+      expect(receipt(covered[2]!)).toMatchObject({ success: true });
+      expect(folds.join('\n')).toContain(detail);
+      expect(JSON.stringify(input.providerConversation)).not.toContain(detail);
+    } },
+    { ...read('review', 'index.json'), before: input => {
+      pending(provisional);
+      expect(receipt(input)).toMatchObject({ success: true, data: {
+        record_url: reviewUrl, state: 'open', accepted_version_url: `${reviewUrl}&v=1`,
+        content: { content: provisional },
+      } });
+    } },
+    { ...write('review', final), before: input => expect(receipt(input)).toMatchObject(observed(index)) },
+    { ...verdict('review', 'approved'), before: input => {
+      expect(receipt(input)).toMatchObject({ success: true });
+      pending(final);
+    } },
+  ]);
+  const later = requests.filter(r => r.sessionId === session).slice(3);
+  handoff(later[0]!, 'manage', 'ready_for_review', 2);
+  for (const [i, [name, version, content]] of sources.entries()) {
+    expect(receipt(later[i + 1]!)).toMatchObject({ success: true, data: {
+      version_url: `record:///${name}?card=project&v=${version}`, version, content: { content },
+    } });
+  }
+  const reads = readConversation(f.root, session).sourceRows
+    .filter(row => row.kind === 'tool_call' && row.tool === 'read')
+    .map(row => JSON.parse(JSON.parse(row.content).tool_calls[0].function.arguments).path);
+  expect(reads).toEqual([reviewUrl, 'project:///index.json']);
+  expect(f.record('review.md')).toMatchObject({ draft: null, accepted: { source_version: 2, content: final } });
+  expect(f.cards.read('project')!.lifecycle.status).toBe('done');
+});
+
 it('attributes direct child amendments to Manager and refuses self, grandchild and conflicting draft edits', async () => {
   f = scriptedWorkflowFixture([], 'Resolve the blocked assignment.');
   const child = (type: string, parent = 'project') => f.cards.create({
