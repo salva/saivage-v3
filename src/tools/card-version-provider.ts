@@ -3,7 +3,7 @@ import {
   assertReachedObjectAuthority,
   type DirectObjectAuthority,
 } from './direct-object-authority.js';
-import { canonicalValueSha256, sha256Hex } from '../schemas/index.js';
+import { canonicalJson, canonicalValueSha256, sha256Hex } from '../schemas/index.js';
 
 import type { ToolContext } from './analyst-tool-types.js';
 import {
@@ -35,7 +35,6 @@ import {
   DISCOVERY_RESPONSE_MAX_BYTES,
   packCollectionData,
   packTextSliceData,
-  utf8ByteLength,
   type CollectionPage,
   type TextSlice,
 } from './response-packer.js';
@@ -248,13 +247,11 @@ function diffCardVersions(
     to_sha256: toIdentity.artifact_sha256,
     diff: projectedDiff,
   });
-  const diffJson = JSON.stringify(projectedDiff);
-  const totalBytes = utf8ByteLength(diffJson);
   const { data } = packTextSliceData({
-    text: diffJson,
+    text: canonicalJson(projectedDiff),
     byteOffset: params.byte_offset ?? 0,
     cap: params.response_bytes ?? DISCOVERY_RESPONSE_MAX_BYTES,
-    render: (slice: TextSlice) => ({
+    render: (slice: TextSlice, totalBytes) => ({
       card_id: params.card_id,
       from_version: params.from_version,
       to_version: params.to_version,
@@ -306,14 +303,13 @@ function readRecordVersion(
     content_source: 'accepted' as const,
     content_sha256: artifact.accepted.content_sha256,
   };
-  const totalBytes = utf8ByteLength(selected.content);
   const evidenceSha256 = selected.content_sha256 ?? sha256Hex('');
   const locator = `${projection.versionUrl}#entry=${artifact.entry_id}`;
   const { data } = packTextSliceData({
     text: selected.content,
     byteOffset: params.byte_offset ?? 0,
     cap: params.response_bytes ?? DISCOVERY_RESPONSE_MAX_BYTES,
-    render: (slice: TextSlice) => ({
+    render: (slice: TextSlice, totalBytes) => ({
       card_id: params.card_id,
       record_name: params.record_name,
       version: artifact.version,

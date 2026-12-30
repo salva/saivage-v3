@@ -15,6 +15,7 @@ import { cardInspectionToolBinders } from '../../src/tools/card-inspection-provi
 import { cardVersionToolBinders } from '../../src/tools/card-version-provider.js';
 import { analystWorkspaceToolBinders, workspaceToolBinders } from '../../src/tools/workspace-provider.js';
 import { canonicalJson, canonicalValueSha256 } from '../../src/schemas/index.js';
+import { settledSuccessBytes } from '../../src/contracts/index.js';
 import type { CollectionPage } from '../../src/tools/response-packer.js';
 import { DISCOVERY_RESPONSE_MAX_BYTES, DISCOVERY_RESPONSE_MIN_BYTES } from '../../src/contracts/builtin-tool-inputs.js';
 import {
@@ -39,7 +40,7 @@ import { TEST_SELECTED_CONFIG_PATH } from '../helpers/workspace-selected-config.
 const roots: string[] = [];
 afterEach(() => { while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
-const envelopeBytes = (data: unknown): number => Buffer.byteLength(canonicalJson({ success: true, data }), 'utf8');
+const envelopeBytes = (data: unknown): number => Buffer.byteLength(settledSuccessBytes(data));
 const UNICODE = 'Ünïcödé-ßtrïng-🚀-';
 
 function analystSurface(cards: CardService, projectRoot: string, cardTypeVocabulary: readonly string[] = ['project', 'goal', 'code']) {
@@ -175,16 +176,38 @@ describe('cut-over discovery surfaces exact envelope contract', () => {
     expect(content.startsWith(slice.content)).toBe(true);
 
     const accepted = cards.closeRecord(child.id, 'status.md', 'executor');
-    const versioned = await invokeTestTool(surface, 'read', { path: `record:///status.md?card=${encodeURIComponent(child.id)}&v=${accepted.accepted!.source_version}`, response_bytes: 600, position: { kind: 'text', byte_offset: 10 } });
+    const path = `record:///status.md?card=${encodeURIComponent(child.id)}&v=${accepted.accepted!.source_version}`;
+    const readAt = (byte_offset: number) => invokeTestTool(surface, 'read', { path, response_bytes: 600, position: { kind: 'text', byte_offset } });
+    const invalid = await readAt(10);
+    expect(invalid).toMatchObject({ success: false, error: expect.stringContaining('UTF-8 boundary') });
+    if (!invalid.success) expect(Buffer.byteLength(invalid.error)).toBeLessThanOrEqual(512);
+    const start = Buffer.byteLength('Ünïcödé');
+    const versioned = await readAt(start);
     expect(envelopeBytes(versioned.data)).toBeLessThanOrEqual(600);
     const versionedSlice = (versioned.data as { content: { offset_bytes: number; content: string; utf8_bytes: number } }).content;
-    expect(versionedSlice.offset_bytes).toBe(10);
+    expect(versionedSlice.offset_bytes).toBe(start);
     expect(content.startsWith(versionedSlice.content)).toBe(false);
-    expect(Buffer.from(content, 'utf8').subarray(10, 10 + (versionedSlice as { utf8_bytes: number }).utf8_bytes).toString('utf8')).toBe(versionedSlice.content);
+    expect(Buffer.from(content).subarray(start, start + versionedSlice.utf8_bytes)).toEqual(Buffer.from(versionedSlice.content));
 
     const directory = await invokeTestTool(surface, 'read', { path: `record:///${child.id}`, response_bytes: DISCOVERY_RESPONSE_MIN_BYTES });
     expect(envelopeBytes(directory.data)).toBeLessThanOrEqual(DISCOVERY_RESPONSE_MIN_BYTES);
     expect((directory.data as { records: { items: unknown[] } }).records.items.length).toBeGreaterThan(0);
+  });
+
+  it('clamps exhausted metadata path positions to path bytes independently of file size', async () => {
+    const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-discovery-metadata-'));
+    roots.push(projectRoot);
+    initProjectTree(projectRoot);
+    const path = 'é.txt';
+    writeFileSync(join(projectRoot, path), 'x'.repeat(100));
+    const surface = analystSurface(new CardService(projectRoot), projectRoot);
+    const end = Buffer.byteLength(path);
+    for (const byte_offset of [end, end + 1]) {
+      const result = await invokeTestTool(surface, 'read', { path, metadata_only: true, response_bytes: 512, position: { kind: 'text', byte_offset } });
+      expect(result).toMatchObject({ success: true, data: { size: 100, metadata_only: true } });
+      expect((result.data as { path: unknown }).path).toEqual({ content: '', utf8_bytes: 0, offset_bytes: end, next_offset_bytes: end });
+      expect(envelopeBytes(result.data)).toBeLessThanOrEqual(512);
+    }
   });
 
   it('uses the shared hex JsonSlice wire leaf for project-file and card-inspection collections', async () => {

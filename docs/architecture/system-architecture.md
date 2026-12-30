@@ -2354,8 +2354,24 @@ labeled synthesized notice with unavailable original event metadata. Default
 messages, compacted or restarted context and exact-entry details retain lossless slicing;
 UI/full transcripts and strict consumed-state validation are unchanged. Scalar summary/
 workflow rejects position; historical children page stored carrier without live-child
-claims. Plain text/diffs use their own slices. These tool pages do not change
-process/MCP/session/diagnostic/control operator-API pagination. Bounded webfetch owns one reader; metadata GET
+claims. These tool pages do not change process/MCP/session/diagnostic/control
+operator-API pagination.
+
+`src/tools/response-packer.ts` owns plaintext `TextSlice` packing for content,
+metadata paths and diffs. The card version provider applies `canonicalJson` to
+the result of `projectCardDiff` before passing the complete text to the packer.
+For ordinary file reads the source is the decoded text, not the file's stat size.
+`packTextSliceData` encodes the source once per call and uses that UTF-8 buffer
+for the total, boundary checks and slice intervals. It clamps starts past EOF
+to EOF, rejects starts inside a character and rounds only candidate ends down.
+
+The packer checks the empty envelope first, then searches up to the smaller of
+the remaining byte count and `response_bytes`. Each probe measures the complete
+settled success envelope, including JSON escaping and the widths of numeric
+fields. A fitting empty slice suffices only at EOF; before EOF a zero-byte
+winner is a budget failure.
+
+Bounded webfetch owns one reader; metadata GET
 discards bodies by awaited cancellation. Successful
 no-save text can return a scalar-safe head/count/pointer under the settled envelope
 budget and stash the full normalized retained text when it does not fit inline.

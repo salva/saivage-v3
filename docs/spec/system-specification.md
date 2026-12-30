@@ -4282,6 +4282,23 @@ Unsupported and synthetic settlement construct their policy template directly an
 
 The byte-packed branches of the discovery/read/version surfaces fit provider-visible successes to `response_bytes`, whose default is the tool-result envelope maximum in the [exact context and compaction limits](#exact-context-and-compaction-limits). Collection-bearing surfaces and sections use shared deterministic stateless collection positions and UTF-8-safe `TextSlice`/`JsonSlice` continuation; bounded scalar `get_card` sections do not accept collection positions. Immutable `get_card_version` summary is likewise scalar: omit position, since every supplied position, including all-zero, is rejected; after that error remove position rather than retrying it. Its `children` section is a collection: omit position initially and copy a non-null `next` unchanged for the same section over stable input. A `read` line range selects source lines; the byte budget, not a fixed line count, determines page coverage. There are no unbounded arrays, duplicate collections, inline unbounded record previews, or count-only limits; a page observes fresh state and is never a stable snapshot cursor. Plaintext `TextSlice` is `{content,utf8_bytes,offset_bytes,next_offset_bytes}`. Collection-only `JsonSlice` is `{content_hex,utf8_bytes,offset_bytes,next_offset_bytes,total_bytes}`: `content_hex` is lowercase hexadecimal for a decoded-byte interval of the complete outbound-projected canonical JSON item. Consumers hex-decode, concatenate decoded bytes in item/offset order, UTF-8 decode, and JSON-parse the complete item; offsets and lengths count decoded bytes, while the hex payload itself costs two wire characters per decoded byte. Byte-packed results are sized against the complete settled success envelope after ordinary outbound projection, and failure to fit one positive UTF-8 progress unit is a bounded tool failure rather than an empty nonterminal success. Separately, line-mode `read` also measures its `too_large` success against `response_bytes`; the existing non-line oversized-file observation is not measured against the requested budget.
 
+For plaintext content, metadata paths and diffs, offsets count UTF-8 bytes of
+the selected text. A start before the end must lie on a UTF-8 boundary; a start
+inside a character is a bounded tool failure, not a request to round the offset.
+Before the end, every success advances by at least one complete character:
+`next_offset_bytes = offset_bytes + utf8_bytes`. If the next character cannot
+fit in the settled envelope, the tool returns a bounded budget failure. For
+empty text or a start at or beyond the end, both offsets equal the text's byte
+length. The empty slice succeeds only if its envelope fits; otherwise the same
+budget failure applies.
+
+On stable input, copy `next_offset_bytes` unchanged into `position.byte_offset`
+for `read` or `byte_offset` for `read_record_version` and `diff_card_versions`.
+Content and diffs are complete when `next_offset_bytes` equals `total_bytes`.
+A metadata `path`
+slice has no path total: file or record size does not measure the path. An empty
+successful path slice confirms exhaustion.
+
 ## Outbound MCP connections and tools
 
 This is Saivage calling configured servers, not an external client calling Analyst.
@@ -5646,10 +5663,18 @@ The strict outbound ordinary `card` and tombstone `final_card` do not carry
 boolean row `{field:'deleted',before:false,after:true}`; `deleted` is not a
 stored card field. For a reached tombstone, REST `to=current` (or omitted `to`)
 selects the immutable tombstone version, not an active head identity.
-`diff_card_versions` accepts numeric pivots, not `current`; its artifact digests
-and observation hash bind the projected artifacts, numeric pivots and projected
-diff as applicable.
-Pending notification payloads remain private.
+`diff_card_versions` accepts numeric pivots, not `current`. It serializes the
+outbound-projected diff as canonical JSON **before** slicing. `diff.content` is
+plaintext, not hex; its offsets and `diff.total_bytes` count UTF-8 bytes of that
+serialization. Pending notification payloads remain private.
+
+The hash inputs are unchanged: each `artifact_sha256` covers its projected
+artifact, and `observation_sha256` covers the tool surface, card ID, numeric
+pivots, both artifact digests and the projected diff value, not the page text.
+After a serializer change, restart the comparison at byte zero. Even with the
+same observation hash, bytes and page boundaries can differ, so pages from
+different serializers cannot be joined reliably. Previously recorded results
+and digests are neither rewritten nor reinterpreted.
 
 ### Card hierarchy and detail request ownership
 

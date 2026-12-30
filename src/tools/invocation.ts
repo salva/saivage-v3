@@ -17,6 +17,7 @@ import {
   boundedToolError,
   DiscoveryBudgetTooSmallError,
   DiscoveryCollectionPositionError,
+  DiscoveryTextPositionError,
 } from './response-packer.js';
 
 export type ToolExecutionContext =
@@ -215,11 +216,15 @@ export class ToolArgumentValidationError extends Error {
 export function isExpectedToolInputFailure(
   error: unknown,
 ): error is
-  ToolArgumentValidationError | DiscoveryBudgetTooSmallError | DiscoveryCollectionPositionError {
+  | ToolArgumentValidationError
+  | DiscoveryBudgetTooSmallError
+  | DiscoveryCollectionPositionError
+  | DiscoveryTextPositionError {
   return (
     error instanceof ToolArgumentValidationError ||
     error instanceof DiscoveryBudgetTooSmallError ||
-    error instanceof DiscoveryCollectionPositionError
+    error instanceof DiscoveryCollectionPositionError ||
+    error instanceof DiscoveryTextPositionError
   );
 }
 

@@ -16,7 +16,7 @@ import {
 import { utf8SafeSlice } from '../../src/utils/index.js';
 import { settledSuccessBytes } from '../../src/contracts/index.js';
 
-const envelope = (data: unknown): number => Buffer.byteLength(canonicalJson({ success: true, data }), 'utf8');
+const envelope = (data: unknown): number => Buffer.byteLength(settledSuccessBytes(data));
 
 describe('response packer primitives', () => {
   it('whole-item mode keeps exact settled pages, refuses byte offsets and never slices an unfit item', () => {
@@ -43,7 +43,7 @@ describe('response packer primitives', () => {
       expect(Buffer.byteLength(cut.content, 'utf8')).toBe(cut.bytes);
       expect(text.startsWith(cut.content)).toBe(true);
     }
-    expect(utf8SafeSlice(text, 2, 100).bytes).toBe(utf8ByteLength(text) - 2);
+    expect(utf8SafeSlice(text, 3, 100).bytes).toBe(utf8ByteLength(text) - 3);
     expect(() => utf8SafeSlice(text, utf8ByteLength(text) + 1, 1)).toThrow(/outside the observed byte range/u);
   });
 
@@ -73,9 +73,36 @@ describe('response packer primitives', () => {
     expect(() => packTextSliceData({ text: 'abc', byteOffset: 0, cap: 60, render: (candidate) => ({ prefix: 'x'.repeat(80), content: candidate }) })).toThrow(DiscoveryBudgetTooSmallError);
   });
 
-  it('emits an empty terminal slice for exhausted text', () => {
-    const { slice } = packTextSliceData({ text: 'abc', byteOffset: 3, cap: DISCOVERY_RESPONSE_MIN_BYTES, render: (candidate) => ({ content: candidate }) });
-    expect(slice).toEqual({ content: '', utf8_bytes: 0, offset_bytes: 3, next_offset_bytes: 3 });
+  it.each(['a', '🚀', '"', '\n'])('requires room for the first remaining scalar %j at its exact settled cost', (first) => {
+    const render = (content: unknown) => ({ content });
+    const input = { text: `x${first}z`, byteOffset: 1, render };
+    const empty = { content: '', utf8_bytes: 0, offset_bytes: 1, next_offset_bytes: 1 };
+    const bytes = Buffer.byteLength(first);
+    const expected = { content: first, utf8_bytes: bytes, offset_bytes: 1, next_offset_bytes: 1 + bytes };
+    const cap = envelope(render(expected));
+    expect(packTextSliceData({ ...input, cap }).slice).toEqual(expected);
+    expect(() => packTextSliceData({ ...input, cap: cap - 1 })).toThrow(DiscoveryBudgetTooSmallError);
+    expect(() => packTextSliceData({ ...input, cap: envelope(render(empty)) })).toThrow(DiscoveryBudgetTooSmallError);
+  });
+
+  it.each(['é', '€', '🚀'])('rejects every continuation byte inside %s but accepts adjacent boundaries', (scalar) => {
+    const pack = (byteOffset: number) => packTextSliceData({
+      text: `x${scalar}z`, byteOffset, cap: 512, render: (content) => ({ content }),
+    });
+    const end = 1 + Buffer.byteLength(scalar);
+    expect(pack(1).slice.content).toBe(`${scalar}z`);
+    expect(pack(end).slice.content).toBe('z');
+    for (let offset = 2; offset < end; offset += 1)
+      expect(() => pack(offset)).toThrow(/UTF-8 boundary/u);
+  });
+
+  it.each([['', 0], ['aé', 3], ['aé', 99]] as const)('measures clamped terminal text %j at %i', (text, byteOffset) => {
+    const render = (content: unknown) => ({ content });
+    const end = Buffer.byteLength(text);
+    const expected = { content: '', utf8_bytes: 0, offset_bytes: end, next_offset_bytes: end };
+    const cap = envelope(render(expected));
+    expect(packTextSliceData({ text, byteOffset, cap, render }).slice).toEqual(expected);
+    expect(() => packTextSliceData({ text, byteOffset, cap: cap - 1, render })).toThrow(DiscoveryBudgetTooSmallError);
   });
 
   it('packs whole collection items greedily until the cap stops the page', () => {

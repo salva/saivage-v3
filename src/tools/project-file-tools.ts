@@ -739,11 +739,11 @@ export async function readProject(
     text: content,
     byteOffset: offset,
     cap,
-    render: (slice: TextSlice) => ({
+    render: (slice: TextSlice, totalBytes) => ({
       ...baseRecord,
       size: st.size,
       mtime: st.mtime.toISOString(),
-      total_bytes: utf8ByteLength(content),
+      total_bytes: totalBytes,
       content: slice,
     }),
   });

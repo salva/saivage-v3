@@ -57,6 +57,13 @@ export class DiscoveryCollectionPositionError extends Error {
   }
 }
 
+export class DiscoveryTextPositionError extends Error {
+  constructor() {
+    super('Text byte_offset must identify a UTF-8 boundary.');
+    this.name = 'DiscoveryTextPositionError';
+  }
+}
+
 export function utf8ByteLength(text: string): number {
   return Buffer.byteLength(text, 'utf8');
 }
@@ -69,13 +76,19 @@ export function boundedToolError(message: string): string {
   return utf8SafeSlice(message, 0, DISCOVERY_FAILURE_ERROR_MAX_BYTES).content;
 }
 
-function makeTextSlice(text: string, offsetBytes: number, maxBytes: number): TextSlice {
-  const cut = utf8SafeSlice(text, offsetBytes, maxBytes);
+const boundaryAtOrBefore = (bytes: Buffer, start: number, requestedEnd: number): number => {
+  let end = requestedEnd;
+  while (end > start && end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end -= 1;
+  return end;
+};
+
+function makeTextSlice(bytes: Buffer, offsetBytes: number, maxBytes: number): TextSlice {
+  const end = boundaryAtOrBefore(bytes, offsetBytes, offsetBytes + maxBytes);
   return Object.freeze({
-    content: cut.content,
-    utf8_bytes: cut.bytes,
+    content: bytes.subarray(offsetBytes, end).toString('utf8'),
+    utf8_bytes: end - offsetBytes,
     offset_bytes: offsetBytes,
-    next_offset_bytes: offsetBytes + cut.bytes,
+    next_offset_bytes: end,
   });
 }
 
@@ -89,24 +102,29 @@ export function packTextSliceData(
     text: string;
     byteOffset: number;
     cap: number;
-    render: (slice: TextSlice) => unknown;
+    // Deterministic fixed metadata plus the unchanged plaintext slice and nondecreasing
+    // byte fields: JSON escaping cannot shrink the slice, and rounded ends only plateau.
+    render: (slice: TextSlice, totalBytes: number) => unknown;
   }>,
 ): PackedTextData {
-  const total = utf8ByteLength(input.text);
+  const bytes = Buffer.from(input.text, 'utf8');
+  const total = bytes.length;
   const offset = Math.min(input.byteOffset, total);
-  const make = (maxBytes: number): TextSlice => makeTextSlice(input.text, offset, maxBytes);
+  if (offset < total && (bytes[offset]! & 0xc0) === 0x80) throw new DiscoveryTextPositionError();
+  const make = (maxBytes: number): TextSlice => makeTextSlice(bytes, offset, maxBytes);
   const fits = (slice: TextSlice): boolean =>
-    utf8ByteLength(settledSuccessBytes(input.render(slice))) <= input.cap;
+    utf8ByteLength(settledSuccessBytes(input.render(slice, total))) <= input.cap;
   if (!fits(make(0))) throw new DiscoveryBudgetTooSmallError(input.cap);
   let low = 0;
-  let high = total - offset;
+  let high = Math.min(total - offset, input.cap);
   while (low < high) {
     const mid = low + Math.ceil((high - low) / 2);
     if (fits(make(mid))) low = mid;
     else high = mid - 1;
   }
   const slice = make(low);
-  return { data: input.render(slice), slice };
+  if (slice.utf8_bytes === 0 && offset < total) throw new DiscoveryBudgetTooSmallError(input.cap);
+  return { data: input.render(slice, total), slice };
 }
 
 interface PackedCollectionData {
@@ -184,11 +202,6 @@ export function packCollectionData(
       next_offset_bytes: end,
       total_bytes: bytes.length,
     });
-  const boundaryAtOrBefore = (bytes: Buffer, start: number, requestedEnd: number): number => {
-    let end = requestedEnd;
-    while (end > start && end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end -= 1;
-    return end;
-  };
 
   while (index < windowEnd) {
     const value = input.item(index);

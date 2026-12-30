@@ -27,13 +27,15 @@ import { providerConversationProjection } from '../../src/runtime/actors/convers
 import { openAIChatAdapter } from '../../src/agents/llm-openai-chat-adapter.js';
 import { projectCanonicalConversationRow } from '../../src/application/read-models/canonical-conversation-outbound.js';
 import { projectToolInvocation } from '../../src/tools/tool-invocation-outbound.js';
-import { projectCardArtifactForOutbound } from '../../src/application/read-models/card-outbound.js';
+import { projectCardArtifactForOutbound, projectCardDiff } from '../../src/application/read-models/card-outbound.js';
+import { settledSuccessBytes } from '../../src/contracts/index.js';
+import type { TextSlice } from '../../src/tools/response-packer.js';
 import type { AgentMessage, ConversationSessionId } from '../../src/schemas/index.js';
 
 const roots: string[] = [];
 afterEach(() => { while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 
-const envelopeBytes = (data: unknown): number => Buffer.byteLength(canonicalJson({ success: true, data }), 'utf8');
+const envelopeBytes = (data: unknown): number => Buffer.byteLength(settledSuccessBytes(data));
 
 function surfaceFor(cards: CardService) {
   return buildInvocationSurfaceFixture('planner', [bindToolProvider('card-version', cardVersionToolBinders, { store: cards, authority: broadInspectionAuthority() })]);
@@ -345,19 +347,93 @@ describe('card version provider', () => {
     cards.editCard(child.id, { title }, 'planner');
     const surface = surfaceFor(cards);
 
+    const comparison = cards.diffCardVersions(child.id, { fromVersion: 1, toVersion: 2 });
+    if (comparison.kind !== 'found' || !comparison.toArtifact) throw new Error('Missing comparison.');
+    const expected = canonicalJson(projectCardDiff(comparison.diff));
+    const total = Buffer.byteLength(expected);
+    const args = { card_id: child.id, from_version: 1, to_version: 2 };
+    let identity: unknown;
     let offset = 0;
     const chunks: string[] = [];
-    for (;;) {
-      const page = await invokeTestTool(surface, 'diff_card_versions', { card_id: child.id, from_version: 1, to_version: 2, byte_offset: offset, response_bytes: 800 });
-      const data = page.data as { diff: { content: string; offset_bytes: number; next_offset_bytes: number; total_bytes: number } };
-      expect(data.diff.offset_bytes).toBe(offset);
+    while (offset < total) {
+      const page = await invokeTestTool(surface, 'diff_card_versions', { ...args, byte_offset: offset, response_bytes: 800 });
+      expect(page.success).toBe(true);
+      const { diff, ...fixed } = page.data as { diff: TextSlice & { total_bytes: number }; [key: string]: unknown };
+      if (offset === 0) {
+        expect(fixed).toMatchObject({
+          ...args,
+          from_artifact: { entry_id: comparison.fromArtifact.entry_id, artifact_sha256: expect.any(String) },
+          to_artifact: { entry_id: comparison.toArtifact.entry_id, artifact_sha256: expect.any(String) },
+          observation_sha256: expect.any(String),
+        });
+        identity = fixed;
+      } else expect(fixed).toEqual(identity);
+      expect(diff.total_bytes).toBe(total);
+      expect(diff.offset_bytes).toBe(offset);
+      expect(diff.next_offset_bytes).toBeGreaterThan(offset);
+      expect(diff.next_offset_bytes).toBeLessThanOrEqual(total);
+      expect(diff.next_offset_bytes - offset).toBe(diff.utf8_bytes);
+      expect(Buffer.byteLength(diff.content)).toBe(diff.utf8_bytes);
       expect(envelopeBytes(page.data)).toBeLessThanOrEqual(800);
-      chunks.push(data.diff.content);
-      if (data.diff.next_offset_bytes >= data.diff.total_bytes) break;
-      offset = data.diff.next_offset_bytes;
+      chunks.push(diff.content);
+      offset = diff.next_offset_bytes;
     }
+    expect(chunks.join('')).toBe(expected);
     const parsed = JSON.parse(chunks.join('')) as Array<{ field: string; before: unknown; after: unknown }>;
     expect(parsed.find((entry) => entry.field === 'title')).toMatchObject({ before: 'Before', after: title });
+  });
+
+  it('refuses an empty-only diff budget and advances at the exact first bracket cap', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'saivage-card-version-budget-')); roots.push(root); initProjectTree(root);
+    const cards = new CardService(root);
+    const child = cards.create(childInput('Before'));
+    cards.editCard(child.id, { title: 'Ünïcödé ' + 'ß'.repeat(1200) }, 'planner');
+    const surface = surfaceFor(cards);
+    const read = (response_bytes: number) => invokeTestTool(surface, 'diff_card_versions', {
+      card_id: child.id, from_version: 1, to_version: 2, response_bytes,
+    });
+    const data = (await read(800)).data as { diff: TextSlice & { total_bytes: number } };
+    const empty = { ...data.diff, content: '', utf8_bytes: 0, offset_bytes: 0, next_offset_bytes: 0 };
+    const cap = envelopeBytes({ ...data, diff: empty });
+    expect(cap).toBeGreaterThanOrEqual(512);
+    const failed = await read(cap);
+    expect(failed).toMatchObject({ success: false, error: expect.stringContaining('progress unit') });
+    if (!failed.success) expect(Buffer.byteLength(failed.error)).toBeLessThanOrEqual(512);
+    const first = await read(cap + 1);
+    expect(first).toMatchObject({ success: true, data: { diff: { ...empty, content: '[', utf8_bytes: 1, next_offset_bytes: 1 } } });
+    expect(envelopeBytes(first.data)).toBe(cap + 1);
+  });
+
+  it('settles accepted record UTF-8 starts with evidence only for valid positions', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'saivage-record-version-start-')); roots.push(root); initProjectTree(root);
+    const cards = new CardService(root);
+    const child = cards.create(childInput('Card'));
+    cards.openRecord(child.id, 'status.md');
+    cards.editRecord(child.id, 'status.md', 'é🚀Z');
+    cards.closeRecord(child.id, 'status.md', 'planner');
+    const history = cards.readRecordHistory(child.id, 'status.md');
+    if (history.kind !== 'found') throw new Error('Missing history.');
+    const row = history.value.catalog.versions[0]!;
+    const surface = surfaceFor(cards);
+    const name = 'read_record_version';
+    const read = async (byte_offset: number) => {
+      const settlement = await invokeToolForLlm(surface, name, {
+        card_id: child.id, record_name: 'status.md', version: 1, byte_offset, response_bytes: 512,
+      }, testLlmToolInvocationContext({ sessionId: 'agent:planner:project', toolName: name }));
+      expect(settlement.kind).toBe('executed');
+      return settleExecution(surface, name, settlement);
+    };
+    const valid = await read(2);
+    expect(valid.providerResult).toMatchObject({ success: true, data: {
+      total_bytes: 7, entry_id: row.entry_id, content_sha256: row.accepted.content_sha256,
+      content: { content: '🚀Z', offset_bytes: 2, next_offset_bytes: 7, utf8_bytes: 5 },
+    } });
+    expect(valid.evidence).toMatchObject({ kind: 'canonical_locator', locator: `record:///status.md?card=${child.id}&v=1#entry=${row.entry_id}`, sha256: row.accepted.content_sha256 });
+    const invalid = await read(3);
+    expect(invalid.providerResult).toMatchObject({ success: false, error: expect.stringContaining('UTF-8 boundary') });
+    expect(Buffer.byteLength(invalid.settledResultBytes)).toBeLessThanOrEqual(512);
+    expect(invalid.evidence).toEqual({ kind: 'none' });
+    expect(invalid.recordObservations).toBeUndefined();
   });
 
   it('fails a malformed card stream and returns not-found only for an absent numeric row', async () => {
