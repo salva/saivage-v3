@@ -1655,6 +1655,21 @@ conversation readers share store selection, with owner-local request
 lifetimes and teardown before a newer selection. Reading offsets and
 arrival counters are discarded on leaving the inspector.
 
+- Overview, the Conversations participant rail and Evidence's **Session segments**
+  each register for membership updates afresh when shown, even on the same card.
+  The visible list stays in a loading state while waiting for the connection,
+  matching subscription acknowledgement and initial REST response. Only a
+  successful empty list accepted for that view establishes that no sessions are
+  currently published. A failed initial read, including a membership 404, shows
+  **Card sessions unavailable**. A 404 also clears previously loaded rows;
+  for other refresh failures Overview keeps those rows with a warning.
+- On each rail registration, the first successful list accepted while no
+  session is selected decides automatic focus. Exactly one session with
+  `status: active` opens automatically. Zero or several active sessions leave
+  the choice to the operator, even if a later refresh shows only one active
+  session. Failed or superseded reads do not count, so a successful **Retry**
+  can make that decision. A departed rail cannot select a session, and automatic
+  focus never replaces an explicit selection.
 - The Conversations participant rail shows the shared liveness label
   (**Active session** for `active · busy`) alongside the exact backend pair.
   The label is a session summary, not progress or provider-wait evidence.

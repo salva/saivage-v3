@@ -3270,6 +3270,20 @@ scoped. An inventory callback cannot delay selected detail. Generations fence ol
 callback completions. Ordinary non-Cards refetch registrations use one active plus
 latest trailing function; Cards has its separate invalidation/reconnect branch.
 
+In Cockpit, the visible `CardOverviewFacet.vue`, `ParticipantRail.vue` or
+`CardEvidenceFacet.vue` owns the card's membership registration. An immediate
+card ID watcher pairs `openCardAgentSessions` with a scope in
+`web/src/stores/cardAgentSessions.ts`. On card change or unmount, watcher
+cleanup closes that registration and releases the captured card's scope.
+Release invalidates the request generation, aborts the read and removes the
+scope. Even a same-card facet switch starts with a fresh pending list, so
+late responses cannot populate the replacement view.
+
+This scope neither supplies the **System > Agent sessions** inventory in
+`web/src/stores/agents.ts` nor owns exact session readers. A membership 404
+clears the Cockpit list and reports an error; the System inventory instead
+removes the affected card partition. Neither is a card-detail admission decision.
+
 ### Runtime and card requests
 
 The stores in `web/src/stores/runtime.ts` and `web/src/stores/cards.ts`

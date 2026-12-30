@@ -17,7 +17,7 @@
       title="Loading card sessions"
     />
     <ViewState
-      v-else-if="state.error"
+      v-else-if="state.error !== null"
       state="error"
       title="Card sessions unavailable"
       :message="state.error"
@@ -72,7 +72,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watch } from 'vue';
+import { computed, watch } from 'vue';
 import type { CardDetail } from '../../api/types';
 import type { ConversationSessionId } from '../../api/contracts';
 import { useCardAgentSessionsStore } from '../../stores/cardAgentSessions';
@@ -108,8 +108,6 @@ function retryPresentation(): void {
 }
 
 const state = computed(() => cardSessionsStore.scope(props.cardId));
-let close: (() => void) | null = null;
-let focusedOnce = false;
 
 interface RailGroup {
   agentName: string;
@@ -146,48 +144,36 @@ const hasUnassociatedMetadata = computed(() =>
   railGroups.value.some((group) => group.configuredNodes.length === 0),
 );
 
-async function observeScopeAndMaybeFocus(): Promise<void> {
-  const cardId = props.cardId;
-  try {
-    await cardSessionsStore.fetchScope(cardId);
-  } catch {
-    return;
-  }
-  if (props.cardId !== cardId) return;
-  maybeFocusSoleActiveMember();
-}
+let observeScopeAndMaybeFocus: () => Promise<void>;
+watch(
+  () => props.cardId,
+  (cardId, _, onCleanup) => {
+    let focusedOnce = false;
+    let departed = false;
+    observeScopeAndMaybeFocus = async () => {
+      const sessions = await cardSessionsStore.fetchScope(cardId).catch(() => undefined);
+      if (!sessions || departed || focusedOnce || props.selectedSessionId) return;
+      focusedOnce = true;
+      const active = sessions.filter((session) => session.status === 'active');
+      if (active.length === 1 && active[0]) emit('auto-select', active[0].id);
+    };
+    const close = liveSync.openCardAgentSessions(cardId, observeScopeAndMaybeFocus);
+    onCleanup(() => {
+      departed = true;
+      close();
+      cardSessionsStore.release(cardId);
+    });
+  },
+  { immediate: true },
+);
 
 function refresh(): void {
   void observeScopeAndMaybeFocus();
 }
 
-function openScope(): void {
-  focusedOnce = false;
-  close?.();
-  close = liveSync.openCardAgentSessions(props.cardId, async () => {
-    await observeScopeAndMaybeFocus();
-  });
-}
-
-function maybeFocusSoleActiveMember(): void {
-  if (focusedOnce || props.selectedSessionId) return;
-  const active = state.value.sessions.filter((session) => session.status === 'active');
-  focusedOnce = true;
-  if (active.length === 1 && active[0]) emit('auto-select', active[0].id);
-}
-
 function fmtDate(ts: string): string {
   return ts ? formatRecentTimestamp(ts) : '';
 }
-
-onMounted(() => {
-  openScope();
-});
-watch(() => props.cardId, openScope);
-onUnmounted(() => {
-  close?.();
-  cardSessionsStore.release(props.cardId);
-});
 </script>
 
 <style scoped>

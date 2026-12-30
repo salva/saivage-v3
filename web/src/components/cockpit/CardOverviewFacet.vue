@@ -20,11 +20,11 @@
     <section class="overview-section">
       <h3 class="overview-label">Activity and participants</h3>
       <ViewState v-if="sessionsState.loading && sessionsState.sessions.length === 0" state="loading" title="Loading card sessions" />
-      <ViewState v-else-if="sessionsState.error && sessionsState.sessions.length === 0" state="error" title="Card sessions unavailable" :message="sessionsState.error">
+      <ViewState v-else-if="sessionsState.error !== null && sessionsState.sessions.length === 0" state="error" title="Card sessions unavailable" :message="sessionsState.error">
         <template #action><button type="button" @click="refreshSessions">Retry</button></template>
       </ViewState>
       <template v-else-if="sessionsState.sessions.length">
-        <p v-if="sessionsState.error" class="overview-stale" role="alert">Last loaded sessions remain visible. Refresh failed: {{ sessionsState.error }} <button type="button" @click="refreshSessions">Retry</button></p>
+        <p v-if="sessionsState.error !== null" class="overview-stale" role="alert">Last loaded sessions remain visible. Refresh failed: {{ sessionsState.error }} <button type="button" @click="refreshSessions">Retry</button></p>
         <ul class="overview-sessions" data-testid="overview-participants">
           <li v-for="session in sessionsState.sessions" :key="session.id">
             <router-link :to="{ name: 'agent-detail', params: { id: session.id } }">Open {{ session.agent_name }} session status and conversation</router-link>
@@ -131,7 +131,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watch } from 'vue';
+import { computed, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import type { CardDetail, CardHierarchyRecord, CardRecordDescriptor, LiveSyncCardRecordName } from '../../api/types';
 import { cardRouteChain, useCardStore, type RecordSlotState } from '../../stores/cards';
@@ -152,17 +152,16 @@ const liveSync = useSyncStore();
 const { cardRecords, recordDescriptors, recordDescriptorsLoading, recordDescriptorsError } = storeToRefs(cardStore);
 
 const sessionsState = computed(() => cardSessionsStore.scope(props.cardId));
-let closeSessions: (() => void) | null = null;
-function openScope(): void {
-  closeSessions?.();
-  closeSessions = liveSync.openCardAgentSessions(props.cardId, async () => {
-    await cardSessionsStore.fetchScope(props.cardId).catch(() => {});
+watch(() => props.cardId, (cardId, _, onCleanup) => {
+  const close = liveSync.openCardAgentSessions(cardId, async () => {
+    await cardSessionsStore.fetchScope(cardId).catch(() => {});
   });
-}
+  onCleanup(() => {
+    close();
+    cardSessionsStore.release(cardId);
+  });
+}, { immediate: true });
 function refreshSessions(): void { void cardSessionsStore.fetchScope(props.cardId).catch(() => {}); }
-onMounted(openScope);
-watch(() => props.cardId, openScope);
-onUnmounted(() => { closeSessions?.(); cardSessionsStore.release(props.cardId); });
 
 let recordsRequestedFor: string | null = null;
 function requestRecordsIfReady(): void {

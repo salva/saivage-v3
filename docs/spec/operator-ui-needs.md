@@ -287,8 +287,10 @@ This evidence cannot promise historical artifact bytes, all effects stopped,
 workflow acceptance, or replay safety.
 
 **F11 — Must — Work-to-agent navigation.** From a selected card, reach its published
-named-agent sessions without locating them in a project-wide inventory. A card session,
-including one opened by direct link, remains inside the owning card cockpit with the
+named-agent sessions without locating them in a project-wide inventory. When switching
+facets on the same card, keep the visible session list up to date. Distinguish a list
+still loading or unavailable from a successful read showing no published sessions.
+A card session, including one opened by direct link, remains inside the owning card cockpit with the
 selected card, represented tree, header, participant rail, and five facet tabs visible;
 participant selection changes the one exact reader without leaving that context. Wherever
 a session is inspected, expose its owning

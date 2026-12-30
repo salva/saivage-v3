@@ -17,7 +17,7 @@ export const useCardAgentSessionsStore = defineStore('card-agent-sessions', () =
     if (!state) {
       state = reactive({
         sessions: [],
-        loading: false,
+        loading: true,
         refreshing: false,
         error: null,
         generation: 0,
@@ -39,17 +39,10 @@ export const useCardAgentSessionsStore = defineStore('card-agent-sessions', () =
       if (generation !== state.generation) return;
       state.sessions = response.sessions;
       state.error = null;
+      return response.sessions;
     } catch (error) {
-      if (
-        generation !== state.generation ||
-        (error instanceof DOMException && error.name === 'AbortError')
-      )
-        return;
-      if (error instanceof OperatorApiError && error.isNotFound) {
-        state.sessions = [];
-        state.error = null;
-        return;
-      }
+      if (generation !== state.generation) return;
+      if (error instanceof OperatorApiError && error.isNotFound) state.sessions = [];
       state.error = error instanceof Error ? error.message : String(error);
       throw error;
     } finally {

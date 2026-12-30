@@ -47,7 +47,7 @@
     <section class="evidence-section">
       <h3 class="evidence-label">Session segments</h3>
       <ViewState v-if="sessionsState.loading && sessionsState.sessions.length === 0" state="loading" title="Reading card sessions" />
-      <ViewState v-else-if="sessionsState.error" state="error" title="Card sessions unavailable" :message="sessionsState.error" />
+      <ViewState v-else-if="sessionsState.error !== null" state="error" title="Card sessions unavailable" :message="sessionsState.error" />
       <template v-else>
         <div v-for="session in sessionsState.sessions" :key="session.id" class="evidence-record">
           <h4 class="evidence-record-name">{{ session.agent_name }} <ExactValue :value="session.id" label="session ID" truncate /></h4>
@@ -105,7 +105,6 @@ const recordHistories = reactive<Record<string, { loaded: boolean; error: string
 const segmentCatalogs = reactive<Record<string, { loaded: boolean; error: string | null; versions: { entry_id: string; version: number; genesis_kind: string }[] }>>({});
 
 const sessionsState = computed(() => cardSessionsStore.scope(props.cardId));
-let closeSessions: (() => void) | null = null;
 
 function loadCardVersions(): void {
   cardVersionsLoading.value = true;
@@ -142,26 +141,25 @@ function loadDeclarations(): void {
   void cardStore.loadRecordDescriptors(props.cardId);
 }
 
-function openScope(): void {
-  closeSessions?.();
-  closeSessions = liveSync.openCardAgentSessions(props.cardId, async () => {
-    await cardSessionsStore.fetchScope(props.cardId).catch(() => {});
+watch(() => props.cardId, (cardId, _, onCleanup) => {
+  const close = liveSync.openCardAgentSessions(cardId, async () => {
+    await cardSessionsStore.fetchScope(cardId).catch(() => {});
   });
-}
+  onCleanup(() => {
+    close();
+    cardSessionsStore.release(cardId);
+  });
+}, { immediate: true });
 
 onMounted(() => {
   loadCardVersions();
   loadDeclarations();
-  openScope();
 });
 watch(() => props.cardId, () => {
   loadCardVersions();
   loadDeclarations();
-  openScope();
 });
 onUnmounted(() => {
-  closeSessions?.();
-  cardSessionsStore.release(props.cardId);
   void eventsStore.release({ cardId: props.cardId });
 });
 </script>

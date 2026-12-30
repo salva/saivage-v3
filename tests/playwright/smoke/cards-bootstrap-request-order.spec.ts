@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
 import { installOperatorRestRoutes, smokeCardId } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
 
@@ -43,6 +44,98 @@ async function acknowledgeCurrentConversationLease(page: Page, sessionId: string
     lease: currentLease,
   }), { id: sessionId, currentLease: lease });
 }
+
+test('card membership waits for the visible facet lease and follows its invalidations', async ({ page }) => {
+  const ticketObserved = deferred();
+  const ticketRelease = deferred();
+  const baselineObserved = deferred();
+  const baselineRelease = deferred();
+  let reads = 0;
+  const member = {
+    id: `agent:reviewer:${smokeCardId}`, agent_name: 'reviewer', session_scope: 'card',
+    card_id: smokeCardId, started_at: '2026-05-19T12:00:00.000Z',
+    status: 'inactive', activity: 'idle', compaction: null,
+  };
+  await page.addInitScript((value) => window.localStorage.setItem('saivage_api_token', value), token);
+  await installOperatorWebSocketShim(page, { autoAcknowledge: false });
+  const rest = await installOperatorRestRoutes(page);
+  await page.route('**/api/auth/ws-ticket', async (route) => {
+    ticketObserved.resolve();
+    await ticketRelease.promise;
+    await route.fallback();
+  });
+  await page.route(`**/api/cards/${smokeCardId}/agent-sessions`, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const baseline = ++reads === 1;
+    if (baseline) {
+      baselineObserved.resolve();
+      await baselineRelease.promise;
+    }
+    await route.fulfill({ json: parseOperatorResponse('agents.cardSessions', 200, {
+      card_id: smokeCardId, sessions: baseline ? [] : [member],
+    }) });
+  });
+
+  const acknowledge = (lease: string) => page.evaluate(({ id, lease }) => {
+    window.__saivageWsFixture?.emit({ t: 'subscribed', resource: 'card-agent-sessions', id, lease });
+  }, { id: smokeCardId, lease });
+  const overview = page.getByTestId('facet-overview');
+  const rail = page.locator('.participant-rail');
+  async function expectPending(surface: typeof rail) {
+    await expect(surface).toContainText('Loading card sessions');
+    await expect(surface).not.toContainText('No published sessions');
+  }
+
+  try {
+    await page.goto(`/cards/${smokeCardId}`);
+    await ticketObserved.promise;
+    await expectPending(overview);
+    expect(rest.counts.get(`GET /api/cards/${smokeCardId}`)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.__saivageWsFixture?.sockets.length)).toBe(0);
+    expect(reads).toBe(0);
+
+    ticketRelease.resolve();
+    await expect.poll(() => outboundCardSessionsSubscribe(page, smokeCardId)).toMatchObject({
+      resource: 'card-agent-sessions', id: smokeCardId, lease: expect.any(String),
+    });
+    const old = await outboundCardSessionsSubscribe(page, smokeCardId) as { lease: string };
+    await expectPending(overview);
+    expect(reads).toBe(0);
+
+    await page.getByTestId('cockpit-facet-nav').getByRole('link', { name: 'Conversations' }).click();
+    await expect.poll(() => page.evaluate((id) =>
+      (window.__saivageWsFixture?.outbound ?? []).map((raw) => JSON.parse(raw))
+        .filter((frame) => frame.resource === 'card-agent-sessions' && frame.id === id)
+        .map(({ t, lease }) => ({ t, lease })), smokeCardId)).toEqual([
+      { t: 'subscribe', lease: old.lease },
+      { t: 'unsubscribe', lease: old.lease },
+      { t: 'subscribe', lease: expect.any(String) },
+    ]);
+    const current = await outboundCardSessionsSubscribe(page, smokeCardId) as { lease: string };
+    expect(current.lease).not.toBe(old.lease);
+    await acknowledge(old.lease);
+    await expectPending(rail);
+    expect(reads).toBe(0);
+
+    await acknowledge(current.lease);
+    await baselineObserved.promise;
+    await expectPending(rail);
+    expect(reads).toBe(1);
+    baselineRelease.resolve();
+    await expect(rail).toContainText('No published sessions');
+    await page.evaluate((id) => window.__saivageWsFixture?.emit({
+      t: 'invalidate', resource: 'agent-membership', scope: 'card', card_id: id,
+    }), smokeCardId);
+    await expect(rail.locator('button.rail-session')).toHaveAttribute('title', member.id);
+    await expect(rail).not.toContainText('No published sessions');
+    await expect(page).toHaveURL(`/cards/${smokeCardId}?facet=conversations`);
+    expect(reads).toBe(2);
+    expect(rest.unknown).toEqual([]);
+  } finally {
+    ticketRelease.resolve();
+    baselineRelease.resolve();
+  }
+});
 
 test('Cards bootstrap and Analyst identity start independently while transcript acknowledgement and Agents visibility gate their reads', async ({ page }) => {
   const rootRelease = deferred();
