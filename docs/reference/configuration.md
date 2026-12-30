@@ -980,8 +980,15 @@ cannot route, feed another node or be retained as public observations.
 First matching case wins after full operation-return validation. All incoming
 routes/lifecycle entries/pending re-entry must supply every destination input
 exactly once, with compatible bounds. Agent predecessor outputs are not invented.
-Promotion by latest_node must name a real reachable predecessor; export and record
-context closure is compiler-checked. Agent prompts cannot target actions.
+The compiler checks exports and record context closure. Agent prompts cannot target actions.
+
+On a terminal edge, `promote: current` selects this visit's result, even on
+re-entry. `latest_node` must name a different node ID in the same workflow,
+not an earlier visit to the terminal edge's source. The compiler requires a
+path from that predecessor to the source, counting `pending_notifications`
+alternatives. Not every run must take that path. At runtime the predecessor's
+latest accepted result must exist in this activation and satisfy any applicable
+review checks. Ordered exports come from the terminal edge's source in either case.
 
 Typed handoff **excerpt**, assuming a declared compatible integer output `count`
 and destination input `findings`:

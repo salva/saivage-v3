@@ -108,6 +108,18 @@ function compile(config = fixture()) {
 }
 
 describe('workflow4 typed action compilation', () => {
+  it('rejects self-promotion in an expanded action case', () => {
+    const config = fixture();
+    const edge = config.card_types.code!.workflow.nodes.inspect!.edges.finished!;
+    if (!('cases' in edge)) throw new Error('Expected cases.');
+    const branch = edge.cases[0]!;
+    delete branch.inputs;
+    branch.target = { terminal: 'BLOCKED', promote: { latest_node: 'inspect' }, export_records: ['status.md'] };
+    expect(() => compile(config)).toThrow(
+      "card_types.code.workflow.nodes.inspect.edges.finished latest_node must name a different node; use 'current' for this visit.",
+    );
+  });
+
   it('rejects retained workflow3 rather than treating equal-looking inputs as current', () => {
     const config = effectiveSaivageConfigSchema.parse(structuredClone(TEST_SAIVAGE_CONFIG));
     const old = { ...config, card_types: Object.fromEntries(Object.entries(config.card_types).map(

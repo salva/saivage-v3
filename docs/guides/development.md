@@ -320,10 +320,13 @@ the notification recipient directly at an agent node. If the source of a DONE
 edge is not the recipient, `pending_notifications` must provide an alternative
 to a node running that recipient. No other edge may declare it.
 
-**Changing which result a terminal edge promotes?** `current` uses the
-current result. For `latest_node`, trace a path from the named node to the
-terminal edge's source. A path in the graph isn't evidence that a particular
-run produced a promotable result. Check the edge's record exports too.
+**Changing which result a terminal edge promotes?** Use `current` for this
+visit, including after a loop. For `latest_node`, start at a different node
+ID in the same workflow (the agent can be the same) and trace a path to the
+terminal edge's source. Include `pending_notifications` alternatives. Then
+check the actual activation: did that predecessor produce an accepted result,
+and does its latest accepted result still apply? Check ordered exports against
+the terminal source's record requirements, not the predecessor's.
 
 **Changing a record?** Follow its declaration to initialization, the node's
 record mode and acceptance gate, and any context that reads it. For instance,

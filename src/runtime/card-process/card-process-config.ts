@@ -1255,7 +1255,7 @@ function validateCardTypeTopology(draft: CardTypeCompileDraft): void {
     seen.add(from);
     return [...draft.nodes.get(from)!.edges.values()].some((edge) =>
       [edge.targetNodeId, edge.pendingNotifications?.targetNodeId ?? null].some(
-        (target) => target !== null && pathExists(target, to, new Set(seen)),
+        (target) => target !== null && pathExists(target, to, seen),
       ),
     );
   };
@@ -1266,6 +1266,10 @@ function validateCardTypeTopology(draft: CardTypeCompileDraft): void {
         if (!draft.nodes.has(promotion.nodeId))
           throw new Error(
             `${draft.location}.workflow.nodes.${sourceId}.edges.${edge.outcome} promotes missing node '${promotion.nodeId}'.`,
+          );
+        if (promotion.nodeId === sourceId)
+          throw new Error(
+            `${draft.location}.workflow.nodes.${sourceId}.edges.${edge.outcome} latest_node must name a different node; use 'current' for this visit.`,
           );
         if (!pathExists(promotion.nodeId, sourceId))
           throw new Error(

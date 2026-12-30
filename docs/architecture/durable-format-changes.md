@@ -85,6 +85,23 @@ inputs are not retrofitted.
 Each entry describes its named source boundary. “Unchanged” compares that
 entry's source and target, not its historical value to the current table.
 
+### Terminal promotion enforcement
+
+Relative to `96bf3e0c`, workflow `format_version: 7` is unchanged.
+`validateCardTypeTopology` in `src/runtime/card-process/card-process-config.ts`
+now enforces the existing predecessor rule by rejecting `latest_node` references
+to the terminal source itself, even on a cycle. Each path search also shares
+one visited set across branches. Neither correction changes the shape or
+meaning of conforming declarations or generated results. No migration of
+conforming state or unreleased-cutover exception is needed.
+
+`tests/runtime/card-process/card-process-config.test.ts` covers self-references,
+shared paths and pending alternatives; `tests/runtime/card-process/workflow-action-compilation.test.ts`
+covers an expanded action case. `tests/runtime/actors/project-completion.test.ts`
+checks current assessment selection after replanning. Equal versions do not
+establish compatibility: formerly admitted custom self-references now block
+compilation. See [workflow reference checks](../runbook/state-adoption.md#check-workflow-and-prompt-references).
+
 ### Notice feed and session progress
 
 Relative to `6852e0c2`, `persistence/project-notices.ts` introduces two

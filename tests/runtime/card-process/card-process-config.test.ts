@@ -712,6 +712,89 @@ describe('named-agent card-type workflow compilation',()=>{
     failure((value)=>{value.agents.reviewer!.capabilities.grants.push({tools:['not_a_tool']});},/unknown tool 'not_a_tool' for card session scope/);
   });
 
+  it.each(['none', 'direct', 'indirect'])('rejects latest-node self-promotion with return path: %s', (path) => {
+    const value = leanSource();
+    const nodes = value.card_types.code!.workflow.nodes;
+    const execute = nodes.execute!;
+    if (path === 'direct') execute.edges.retry = { target: { node: 'execute' }, prompt: { reference: 'execute', compactable: true } };
+    if (path === 'indirect') {
+      nodes.retry = { ...execute, edges: { again: { target: { node: 'execute' } } } };
+      execute.edges.retry = { target: { node: 'retry' } };
+    }
+    execute.edges.done = { target: { terminal: 'DONE', promote: { latest_node: 'execute' }, export_records: ['status.md'] } };
+    expect(() => compileProjectWorkflows(value, { defaultPromptRoot: leanPromptRoot })).toThrow(
+      "card_types.code.workflow.nodes.execute.edges.done latest_node must name a different node; use 'current' for this visit.",
+    );
+  });
+
+  it('searches shared cyclic paths independently for each terminal source', () => {
+    const value = leanSource();
+    const { nodes, entries } = value.card_types.code!.workflow;
+    const execute = nodes.execute!;
+    const route = (node: string) => ({ target: { node } });
+    const split = (next: string) => ({ left: route(next), right: route(next) });
+    for (let i = 1; i < 16; i++) {
+      nodes[`step-${i}`] = { ...execute, edges: split(`step-${i + 1}`) };
+    }
+    nodes['step-16'] = { ...execute, edges: { again: route('execute'), done: execute.edges.done! } };
+    for (const id of ['verify', 'confirm']) {
+      nodes[id] = { ...execute, edges: {
+        done: { target: { terminal: 'DONE', promote: { latest_node: 'execute' }, export_records: ['status.md'] } },
+      } };
+    }
+    execute.edges = { ...split('step-1'), verify: route('verify'), confirm: route('confirm') };
+    const compile = () => compileProjectWorkflows(value, { defaultPromptRoot: leanPromptRoot }).cardTypes.get('code')!;
+    const process = compile();
+    for (let i = 0; i < 16; i++) {
+      const state = process.states.get(i === 0 ? 'node:execute' : `node:step-${i}`)!;
+      if (state.kind !== 'node') throw new Error('Missing branching node.');
+      for (const outcome of ['left', 'right']) {
+        expect(state.on.get(`result:${outcome}`)).toMatchObject({
+          targetStateId: `node:step-${i + 1}`, semantic: { outcome, routeId: outcome },
+        });
+      }
+    }
+    for (const id of ['verify', 'confirm']) {
+      const state = process.states.get(`node:${id}`)!;
+      if (state.kind !== 'node') throw new Error('Missing terminal source.');
+      expect(state.on.get('result:done')!.semantic).toMatchObject({
+        terminalBehavior: { promotion: { kind: 'latest-node', nodeId: 'execute' } },
+      });
+    }
+    delete execute.edges.verify;
+    entries.CHANGED.node = 'verify';
+    expect(compile).toThrow("card_types.code.workflow.nodes.verify.edges.done has no path from promoted node 'execute' to its terminal source.");
+  });
+
+  it('rejects a missing promoted node before searching for a path', () => {
+    failure(value => {
+      value.card_types.code!.workflow.nodes.execute!.edges.done = {
+        target: { terminal: 'DONE', promote: { latest_node: 'missing' }, export_records: ['status.md'] },
+      };
+    }, /execute\.edges\.done promotes missing node 'missing'/, 'lean');
+  });
+
+  it('admits promotion through the pending-notifications alternative alone', () => {
+    const value = source();
+    value.card_types.goal!.workflow.nodes['handle-notifications']!.edges.blocked = {
+      target: { terminal: 'BLOCKED', promote: { latest_node: 'review' }, export_records: ['status.md'] },
+    };
+    const goal = compileProjectWorkflows(value, { defaultPromptRoot: typedPromptRoot }).cardTypes.get('goal')!;
+    const review = goal.states.get('node:review')!;
+    const handler = goal.states.get('node:handle-notifications')!;
+    if (review.kind !== 'node' || handler.kind !== 'node') throw new Error('Missing notification route.');
+    expect(review.on.get('result:approved')).toMatchObject({ targetStateId: 'terminal:DONE' });
+    expect(review.on.get('result:approved:pending-notifications')).toMatchObject({
+      targetStateId: 'node:handle-notifications', semantic: { kind: 'configured-pending-notifications' },
+    });
+    expect(handler.on.get('result:blocked')).toMatchObject({
+      targetStateId: 'terminal:BLOCKED',
+      semantic: { terminalBehavior: {
+        promotion: { kind: 'latest-node', nodeId: 'review' }, exportRecords: [goal.records.get('status.md')],
+      } },
+    });
+  });
+
   it('uses intentionally local export and latest-node promotion validation',()=>{
     failure((value)=>{directEdge(value.card_types.code!.workflow.nodes.execute!.edges.done!).target={terminal:'DONE',promote:'current',export_records:['brief.md']};},/without a source-node requirement/,'lean');
     const value=leanSource();
@@ -773,6 +856,9 @@ describe('named-agent card-type workflow compilation',()=>{
       semantic:{kind:'configured-outcome',outcome:'retry',routeId:'retry',test:null,inputs:{},prompt:{promptId:'execute',compactable:true},terminalBehavior:null},
     });
     expect(process.states.get(route.targetStateId)).toBe(node);
+    expect(node.on.get('result:done')).toMatchObject({
+      targetStateId: 'terminal:DONE', semantic: { terminalBehavior: { promotion: { kind: 'current' } } },
+    });
     expect(Object.keys(route.semantic)).toEqual([
       'kind','outcome','routeId','test','inputs','prompt','terminalBehavior',
     ]);

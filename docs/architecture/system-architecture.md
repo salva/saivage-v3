@@ -415,6 +415,12 @@ not a duplicate destination/node index. Entries are BACKLOG/CHANGED/BLOCKED/STOP
 terminals DONE/FAILED/BLOCKED. Result outcomes and runtime execution failure/block
 edges remain distinct. A card selects by immutable type, not init profile or role.
 
+For each `latest_node`, `validateCardTypeTopology` rejects a missing node or
+the terminal edge's own source ID before searching from the named predecessor
+to that source. Each search shares one fresh visited set across all branches,
+including `pending_notifications` alternatives. Even with cycles or converging
+branches, each reached non-destination node expands at most once per query.
+
 While collecting prompt IDs from the final validated state table,
 `buildCardTypeStateTable` also collects the agent names selected by agent nodes.
 Each workflow's immutable `cardSessionAgentNames` set keeps each name at its
@@ -753,9 +759,12 @@ transition evidence and exports. Nonaccepted graceful finalization discards owne
 drafts; ordinary correction retains them except for stale-review discard and
 repreparation. First finalization failure stops at committed
 prefix; uncertainty permits no next close/cleanup. Crash-lost free-draft ownership
-is not recovered by discovery. Result promotion (`current`/reachable `latest_node`)
-is separate from terminal-source record exports; no prior activation memory is
-recreated on STOPPED.
+is not recovered by discovery. `current` promotes the accepted result of this
+visit, even on re-entry. `latest_node` looks up the latest result accepted at
+the distinct predecessor in this activation. A graph path cannot supply a
+missing result or bypass the original review node's applicability checks.
+Ordered exports come from the terminal source in both cases. STOPPED re-entry
+does not recreate prior activation memory.
 
 Project assessment in `classic-typed` and `classic-git`
 uses ordinary graph edges and status continue/updated gates: classic-shared specializes project plan/recover/review into

@@ -449,6 +449,24 @@ describe.each(profiles)('%s actual project objective reconciliation', profile =>
     capture(`${profile}-reviewed`, f.requests);
   });
 
+  it('promotes the current assessment and exports its status after replanning', async () => {
+    const finalStatus = 'Both evidence sources verified. No work remains.';
+    const f = fixture(profile, [
+      write('plan', 'First evidence source ready.'), result('plan', 'assess_completion'),
+      write('assess-completion', 'Second source still needed.'), result('assess-completion', 'replan', 'Assessment A'),
+      write('plan', 'Second evidence source ready.'), result('plan', 'assess_completion'),
+      write('assess-completion', finalStatus), result('assess-completion', 'complete_direct', 'Assessment B'),
+    ]);
+    await expect((await f.launch()).settlement.promise).resolves.toMatchObject({
+      status: 'done',
+      result: {
+        executor: { kind: 'agent', agent: 'planner' }, node_id: 'assess-completion',
+        outcome: 'complete_direct', summary: 'Assessment B', records: [{ name: 'status.md', version: 4 }],
+      },
+    });
+    expect(f.record('status.md')!.accepted).toMatchObject({ source_version: 4, content: finalStatus });
+  });
+
   it.each(['complete_direct', 'blocked'] as const)('handles %s through one authored assessment without requiring review', async outcome => {
     const text = outcome === 'blocked' ? 'Beta accomplished on evidence B. Owner must choose the next authorized product direction; no meaningful scoped improvement is specified.' : 'Finite evidence-only objective fulfilled by source E; independent review is not required and no work remains.';
     const f = fixture(profile, [write('plan', 'Candidate closure: ' + text), result('plan', 'assess_completion'), write('assess-completion', text), result('assess-completion', outcome)]);

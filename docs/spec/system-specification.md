@@ -1683,10 +1683,11 @@ not replace [review applicability](#review-inputs-and-promotion).
    for absence). Correction doesn't reset that baseline.
 2. Check any current reviewer snapshot and applicable prior review, including
    whether this settlement would change the reviewed assignment.
-3. DONE requires every descendant to be DONE or CANCELLED. Terminal routes
-   require available promotion (`current` or the configured reachable
-   `latest_node`). Promotion selects the result, not the terminal source
-   node's ordered record exports.
+3. DONE requires every descendant to be DONE or CANCELLED. For terminal
+   routes, `current` selects this visit's result. `latest_node` requires
+   a result accepted at the named predecessor in this activation. The
+   latest such result must pass any applicable review checks. Promotion
+   does not change the terminal source node's ordered record exports.
 
 #### Claim, close and settle
 
@@ -1916,7 +1917,9 @@ This is the sole explicit value. It applies to that agent's `project` nodes
 with `descendant_context`, not to other card types or nodes without the feed.
 Omission keeps detailed inventory delivery, including when `card_types` is
 omitted. Selection grants no tools and changes no workflow freshness requirement.
-Terminal edges select `DONE | FAILED | BLOCKED`, ordered exports required by that source node, and `current` or reachable `latest_node` promotion. Every DONE edge from a nonrecipient node declares one `pending_notifications` alternative to an existing node run by the recipient, with its own process prompt; recipient DONE edges and all other edges forbid that declaration.
+Terminal edges select `DONE | FAILED | BLOCKED`, ordered exports required by the source node, and `current` or `latest_node` promotion. `latest_node` must name a different predecessor node in the same workflow. Even on re-entry it cannot select a prior visit to the source itself.
+
+Every DONE edge from a nonrecipient node declares one `pending_notifications` alternative to an existing node run by the recipient, with its own process prompt; recipient DONE edges and all other edges forbid that declaration.
 
 Names in the [shipped profile graphs](#shipped-project-completion-and-profile-graphs)
 are configuration values, not runtime classifications.
@@ -5982,7 +5985,9 @@ After successful init the instance's selected inputs are runtime authority; omit
 All compiler, runtime, REST config, `show_config`, and selected-config Files consumers receive only that singular effective map.
 
 The selected strict YAML is structurally compiled before any generated card publication.
-Structural compilation validates every configured card-type workflow, exact named-agent/model/skill/session references, resolves every ordered operational tool through the exact global/card catalog scope, and freezes each route/profile plus array-form equivalence and direct-failover expansion as `orderedModelIds`; it also validates child narrowing, record/bootstrap definitions, local source-node terminal exports, graph reachability, `latest_node` existence/path, and every selected agent/process prompt.
+Structural compilation validates every configured card-type workflow, exact named-agent/model/skill/session references, resolves every ordered operational tool through the exact global/card catalog scope, and freezes each route/profile plus array-form equivalence and direct-failover expansion as `orderedModelIds`; it also validates child narrowing, record/bootstrap definitions, local source-node terminal exports, graph reachability and every selected agent/process prompt.
+
+For each `latest_node`, compilation requires an existing node ID distinct from the terminal edge's source and a path from that node to the source. Configured `pending_notifications` alternatives count. The path need only be possible; compilation does not require every entry or run to pass through the predecessor.
 Prompt roots mirror `agents|process|fragments/<card-type|_shared>/<reference>.md`; project card-specific, project shared, bundled card-specific, then bundled shared is the exact root-major order, and only exact absence advances.
 Hosts and includes resolve independently. An explicit compile root takes precedence for the bundled tiers; otherwise native Git uses `classic-git`, non-native uses `lean`. Missing files can change guidance even when compilation succeeds. A broken selected file fails. Agent filenames use the configured prompt reference; both globals use shared scope only.
 Direct `&#123;&#123;> fragment-id&#125;&#125;` inclusion is one level, uses the host card type, and is validated under the host policy.
@@ -7047,7 +7052,7 @@ All requirements, descendant freshness, terminal completion, promotion, and expo
 A terminal edge alone claims the terminal winner before closes.
 Updated records close exactly once in declaration order; downstream context, accepted URLs, and terminal exports use retained closed projections and the exact close returns without rereading.
 Primitive-classified close uncertainty permits no later close, read, transition, correction, accepted result, lifecycle publication, parent settlement, or Supervisor halt; the first fatal boundary exits.
-Successful terminal routes promote either the current accepted result or an existing graph-reachable latest accepted node result and return ordered exported record references through lifecycle state and `activate_card`; ordinary pre-commit close and execution exceptions produce ordinary node failure.
+Successful terminal routes promote this visit's accepted result (`current`) or the latest result accepted at the named distinct predecessor in this activation (`latest_node`). Neither mode selects a result from before STOPPED re-entry. Lifecycle state and `activate_card` return ordered exported record references from the terminal source in both cases. Ordinary pre-commit close and execution exceptions produce ordinary node failure.
 
 `reconfigure` has only strict `set_agent_model_route`, `set_model_failover`, and host/port `set_server_setting` variants.
 Every successful replacement reports `applied:true, requires_restart:true`; candidate structural compilation is discarded and the current workflows, installed agent bindings, tools, MCP manager, and listener remain unchanged until restart.

@@ -515,6 +515,17 @@ writers while stopped and successfully complete and preserve a full backup first
 
 #### Check workflow and prompt references
 
+Check custom terminal edges, including case and `otherwise` targets. A
+`latest_node` naming the edge's own source now blocks compilation even if
+an earlier compiler admitted it under workflow format 7. Keep the affected
+project stopped pending authorized input correction and an assessment of
+continuity with retained state. Choose `current` only if the intended result
+is this visit's. Otherwise, `latest_node` requires a different predecessor
+with a path to the source and an accepted result in the same activation.
+There is no automatic rewrite or fallback to a previous visit. Rolling back
+the code would reopen both self-promotion and repeated traversal of shared
+paths; it would not undo input edits or historical effects.
+
 Reconcile notification recipients/urgency/conditional edges and required disabled
 Oversight policy as well as enabled behavior. Prompt filenames follow references,
 not agent names; shared references share content. Direct one-level includes and
