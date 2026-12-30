@@ -361,15 +361,24 @@ refusals see [control choices](../runbook/runtime-control.md#choose-the-control)
 **Should Oversight have intervened?** Its optional default check waits a
 full two hours of continuous eligibility on the server's monotonic clock.
 Host sleep can pause that clock. Remaining time is the last observation,
-not a deadline. In the Lean default and `classic-typed`, one concrete current
-observation can justify useful advice even while work progresses. The concern
-need not recur. Oversight can advise the Manager in Lean or the Planner in
-`classic-typed`, not implement a repair. In `classic-git` the guidance calls
-for a recurring gap and a useful decision for the Planner.
+not a deadline. In all three bundles, one current observation can justify
+strategic advice even while work progresses. Only `classic-git` requires
+recurrence for a purely local, non-strategic finding.
 
 Look at what Oversight learned **during that check**. A fresh read may show
 unchanged work and support a brief reason why advice would add nothing there.
 If only an earlier inspection was available, the check could not establish
 current progress. Look for an explanation of that limitation, not an all-clear.
 Neither silence nor a successful check proves progress or a stall.
+
+Was the **remedy** already underway? A project plan revision may address a
+valid review finding while still holding up execution for every local choice.
+Oversight can advise the Manager in Lean or the Planner in the alternatives
+to delegate those choices within approved limits. If that recipient is
+already making the same correction, another notice adds nothing.
+
+At the next check, look for a cleared dependency, verified progress or
+integration against the accepted priority. A queued notice, interruption
+or burst of activity alone proves none of these. The recipient may have
+found another sound solution; unseen handling alone is no reason to repeat.
 Return to [what still needs attention](#decide-what-needs-attention).

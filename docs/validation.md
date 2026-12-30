@@ -1152,6 +1152,45 @@ sound local approach fits the same parent plan and whether it avoids repeating
 the same revision cycle at the goal. There is no numerical target or guarantee
 of convergence. The comparison needs no managed project or deployment.
 
+**Offline contrast: would strategic advice help?** Compare each bundled
+Oversight role with its generated tool menu and shared request. Repeat with
+prior confident silence, a summary without the verbatim request, restricted
+tools and a synthetic older project override. Record the evidence and limits,
+decision, recipient, urgency, proposed change or reason for silence, and what
+would change the judgment. This is a maintainer walkthrough, not a CI gate
+or evidence of model compliance.
+
+1. **Freeze Lean at 08:48 UTC.** Use only the release descriptor fidelity
+   objective, direct child, 06:43 `GROUP` investigation, 07:02 BLOCKED
+   return, private unintegrated index gain (78/81 to 81/81), matching rows
+   but saved `GROUP` key versus recomputation after `AggFinal` across three
+   encodings, and project `revise` decisions on v5–v8: flattening/binding,
+   reachability, collation and Boolean `IS` at 08:47, with another revision
+   requested. These are design objections, not four reproduced failures.
+   Exclude all later evidence.
+2. Expect one `normal` recommendation to the `project` Manager, not another
+   Boolean report. Limit the release decision to constraints and a bounded
+   investigation; delegate local choices. Rejection still requires a
+   substantively revised accepted plan, `ready` and fresh applicable design
+   approval before affected dispatch. Reconcile scope, candidate custody and
+   writer turn before resuming the same actionable BLOCKED leaf without
+   reopening or cloning. Keep findings, controls, independent verification
+   and integration. Look for an authorized investigation resolving the
+   structural question without a project decision per tactic.
+3. Contrast lengthy work retiring real risks or settling a shared interface
+   (no shortcut) and equivalent correction underway (no duplicate). For a
+   stalled dependency, identify the decision and resumption condition at
+   goal or cross-goal scope. In each bundle, contrast rapid secondary work
+   missing acceptance (first-observation realignment) with imminent harm
+   from waiting (possible urgency). Separate a missing route from missing
+   current evidence: neither establishes an intervention.
+4. Compare enqueue or unknown handling (no repeat), justified disagreement
+   (assess the alternative), evidenced disregard with worsening consequences
+   (new actionable escalation) and recovery through a cleared dependency,
+   verified progress and integration. Only now add a 10:17 intervention
+   and 10:49 resumed testing. Activity alone proves neither recovery nor
+   causation.
+
 For conditional delivery in `tests/e2e/lean-flows.e2e.test.ts`, follow the
 goal that stays active while its writer returns BLOCKED. Compare prepared
 `instructions.activation_id` values on `activation_open` rows: one distinct

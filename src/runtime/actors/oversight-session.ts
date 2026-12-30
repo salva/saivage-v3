@@ -200,7 +200,7 @@ export class OversightSession {
         buildGlobalAgentIngressRows(
           this.#sessionId,
           inputId,
-          'Perform one proportionate project Oversight check. Use available observation tools to obtain and inspect fresh evidence of current progress during this check before deciding whether advice would help. If you cannot obtain sufficient evidence, report why you cannot assess current progress.',
+          'Perform one proportionate project Oversight check. Use available observation tools to obtain and inspect fresh evidence this check before deciding whether advice would help. Judge progress toward the accepted project priority and next milestone. Is the approach working, or would a change help even if the latest issue is already being handled? If evidence is insufficient, explain why you cannot assess current progress.',
           {
             kind: 'prepared',
             role_text: prepared.preparedContext.prefix.instructionText,

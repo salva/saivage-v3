@@ -1271,9 +1271,11 @@ cross-profile rule or runtime enforcement.
 #### What Oversight can add
 
 `OversightSession.#run` supplies the same scheduled user request across
-profiles. It asks for fresh progress evidence from available observation tools
-before deciding whether advice would help, or an explanation if current progress
-cannot be assessed. The selected role supplies the method and recipient.
+profiles. It asks whether the approach is delivering the accepted priority
+and next milestone, even if the latest issue is being handled. It calls for
+obtaining and inspecting fresh evidence before deciding either way. If the
+evidence is insufficient, it asks why current progress cannot be assessed.
+The selected role supplies the method and recipient.
 
 The bundled `classic-typed` role follows the work underway now, which may have
 moved since the last check. For example, `get_status` can identify the current
@@ -1290,44 +1292,30 @@ research and real dependencies or refusals differ from optional expansion.
 When the earlier evidence is missing, partial, stale or contradictory, the
 comparison has limits.
 
-In the bundled `classic-typed` prompt, ordinary inspection of available
-briefs, plans, handoffs or progress can also reveal agent-added steps that cost
-time, effort or tokens without serving an accepted requirement or addressing a
-concrete risk in scope. Ongoing delivery and passing checks do not establish that
-the step is necessary. This guidance adds no separate audit.
+All three bundled roles distinguish a blocked decision, avoidable work despite
+gains and fast delivery against the wrong criterion. The useful comparison is
+between remedies. A revision can address a defect without changing who decides
+each local tactic. A recommendation to delegate within approved constraints
+can therefore add value; repeating the defect or duplicating a credible
+correction does not. One actionable strategic observation can suffice without
+a baseline. `classic-git` requires a concrete recurring gap and useful next
+decision only for a purely local, non-strategic finding.
 
-The bundled `classic-typed` Oversight prompt bases normal advice on
-what it can add to the Planner's decision. One concrete current observation
-can suffice even without an earlier baseline. Recurrence can strengthen the
-evidence but is not required. A plan
-that names a concern neither demonstrates corrective work nor gives a reason to
-notify. The prompt weighs the contribution against the response already evidenced:
-restating work already under way adds nothing. When supported by evidence, the
-advice can suggest a step or decision, such as selecting an integration boundary
-or reusing applicable evidence, and explain what it could achieve or what rework
-it could avoid. A suggestion about an unnecessary step uses the same single
-normal notice to name the step, the work it adds and a simpler route that meets
-requirements and addresses any concrete risk. This is not a checklist for other
-advice. Lean also permits one useful observation, directed to Manager.
-The `classic-git` Oversight prompt calls for a concrete recurring
-gap and a useful next decision.
+The roles distinguish unchanged work from missing evidence. If proportionate
+reads cannot establish current progress, the response explains the limit,
+notifies no one merely about the gap and gives no all-clear. Otherwise, when
+advice would help, one notice identifies the impact, decision and observable
+sign of recovery. The nearest responsible eligible planning card handles a
+scoped remedy; eligible `project` handles project strategy or cross-goal
+decisions. Manager in Lean or Planner in the alternatives retains discretion.
+Normal advice can wait; urgency needs evidence of material cost or lost value
+from waiting. An unavailable route is a limitation, not an operator alert.
 
-In `classic-typed`, local advice goes through ordinary admission to the nearest
-responsible nonterminal `planning_target: true` card; strategic or cross-scope
-advice goes only to the root when eligible. The Planner retains the
-decision. Oversight records unavailable recipients and needed owner choices in
-its inspectable conversation, without promising an alert. Healthy research,
-truthful red cycles and deep review remain legitimate; an unchanged remainder
-alone does not require advice.
-
-The `classic-typed` role distinguishes a fresh observation of unchanged work from
-a read that failed or returned only old material. The former can support a
-brief explanation of why advice would add nothing in the observed scope.
-If proportionate reads cannot establish current progress, the response identifies
-the limitation instead, without notifying merely to report the gap. Lack of observed
-handling does not make an equivalent notice worth repeating. Normal advice does not
-interrupt descendants, and urgency has its own test. Advice gains no strategy,
-acceptance or guaranteed-attention authority.
+At the next available check, the roles call for fresh evidence of whether
+the obstacle changed. Enqueue, consideration, changed tactics and verified
+improvement are different facts. A sound alternative can work; unseen handling
+alone does not justify another notice. Escalation for worsening conditions
+needs new evidence or a materially better alternative, not automatic urgency.
 
 Each check renders the selected role from the compiled registry. It stays in
 the prepared instructions across continuations even when compaction replaces
@@ -1800,7 +1788,7 @@ hook acceptance rather than design review:
 | `project-guidance-executor.md` | `No additional project-specific Executor guidance is configured in this file.` |
 | `project-guidance-reviewer.md` | Lean: `No additional Acceptance Reviewer guidance is configured in this file.` Other profiles: `No additional project-specific Reviewer guidance is configured in this file.` |
 | `project-guidance-analyst.md` | `No additional project-specific Analyst guidance is configured in this file.` |
-| `project-guidance-oversight.md` | `No additional project-specific Oversight guidance is configured in this file.` |
+| `project-guidance-oversight.md` | Lean: `No additional Oversight guidance is configured in this file.` Other profiles: `No additional project-specific Oversight guidance is configured in this file.` |
 
 Common reaches only hosts retaining that include; subsets use matching role files.
 Specialized fragments replace shared text, and full custom roles may omit hooks.
