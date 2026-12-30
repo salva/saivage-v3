@@ -409,7 +409,13 @@ export function* iterateAuthoredRecordVersions(
   instrumentation?: CanonicalReadInstrumentation,
 ): Generator<AuthoredRecordVersionArtifact> {
   const head = readHead(projectRoot, card.id, definition, instrumentation);
-  yield* walkAcceptedHistory(projectRoot, card.id, definition, head?.accepted ?? null, instrumentation);
+  yield* walkAcceptedHistory(
+    projectRoot,
+    card.id,
+    definition,
+    head?.accepted ?? null,
+    instrumentation,
+  );
 }
 function identity(cardId: string, definition: RecordDefinition) {
   return {
