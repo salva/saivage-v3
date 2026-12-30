@@ -1,6 +1,5 @@
 type ActorTransition = Readonly<{
   targetStateId: string;
-  reenter: boolean;
 }>;
 
 type ActorState = Readonly<{
@@ -11,8 +10,8 @@ type ActorState = Readonly<{
 
 export type CompiledActorTable = Readonly<{ initial: string; states: ReadonlyMap<string, ActorState> }>;
 
-export function compiledActorTransition(targetStateId: string, reenter = false): ActorTransition {
-  return Object.freeze({ targetStateId, reenter });
+export function compiledActorTransition(targetStateId: string): ActorTransition {
+  return Object.freeze({ targetStateId });
 }
 
 export function compiledActorState(spec: { on?: Readonly<Record<string, ActorTransition>>; terminal?: boolean; parked?: boolean } = {}): ActorState {

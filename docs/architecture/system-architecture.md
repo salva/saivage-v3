@@ -410,8 +410,9 @@ prompts/initializers, entry/node/edge declarations, child permissions and
 descendant context. It validates reachability, terminal paths, source requirements
 for exports, promotion reachability and transitive child context closure, then
 publishes one immutable semantic state table per type. States are ready, lifecycle
-entry, node and terminal; each transition has one target ID and semantic variant,
-not a duplicate destination/node index. Entries are BACKLOG/CHANGED/BLOCKED/STOPPED;
+entry, node and terminal. Each compiled process transition contains only
+`targetStateId` and `semantic`. There is no duplicate destination index or
+separate re-entry option. Entries are BACKLOG/CHANGED/BLOCKED/STOPPED;
 terminals DONE/FAILED/BLOCKED. Result outcomes and runtime execution failure/block
 edges remain distinct. A card selects by immutable type, not init profile or role.
 
@@ -639,12 +640,19 @@ operational result policy. See the [activation result contract](../spec/system-s
 for outcome and summary locations and the meaning of tool success.
 
 `CardProcessActor` is the sole `BaseActor` micro-actor and owns graph position,
-accepted-by-node activation memory and task/consumer joins. Node ordinals begin
-at 0 and increment once per accepted re-entry. `start()` assigns the initial
+accepted-by-node activation memory and task/consumer joins. `start()` assigns the initial
 state before calling `onStateEntered`. If initial entry throws, `start()` checks
 for fatal publication uncertainty first and otherwise rethrows synchronously.
 `createOwner` has not yet constructed `CardActivationOwner`; there is no
 actor-main failure latch or Supervisor notification on this path.
+
+For every selected edge, including a self-edge, `BaseActor` assigns the target
+state before calling `onTransition`. If that hook returns normally, it calls
+`onStateEntered` with the same frozen `{ source, event, target }` object.
+`CardProcessActor.onTransition` assigns ordinal 0 to the first node, whether
+reached through a lifecycle entry or directly from ready for native Git
+correction. Each node-to-node transition increments the ordinal exactly once,
+including re-entry and return from correction.
 
 In the main loop, engine invariant violations such as an unexpected nonterminal
 event raise `InternalActorError`. A callback can throw any value. For either

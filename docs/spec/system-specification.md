@@ -1727,21 +1727,31 @@ checks remain strict.
 
 #### Taking the next edge
 
-`CardProcessActor` clears the settled task slot before invoking the matching
-tracker consumer. It stages the accepted result and sends its event. Even on
-a self-edge, event acceptance and transition precede entry into one new task.
-Every accepted cross-node or self-reentry advances once (`0 -> 1 -> 2`);
-the entry bridge and hidden corrections never increment. Live runtime
+`BaseActor` clears the settled task slot before invoking the task callback.
+The `CardProcessActor` result consumer stages the accepted result and sends
+its event. Every selected self-edge re-enters the node. On continuing execution,
+the transition precedes entry into one fresh node task.
+
+The first node starts at ordinal 0. Each node-to-node transition advances
+the ordinal once (`0 -> 1 -> 2`), even on a self-edge. Neither the lifecycle
+entry bridge nor corrective feedback within a task consumes an ordinal.
+The generated native Git correction node counts like any other node. Live runtime
 `executionOrdinal` is a required nonnegative safe integer. Neither it nor a
 state ID is durable. Terminal completion depends on actor checks, not a
 provider terminal phase.
 
-`notification:interrupt` is a separate transition from each executing node
-to the STOPPED target, including self-reentry. Unlike STOPPED entry it keeps
-the boundary activation and describes the interrupted node. The old consumer
-sends the event synchronously; the installed successor waits for Supervisor
-settlement before preparing any execution effect. BaseActor neither parks nor
-restarts.
+On notification interruption, pending native Git correction takes priority:
+`native:correction` enters or re-enters the correction node. Otherwise, a
+product node takes `notification:interrupt` to the STOPPED entry's target,
+which can be the same node. An interrupted correction node with no correction
+pending returns to that target via `native:verified:STOPPED`. Unlike STOPPED
+entry, `notification:interrupt` keeps the boundary activation and describes
+the interrupted node.
+
+The retiring consumer sends the selected event synchronously. The installed
+successor waits for Supervisor settlement before preparing any execution
+effect. If activation interruption takes over, the successor does not execute.
+`BaseActor` neither parks nor restarts for this handoff.
 
 #### Review inputs and promotion
 

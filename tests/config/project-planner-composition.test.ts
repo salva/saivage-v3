@@ -97,7 +97,7 @@ function transition(process: CompiledCardTypeWorkflow, source: string, outcome: 
   const rendered = transitionRenderer.transitionContext(process, {
     context: { source: `node:${source}`, event: `result:${outcome}`, target: `node:${target}` },
     acceptedResult: result,
-  } as NodeTransition);
+  });
   const record = source === 'plan' ? 'status.md' : 'review.md';
   const prelude = transitionText(source, outcome, [`record:///${record}?card=${cardId}&v=2`], `${source} evidence retained`);
   expect(rendered.map(row => row.content)).toEqual(target === 'assess-completion'
@@ -115,7 +115,7 @@ function pendingNotificationTransition(process: CompiledCardTypeWorkflow): strin
   const rendered = transitionRenderer.transitionContext(process, {
     context: { source: 'node:review', event: result.event, target: 'node:handle-notifications' },
     acceptedResult: result,
-  } as NodeTransition);
+  });
   expect(rendered.map(row => row.content)).toEqual([
     transitionText('review', 'approved', [`record:///review.md?card=${cardId}&v=2`], 'review evidence retained') + '\n\n',
     routePrompt(process, 'node:review', result.event),
@@ -127,7 +127,7 @@ function stoppedTransition(process: CompiledCardTypeWorkflow): string {
   const rendered = transitionRenderer.transitionContext(process, {
     context: { source: 'entry:STOPPED', event: 'entry:route', target: 'node:recover' },
     acceptedResult: null,
-  } as NodeTransition);
+  });
   if (!rendered.length) throw new Error(`Missing ${process.cardType} STOPPED transition context.`);
   return rendered.map(({content})=>content).join('');
 }
@@ -323,7 +323,7 @@ describe('shipped project Planner semantic composition', () => {
           recovery?.brief ?? `${cardType}/FULL ACCEPTED BRIEF\nwith all configured content`, { kind: 'agent', agent: 'analyst' });
         await expect(execution.execute({
         process, stateId: target, node: requireNode(process, selectedNodeId), nodeOrdinal: 0, signal: new AbortController().signal,
-        transition: { context: { source: `entry:${entry}`, event: 'entry:route', target, reentered: false }, acceptedResult: null },
+        transition: { context: { source: `entry:${entry}`, event: 'entry:route', target }, acceptedResult: null },
         input: {
           card, activationId, entry,
           caller: cardType === 'project' ? { kind: 'root' } : {
@@ -651,7 +651,7 @@ describe('shipped project Planner semantic composition', () => {
         previous = {
           context: { source: `node:${nodeId}`, event, target: route.targetStateId },
           acceptedResult: result,
-        } as NodeTransition;
+        };
       } else {
         expect(route.targetStateId).toBe('terminal:DONE');
         expect(route.semantic).toMatchObject({

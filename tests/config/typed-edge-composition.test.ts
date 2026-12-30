@@ -64,7 +64,7 @@ function transition(process: CompiledCardTypeWorkflow, source: string, outcome: 
     acceptedRecords: from.requirements.map(({ definition: { name } }) =>
       ({ name, url: `record:///${name}?card=card-a&v=${version}`, version })),
   };
-  return { context: { source: `node:${source}`, event: acceptedResult.event, target: route.targetStateId }, acceptedResult } as NodeTransition;
+  return { context: { source: `node:${source}`, event: acceptedResult.event, target: route.targetStateId }, acceptedResult };
 }
 
 function initialRows(): AgentMessage[] {
@@ -160,7 +160,7 @@ describe.each(['classic-typed'] as const)('%s typed edge composition', profile =
           kind: pending ? 'configured-pending-notifications' : 'configured-outcome', outcome,
         });
         return {
-          context: { source: `node:${source}`, event, target: route.targetStateId, reentered: false },
+          context: { source: `node:${source}`, event, target: route.targetStateId },
           acceptedResult: {
             nodeOrdinal: ++ordinal, source: null, nodeId: source, event, outcome, values: {}, summary,
             executor: { kind: 'agent', agent: agentExecution(from).agent.name },
@@ -319,7 +319,7 @@ describe.each(['classic-typed'] as const)('%s typed edge composition', profile =
       function entry(status: string) {
         const source = `entry:${status}`;
         const route = process.states.get(source)!.on.get('entry:route')!;
-        return visit(status, 'draft', { context: { source, event: 'entry:route', target: route.targetStateId, reentered: false },
+        return visit(status, 'draft', { context: { source, event: 'entry:route', target: route.targetStateId },
           acceptedResult: null }, status === 'STOPPED' ? 'stopped-recovery' : null, { branch: status !== 'BACKLOG' });
       }
       await entry('BACKLOG');
@@ -453,7 +453,7 @@ describe.each(['classic-typed'] as const)('%s typed edge composition', profile =
         summary: 'An older accepted review (record:///review.md?card=card-b&v=2) records a passing focused cursor-boundary check: the owning cursor reader returns the first entry and rejects an out-of-range cursor. The reader, caller, test, fixture and criteria are unchanged. The disposable run log is missing; no new run was performed.',
         acceptedRecords: [{ name: 'status.md', url: 'record:///status.md?card=card-a&v=4', version: 4 }],
       };
-      const context = { source: 'node:red', event: accepted.event, target: route.targetStateId, reentered: false };
+      const context = { source: 'node:red', event: accepted.event, target: route.targetStateId };
       const messages = renderer.transitionContext(process, { context, acceptedResult: accepted });
       expect(messages).toMatchObject([
         { role: 'user', content: transitionText('red', 'already_green', ['record:///status.md?card=card-a&v=4'], accepted.summary) + '\n\n' },
@@ -494,7 +494,7 @@ describe.each(['classic-typed'] as const)('%s typed edge composition', profile =
     const process = workflows.cardTypes.get(type)!;
     for (const entry of ['BACKLOG', 'STOPPED']) {
       const route = process.states.get(`entry:${entry}`)!.on.get('entry:route')!;
-      const accepted = { context: { source: `entry:${entry}`, event: 'entry:route', target: route.targetStateId }, acceptedResult: null } as NodeTransition;
+      const accepted: NodeTransition = { context: { source: `entry:${entry}`, event: 'entry:route', target: route.targetStateId }, acceptedResult: null };
       const messages = renderer.transitionContext(process, accepted);
       expect(messages).toHaveLength(entry === 'BACKLOG' ? 0 : 2);
       const rows = initialRows();

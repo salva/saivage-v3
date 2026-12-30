@@ -147,7 +147,7 @@ export abstract class BaseActor {
     this.#stopAfterCurrentTask = true;
   }
 
-  #dispatchEvent(eventName: string): string {
+  #dispatchEvent(eventName: string): void {
     const currentState = this.#currentState!;
     const stateDef = this.#states.get(currentState)!;
 
@@ -158,22 +158,17 @@ export abstract class BaseActor {
           `Actor event "${eventName}" has no transition from non-terminal state "${currentState}"`,
         );
       }
-      return currentState;
+      return;
     }
-
-    if (transition.targetStateId === currentState && !transition.reenter) return currentState;
 
     const context: ActorTransitionContext = Object.freeze({
       source: currentState,
       event: eventName,
       target: transition.targetStateId,
-      reentered: transition.reenter,
     });
     this.#currentState = transition.targetStateId;
     this.onTransition(context);
     this.onStateEntered(context);
-
-    return transition.targetStateId;
   }
 
   async #actorMain(): Promise<void> {
@@ -292,11 +287,6 @@ export function validateCompiledActorTable<
       if (!states.has(transition.targetStateId)) {
         throw new InvalidActorDefinitionError(
           `Transition target "${transition.targetStateId}" in state "${stateName}" for event "${eventName}" does not exist in states`,
-        );
-      }
-      if (transition.reenter && transition.targetStateId !== stateName) {
-        throw new InvalidActorDefinitionError(
-          `Transition in state "${stateName}" for event "${eventName}" targets "${transition.targetStateId}" with reenter:true; reentry requires the source and target state to match`,
         );
       }
     }

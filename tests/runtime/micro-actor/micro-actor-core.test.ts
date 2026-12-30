@@ -118,11 +118,11 @@ describe('configured actor lifecycle', () => {
     expect(log).toEqual(['transition:done', 'entry:done']);
     expect(contexts).toHaveLength(2);
     expect(contexts[0]).toBe(contexts[1]);
-    expect(contexts[0]).toEqual({ source: 'ready', event: 'go', target: 'done', reentered: false });
+    expect(contexts[0]).toStrictEqual({ source: 'ready', event: 'go', target: 'done' });
     expect(Object.isFrozen(contexts[0])).toBe(true);
   });
 
-  it('6. invokes no hook for a non-reentering same-state edge', async () => {
+  it('6. invokes transition then entry once for a parked same-state edge', async () => {
     const calls: string[] = [];
     const actor = new TestActor(
       compiledActorTable('ready', { ready: compiledActorState({ parked: true, on: { stay: compiledActorTransition('ready') } }) }),
@@ -131,7 +131,7 @@ describe('configured actor lifecycle', () => {
     actor.start();
     actor.parkedEvent('stay');
     await actor.settlement();
-    expect(calls).toEqual([]);
+    expect(calls).toEqual(['transition', 'entry']);
   });
 
   it('7. clears a completed task before success callback and settles only after transition and entry hooks', async () => {
@@ -192,25 +192,37 @@ describe('configured actor lifecycle', () => {
     expect(fatalTaskError).not.toHaveBeenCalled();
   });
 
-  it('9. reenters the same node after task completion with transition then entry and no abort surface', async () => {
+  it('9. reenters the same node after task completion with one shared context and one new task', async () => {
     const log: string[] = [];
-    let entries = 0;
+    const contexts: ActorTransitionContext[] = [];
     let actor!: TestActor;
     actor = new TestActor(
-      compiledActorTable('node', { node: compiledActorState({ on: { again: compiledActorTransition('node', true) } }) }),
+      compiledActorTable('node', { node: compiledActorState({ on: { again: compiledActorTransition('node') } }) }),
       {
-        transitioned: (context) => log.push(`transition:${context.reentered}`),
-        entered: ({ target }) => {
-          entries += 1;
-          log.push(`entry:${target}`);
-          if (entries === 1) actor.task(() => Promise.resolve(), { onDone: () => actor.event('again'), onFailed: unexpectedFailure });
-          else actor.task(() => new Promise(() => {}), { onDone: () => undefined, onFailed: unexpectedFailure });
+        transitioned: (context) => { log.push('transition'); contexts.push(context); },
+        entered: (context) => {
+          log.push(`entry:${context.target}`);
+          if (context.source === null) {
+            actor.task(() => Promise.resolve(), {
+              onDone: () => { log.push('callback'); actor.event('again'); },
+              onFailed: unexpectedFailure,
+            });
+            return;
+          }
+          contexts.push(context);
+          actor.task(() => {
+            log.push('successor');
+            return new Promise(() => {});
+          }, { onDone: () => undefined, onFailed: unexpectedFailure });
         },
       },
     );
     actor.start();
-    await eventually(() => expect(entries).toBe(2));
-    expect(log).toEqual(['entry:node', 'transition:true', 'entry:node']);
+    await eventually(() => expect(log).toContain('successor'));
+    expect(log).toEqual(['entry:node', 'callback', 'transition', 'entry:node', 'successor']);
+    expect(contexts[0]).toBe(contexts[1]);
+    expect(contexts[0]).toStrictEqual({ source: 'node', event: 'again', target: 'node' });
+    expect(Object.isFrozen(contexts[0])).toBe(true);
   });
 
   it.each(['transition', 'entry'] as const)('10. terminally rejects current and future lifecycle settlement when the %s hook fails', async (phase) => {
@@ -221,7 +233,7 @@ describe('configured actor lifecycle', () => {
       const mainFailed = jest.fn<(error: unknown) => void>();
       let actor!: TestActor;
       actor = new TestActor(
-        compiledActorTable('ready', { ready: compiledActorState({ parked: true, on: { go: compiledActorTransition('ready', true) } }) }),
+        compiledActorTable('ready', { ready: compiledActorState({ parked: true, on: { go: compiledActorTransition('ready') } }) }),
         {
           transitioned: () => { calls.push('transition'); if (phase === 'transition') throw failure; },
           entered: ({ source }) => { if (source !== null) { calls.push('entry'); if (phase === 'entry') throw failure; } },

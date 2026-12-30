@@ -230,7 +230,7 @@ describe('named-agent card-type workflow compilation',()=>{
       expect([...workflow.records.values()].map(({name,format,schema,bootstrap,initialization})=>({name,format,schema,bootstrap,initialization:initialization?{format_version:initialization.format_version,template:initialization.template}:null}))).toEqual(Object.entries(expectedCardType.records).map(([name,record])=>({name,...record,initialization:record.initialization??null})));
       for(const [entry,expectedEntry] of Object.entries(expectedCardType.workflow.entries)){
         const route=workflow.states.get(`entry:${entry}`)!.on.get('entry:route')!;
-        expect(route).toMatchObject({targetStateId:`node:${expectedEntry.node}`,reenter:false,semantic:{kind:'entry-route',prompt:compiledDeclaration(expectedEntry.prompt)}});
+        expect(route).toMatchObject({targetStateId:`node:${expectedEntry.node}`,semantic:{kind:'entry-route',prompt:compiledDeclaration(expectedEntry.prompt)}});
       }
       for(const [nodeId,expectedNode] of Object.entries(expectedCardType.workflow.nodes)){
         const state=workflow.states.get(`node:${nodeId}`)!;if(state.kind!=='node')throw new Error(`missing ${cardType}/${nodeId}`);
@@ -241,9 +241,9 @@ describe('named-agent card-type workflow compilation',()=>{
           const expectedTarget = expectedRoute.target;
           const route=state.on.get(`result:${outcome}`)!;
           expect(route.semantic).toMatchObject({kind:'configured-outcome',outcome,prompt:compiledDeclaration(expectedRoute.prompt)});
-          if('node' in expectedTarget){expect(route).toMatchObject({targetStateId:`node:${expectedTarget.node}`,reenter:expectedTarget.node===nodeId});}
+          if('node' in expectedTarget){expect(route.targetStateId).toBe(`node:${expectedTarget.node}`);}
           else {expect(route.targetStateId).toBe(`terminal:${expectedTarget.terminal}`);if(route.semantic.kind!=='configured-outcome'||!route.semantic.terminalBehavior)throw new Error('missing terminal behavior');expect(route.semantic.terminalBehavior).toEqual({promotion:expectedTarget.promote==='current'?{kind:'current'}:{kind:'latest-node',nodeId:expectedTarget.promote.latest_node},exportRecords:expectedTarget.export_records.map((name)=>workflow.records.get(name)!)});}
-          if(expectedRoute.pending_notifications)expect(state.on.get(`result:${outcome}:pending-notifications`)).toEqual({targetStateId:`node:${expectedRoute.pending_notifications.node}`,reenter:expectedRoute.pending_notifications.node===nodeId,semantic:{kind:'configured-pending-notifications',outcome,routeId:`${outcome}:pending-notifications`,prompt:compiledDeclaration(expectedRoute.pending_notifications.prompt)}});
+          if(expectedRoute.pending_notifications)expect(state.on.get(`result:${outcome}:pending-notifications`)).toEqual({targetStateId:`node:${expectedRoute.pending_notifications.node}`,semantic:{kind:'configured-pending-notifications',outcome,routeId:`${outcome}:pending-notifications`,prompt:compiledDeclaration(expectedRoute.pending_notifications.prompt)}});
         }
         expect([...state.on.keys()]).toEqual(['notification:interrupt',...Object.entries(expectedNode.edges).flatMap(([outcome,edge])=>[`result:${outcome}`,...(directEdge(edge).pending_notifications?[`result:${outcome}:pending-notifications`]:[])]),'execution:failed','execution:blocked']);
         expect(state.on.get('execution:failed')!.semantic).toEqual({kind:'runtime-terminal',cause:'failed'});
@@ -425,7 +425,7 @@ describe('named-agent card-type workflow compilation',()=>{
         expect(state.isParked).toBe(false);
       }
       for (const transition of state.on.values()) {
-        expect(Object.keys(transition)).toEqual(['targetStateId','reenter','semantic']);
+        expect(Object.keys(transition)).toEqual(['targetStateId','semantic']);
         expect(Object.isFrozen(transition)).toBe(true);
         expect(Object.isFrozen(transition.semantic)).toBe(true);
         if (transition.semantic.kind === 'activation') {
@@ -846,13 +846,12 @@ describe('named-agent card-type workflow compilation',()=>{
     expect(()=>compileProjectWorkflows(value,{defaultPromptRoot:leanPromptRoot})).toThrow(/descendant_context record 'status.md'.*architecture/);
   });
 
-  it('marks configured same-node outcomes as semantic reentry without another destination locator',()=>{
+  it('targets the same node for retry while retaining configured outcome semantics',()=>{
     const value=leanSource();value.card_types.code!.workflow.nodes.execute!.edges.retry={target:{node:'execute'},prompt:{reference:'execute',compactable:true}};
     const process=compileProjectWorkflows(value,{defaultPromptRoot:leanPromptRoot}).cardTypes.get('code')!;const node=process.states.get('node:execute')!;if(node.kind!=='node')throw new Error('missing execute node');
     const route=node.on.get('result:retry')!;
     expect(route).toEqual({
       targetStateId:'node:execute',
-      reenter:true,
       semantic:{kind:'configured-outcome',outcome:'retry',routeId:'retry',test:null,inputs:{},prompt:{promptId:'execute',compactable:true},terminalBehavior:null},
     });
     expect(process.states.get(route.targetStateId)).toBe(node);

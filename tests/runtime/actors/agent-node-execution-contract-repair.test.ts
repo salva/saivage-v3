@@ -125,7 +125,7 @@ function harness(args: {
     initializeRecords: [],
     requirements: args.terminalVariant === 'records' ? [{ mode: 'continue', gate: 'updated', definition: { name: 'status.md' } }] : [],
     descendantContext: args.terminalVariant === 'stale' || args.reviewerPreparationError ? { records: [], delivery: 'inventory' } : null,
-    on: new Map([['result:complete', Object.freeze({targetStateId:'terminal:DONE',reenter:false,semantic:Object.freeze({kind:'configured-outcome',outcome:'complete',prompt:null,terminalBehavior:Object.freeze({promotion:Object.freeze({kind:'current'}),exportRecords:Object.freeze([])})})})]]),
+    on: new Map([['result:complete', Object.freeze({targetStateId:'terminal:DONE',semantic:Object.freeze({kind:'configured-outcome',outcome:'complete',prompt:null,terminalBehavior:Object.freeze({promotion:Object.freeze({kind:'current'}),exportRecords:Object.freeze([])})})})]]),
     childCreationTypes: new Set(),
     childActivationTypes: new Set(),
   };

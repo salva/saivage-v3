@@ -188,7 +188,6 @@ type ProcessTransitionSemantic =
   | Readonly<{ kind: 'runtime-terminal'; cause: 'failed' | 'blocked' }>;
 export type CompiledProcessTransition = Readonly<{
   targetStateId: string;
-  reenter: boolean;
   semantic: ProcessTransitionSemantic;
 }>;
 type ProcessStateBase = Readonly<{
@@ -1281,9 +1280,8 @@ function validateCardTypeTopology(draft: CardTypeCompileDraft): void {
 function compiledProcessTransition(
   targetStateId: string,
   semantic: ProcessTransitionSemantic,
-  reenter = false,
 ): CompiledProcessTransition {
-  return Object.freeze({ targetStateId, reenter, semantic });
+  return Object.freeze({ targetStateId, semantic });
 }
 function buildCardTypeStateTable(
   draft: CardTypeCompileDraft,
@@ -1349,7 +1347,6 @@ function buildCardTypeStateTable(
       compiledProcessTransition(
         nodeState(recovery.targetNodeId),
         Object.freeze({ kind: 'notification-interrupt', prompt: recovery.prompt }),
-        recovery.targetNodeId === nodeId,
       ),
     );
     for (const edge of node.edges.values()) {
@@ -1366,7 +1363,6 @@ function buildCardTypeStateTable(
             prompt: edge.prompt,
             terminalBehavior: edge.terminalBehavior,
           }),
-          edge.targetStateId === stateId,
         ),
       );
       if (edge.pendingNotifications)
@@ -1380,7 +1376,6 @@ function buildCardTypeStateTable(
               routeId: `${edge.routeId}:pending-notifications`,
               prompt: edge.pendingNotifications.prompt,
             }),
-            edge.pendingNotifications.targetStateId === stateId,
           ),
         );
     }
@@ -1423,11 +1418,9 @@ function buildCardTypeStateTable(
     const on = new Map<string, CompiledProcessTransition>();
     on.set(
       'native:correction',
-      compiledProcessTransition(
-        nodeState(GIT_CORRECTION_NODE_ID),
-        { kind: 'native-correction-entry' },
-        true,
-      ),
+      compiledProcessTransition(nodeState(GIT_CORRECTION_NODE_ID), {
+        kind: 'native-correction-entry',
+      }),
     );
     // Only native verification may choose the call-local saved entry.
     // source_ready is never a product DONE edge.

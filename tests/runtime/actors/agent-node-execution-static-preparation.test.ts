@@ -140,7 +140,6 @@ function harness(
               'entry:route',
               {
                 targetStateId: 'node:work',
-                reenter: false,
                 semantic: { kind: 'entry-route', prompt: null },
               },
             ],

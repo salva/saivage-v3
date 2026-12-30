@@ -1,6 +1,5 @@
 export type CompiledActorTransition = {
   readonly targetStateId: string;
-  readonly reenter: boolean;
 };
 
 export type CompiledActorState<
@@ -21,7 +20,6 @@ export type ActorTransitionContext = Readonly<{
   source: string;
   event: string;
   target: string;
-  reentered: boolean;
 }>;
 
 export type ActorLifecycleContext = ActorStartContext | ActorTransitionContext;
