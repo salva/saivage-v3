@@ -16,7 +16,6 @@ interface ParsedOpenAIResponsesCompletion {
   result: LlmCompleteResult;
   privateContext: OpenAIResponsesPrivateContext;
   nativeOutputText: string;
-  assistantOutputIds: string[];
   responseStatus: string;
 }
 
@@ -87,14 +86,7 @@ function parseOpenAIResponsesObject(
 
   const toolCalls: ToolCall[] = [];
   const textParts: string[] = [];
-  const assistantOutputIds: string[] = [];
   for (const item of output) {
-    if (
-      item !== null &&
-      typeof item === 'object' &&
-      typeof (item as { id?: unknown }).id === 'string'
-    )
-      assistantOutputIds.push((item as { id: string }).id);
     if (isFunctionCall(item)) {
       toolCalls.push({
         id: item.call_id,
@@ -128,7 +120,6 @@ function parseOpenAIResponsesObject(
       model: ctx.model,
       output,
     },
-    assistantOutputIds,
     responseStatus: status,
   };
 }

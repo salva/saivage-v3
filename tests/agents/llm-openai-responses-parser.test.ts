@@ -80,16 +80,14 @@ describe('OpenAI Responses parser', () => {
     const parsed = parseOpenAIResponsesJson(JSON.stringify({ status: 'completed', output, usage: { input_tokens: 1, output_tokens: 2, total_tokens: 3 } }), CTX);
     expect(parsed.result).toEqual({ kind: 'message', content: 'done', usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 } });
     expect(parsed.privateContext.output).toEqual(output);
-    expect(parsed.assistantOutputIds).toEqual(['rs_1', 'msg_1']);
     expect(parsed.responseStatus).toBe('completed');
   });
 
-  it('preserves complete JSON function calls and their output ids', () => {
+  it('keeps the function item ID private and uses call_id as the tool call ID', () => {
     const output = [{ type: 'function_call', id: 'fc_1', call_id: 'call-1', name: 'read_file', arguments: '{"path":"a"}' }];
     const parsed = parseOpenAIResponsesJson(JSON.stringify({ status: 'completed', output }), CTX);
     expect(parsed.result).toEqual({ kind: 'tool_calls', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a"}' } }], usage: undefined });
     expect(parsed.privateContext.output).toEqual(output);
-    expect(parsed.assistantOutputIds).toEqual(['fc_1']);
   });
 
   it('maps provider returned cancelled to server_transient, not local cancelled', () => {
