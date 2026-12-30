@@ -60,7 +60,10 @@ finished children might still leave integration undone.
   an approval request. In Lean projects and goals, compare the accepted
   `plan.md` and `design-review.md`. Both verdicts go to the Manager. After
   `revise`, look in `status.md` for how the Manager handled new direction
-  and what needs replanning. Design `approved` means the plan is executable.
+  and what needs replanning. After design `approved`, check which assignments
+  can proceed and what still waits. If only investigation was approved, look
+  for replanning and fresh design approval on the responsible card before
+  implementation.
   Trace required checks through child briefs and status to the evidence in
   `review.md`. Even candidate approval returns to the Manager for delivery.
   Check [who decides completion](../overview.md#execution-and-review).

@@ -23,7 +23,18 @@ On a project or goal, follow the accepted records in **Records & History**:
    approval is not delivery or DONE. These returns can all occur within one
    goal activation while the project waits.
 
-For example, suppose the same leaf must prepare a private candidate and
+For example, compare two fixes in one release. A bounded parser correction
+can go straight from project Manager to a `code` leaf. Follow its proof in
+`status.md` back to the project's integration checks. A second issue needs
+reference experiments, repair and independent verification. Look for one
+`goal` whose brief fixes the shared interface, reference policy, writer
+limits and delivery criteria but leaves the algorithm open. Its first
+`design-review.md` might approve only the experiment. Follow the evidence
+through the goal's `replan`, revised `plan.md` and fresh approval before
+implementation. A different local algorithm needn't change the project plan;
+a conflict over the shared reference policy goes back to its owner.
+
+Suppose the goal's writer must prepare a private candidate and
 deliver it only after independent goal review. Look for both duties in the
 original leaf brief. If that outside check leaves no admissible work, the
 leaf returns BLOCKED with the candidate, evidence and remaining duty in

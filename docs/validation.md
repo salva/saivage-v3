@@ -1102,6 +1102,56 @@ For Lean design returns, compare three witnesses:
   Follow missing proof through `repair`,
   correction by the same child and fresh examination of both values.
 
+**Synthetic comparison: who decides after new evidence?** This is an offline
+walkthrough for maintainers, not a scripted verdict or provider trial. Compare
+two traces of the same hypothetical release. In the baseline the project
+coordinates direct children and prescribes a local strategy. In the alternative
+it delegates the evolving issue to a goal. Keep fidelity requirements, reference
+oracle, writer order, destination and verification criteria fixed.
+
+Use the composed project and goal roles, node tasks, included guidance,
+generated contracts, record feeds and correction context alongside the leaf
+and acceptance inputs. Follow preparation and `routeContext` in
+`src/runtime/actors/agent-executor.ts`. Record the decision, reason, owner
+and transition at each turn. Compare fresh entry, both design verdicts and
+direct Manager reentry. Repeat a decision after compaction with an absent or
+excerpted feed: identify how to retrieve the exact accepted versions and
+distinguish advisory direction from a binding change.
+
+1. Contrast a bounded parser repair with a query descriptor issue needing
+   independent investigation and integration. Which Manager can commission
+   the first reference experiment? Identify its limits, evidence, stopping
+   point and who decides next. Follow investigation-only approval through
+   `replan`, `ready` and fresh design approval before implementation.
+2. Contrast a misconfigured local reference run with a proposed change to
+   the oracle policy shared by several goals. Show which correction fits
+   existing authority and which decision must go back to the parent. Check
+   that unrelated briefs and applicable judgments can stand.
+3. Suppose a private index fix yields matching rows but one path uses a saved
+   `GROUP` key and another recomputes it after `AggFinal`. Compare structural
+   evidence across three encodings, including an infix control. Matching rows
+   don't establish callback counts. Would correct original delivery still
+   leave a separate defect, or is this a prerequisite? Leave permitted tactics
+   to the implementer. For a proposed substitution, trace original binding
+   through flattening, coroutine and recursive reachability, collation and its
+   explicit flag, Boolean `IS`, and `ORDER` rematching and register independence.
+   Record evidence or a reasoned disposition for each question, not a list of
+   presumed failures. Reject reliance on an unreachable strategy.
+4. Introduce incompatible sibling contracts or missing writer authority.
+   Contrast a real `revise` with interruption before verdict. Trace the hold
+   on affected work, any independently eligible progress and fresh applicable
+   review. Repeat with an already BLOCKED direct writer: account for candidate
+   custody, base, unknown effects and writer turn before direct reactivation.
+   Follow separate non-author checks and authorized incorporation without
+   duplicating the writer or bypassing review.
+
+Compare project revisions driven by local tactics, steps from evidence to
+actionable dispatch, brief changes, independent proof and verified integration
+at the destination. Include elapsed time only where observed. Show how another
+sound local approach fits the same parent plan and whether it avoids repeating
+the same revision cycle at the goal. There is no numerical target or guarantee
+of convergence. The comparison needs no managed project or deployment.
+
 For conditional delivery in `tests/e2e/lean-flows.e2e.test.ts`, follow the
 goal that stays active while its writer returns BLOCKED. Compare prepared
 `instructions.activation_id` values on `activation_open` rows: one distinct

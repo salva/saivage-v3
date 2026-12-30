@@ -1578,24 +1578,39 @@ links. Both `design-review` verdicts use that handoff into `manage`.
 `approval-to-manager` belongs only to final acceptance diverted by pending
 notifications, not design approval.
 
-In `process/_shared/plan.md`, initial and revised plans give each commission
-a testable endpoint through authorized delivery and verification. The
+On both project and goal, `agents/_shared/planner.md` puts decisions with
+the card responsible for delivery. A bounded result can go straight to one
+Executor. An issue needing its own coordination across investigation, repair
+and integration can go to a goal with the same four roles. The parent settles
+shared constraints and explains any binding local method. In
+`process/_shared/plan.md`, initial and revised plans give each commission
+a testable endpoint through authorized delivery and verification, distinguishing
+executable assignments from decisions awaiting evidence. `ready` requests
+review of that synthesis, not permission to start work. The
 `process/_shared/design-review.md` task asks whether the card can actually
 finish: a needless permission stop and a promise beyond the parent's authority
 both deserve scrutiny. A justified return to another owner isn't itself a
 design defect.
 
-The Design Reviewer role traces a representative input through producers,
-callers, delivery and proof. On return it starts with dispositions and changed
+`agents/_shared/design-reviewer.md` tests both directions: could a child
+choose another sound approach without parent redesign, and could compliant
+siblings produce incompatible results? The role traces a representative input
+through producers, callers, delivery and proof. On return it starts with dispositions and changed
 assumptions, without excluding late demonstrated blockers or replacing required
-exhaustive, fresh or independent checks. The node asks whether the accepted
-design is executable. An undefined failure effect can require `revise`; a
+exhaustive, fresh or independent checks. The node asks for approved scope and
+exclusions: safe next assignments and explicit dependencies for the rest, not
+partial approval of a defective proposal. An undefined failure effect needed
+now can require `revise`; a
 test of an already specified effect belongs among required delivery checks
 even on `approved`. Each assessment reconciles prior checks. Referenced
 status is available by retrieval, not an automatic design-review input.
 
 Manager considers delivered direction on both outcomes and reassesses later
-context on continuation or correction. After rejection the `manage` task
+context on continuation or correction. `process/_shared/manage.md` distinguishes
+deliberate deferral from missing design needed now. An approved investigation
+can proceed, but implementing the solution it reveals requires `replan` and
+fresh approval at the responsible card, not necessarily its parent. After
+rejection even a switch to investigation
 calls for a concrete correction or split in `status.md` and `replan` when
 possible, not another examination of the rejected plan. Planner combines
 that status with the actual design findings and applicable acceptance returns;
@@ -1605,7 +1620,11 @@ briefs or retains responsibility for integration. Executor reports actual
 inputs, evidence and gaps against its own brief.
 
 `agents/_shared/manager.md` puts the delegation decision in the role so it
-also applies on direct reentry. The parent remains responsible for interactions
+also applies on direct reentry and child return. Recurring disputes about
+local tactics prompt reassessment of ownership and binding restrictions.
+Within approval, fresh activation direction can return actionable work to
+the same owner. An existing BLOCKED direct writer stays under its parent,
+not a sibling goal. The parent remains responsible for interactions
 and gaps across children. That needn't mean reserving a child's delivery:
 `create_card.bootstrap_content` can bind the destination, required independent
 checks, evidence and conditions under which the child can finish. Activation

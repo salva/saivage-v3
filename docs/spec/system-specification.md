@@ -6144,18 +6144,43 @@ backing. Leaves declare just brief and status.
 
 **Decision boundaries.** The operator owns root requirements through Analyst;
 the parent owns whether to pursue a delegated objective. Direction cannot amend
-an accepted brief. Planner resolves ordinary choices, explains the design, work
-and verification, and evaluates findings on revision. Design Reviewer examines
-fit, simplicity, feasibility and omissions against the exact brief and plan.
-`revise` identifies a material defect or unresolved choice that changes what
-can be built, authorized, integrated or verified. A caller that needs incompatible
+an accepted brief. At project and recursively at goals, Planner proposes a
+direct leaf for a bounded result one Executor can own, even at root. An issue
+or group sharing a cause, constraints or regression proof warrants one finite
+goal when it needs its own decisions across investigation, repair, independent
+checks and integration. Ordinary uncertainty doesn't warrant a relay goal or
+a layer per phase. Where permitted types or depth prevent delegation, the
+current card retains coordination; only leaves can be created at depth twelve.
+
+Within mandate, Planner settles priorities and mandatory or shared constraints:
+architecture, interfaces, failure behavior, dependencies, authority, writer
+order, destination, required checks and observable completion or release criteria.
+The child chooses the remaining means, including algorithms, local test strategy
+and breakdown. A prescribed method needs a reason to bind. Design Reviewer
+challenges restrictions that materially obstruct delivery and checks whether
+siblings could comply yet deliver incompatible results.
+
+The plan accounts for the whole brief but can leave later decisions to evidence.
+It identifies the question, safe investigation scope, expected evidence, stopping
+point, decision owner, what waits and what would unlock it. `ready` requests
+examination of that exact plan. Design `approved` identifies the executable
+assignments and exclusions under the accepted brief, with explicit dependencies
+for the remainder. It neither clears an unresolved dependency for use nor proves
+delivery. A goal can own delivery while its first approval covers investigation
+alone. Its Manager then uses the results to `replan` for fresh design approval
+before implementing a discovered solution or advancing other unapproved work.
+Local redesign needn't reopen a sound parent plan.
+
+Safe deferral alone isn't grounds for `revise`. A material defect, including an
+unsafe next assignment, reliance on an impossible path or a decision missing
+now, requires revision, not partial approval. A caller that needs incompatible
 units can invalidate the design. Another caller that needs the same specified
 conversion adds mandatory work, not by itself a reason to revise. The assessment
 separates blockers from required work (callers, conditions and observable proof)
-and optional improvements. Each fresh assessment accounts for prior findings
-and carries forward or explicitly reconciles earlier checks. `approved` means
-the exact plan is executable, not that delivery passed. Approval of an
-investigation covers only that investigation.
+and optional improvements. Each fresh assessment resolves prior findings with
+evidence, justifies rebuttal or retains explicit obligations with an owner and
+proof due before reliance. Dropping a mechanism may remove an objection's
+premise, not an observed defect or required control.
 
 Both verdicts give Manager a turn to consider delivered direction before
 another planning round. Queued context identifies a channel, not an authenticated
@@ -6163,9 +6188,10 @@ change of intent. Manager records material direction, evidence, disposition,
 remaining scope and next action in `status.md`. After `revise`, even disagreement
 with a proposed remedy calls for a concrete correction or split and `replan`
 when progress is possible. A split preserves the whole brief, dependencies,
-owners and integration. Planner resolves or rebuts findings with evidence,
-including on a direct `replan` from acceptance. Rejected work needs a substantive
-accepted plan update, `ready` and fresh applicable design approval.
+owners and integration. Planner reconciles findings and changed checks against
+their sources, including on a direct `replan` from acceptance. Results can change
+proposed steps, not requirements. Completed work, sound briefs and applicable
+evidence carry forward.
 
 **One brief through delivery.** Lean favors a finite, testable outcome per
 assignment. Within the parent's authority, the plan covers required independent
@@ -6192,9 +6218,10 @@ work, even another started assignment. This includes clearing obstacles,
 arranging prerequisites through their owners and pursuing viable alternatives.
 A [provider refusal](#provider-refusal-and-replacement) isn't a design rejection.
 The roles consider reasonable local alternatives, not every possible tactic.
-Only a genuine authority limit or lack of a viable local path calls for
-escalation. The parent receives the precise decision needed, impact and
-alternatives; root intent belongs to the operator through Analyst.
+Only a cross-boundary decision, authority gap or lack of a viable local path
+calls for escalation. The responsible parent receives the precise decision
+needed, evidence, impact, alternatives and resumption condition; root intent
+belongs to the operator through Analyst.
 
 Before proposing or choosing other work, Planner in `plan.md` or Manager in
 `status.md` explains why no useful safe authorized step remains now, the
@@ -6217,13 +6244,17 @@ return, Manager compares the exact accepted brief, plan, design assessment,
 status and applicable acceptance findings, following earlier decisions as
 needed. Correspondence and disposition matter, not version order across records.
 A draft, interrupted submission, silence or new version alone clears nothing.
-A missing or incomplete plan, unresolved redesign request, material change or
-invalidated assumption calls for `replan` and renewed review, even with an older
-matching approval. Doubt about resolution also calls for `replan`. `review_plan` is only for an
+Missing design needed now, outstanding redesign (including `revise`), material
+change, major deviation, invalidated assumptions or doubtful resolution call
+for a correction or split in `status.md` and `replan` when possible. Manager
+withholds affected creation, amendment, reopening, dispatch and submission for
+acceptance. Resumption requires a substantive accepted plan update addressing
+the cause, `ready` and fresh applicable design approval. This applies even to
+replacing a rejected strategy with bounded investigation. Unaffected work and
+still-applicable judgments stand. `review_plan` is only for an
 intact ready accepted plan needing examination without outstanding redesign,
 as after interruption before a verdict or a new brief version leaving it sound.
-Manager should not create, amend, reopen or dispatch children for rejected
-work or submit it for acceptance. The graph enforces the visit and record
+The graph enforces the visit and record
 gates, not that judgment: `manage` retains child powers. No round limit forces
 approval or guarantees convergence, timely notice delivery or proof coverage.
 
@@ -6235,8 +6266,11 @@ not just activation instructions. Manager commissions commands and independent
 checks through authorized children. Leaf status reports actual inputs, results,
 evidence, limits and missing or failed checks. Parent status tracks owners and
 dispositions through corrections, replacement, replanning, changed inputs and
-incorporation. Before `ready_for_review`, Manager reconciles these against
-accepted sources. Omission or unexplained replacement doesn't discharge a check.
+incorporation. Before `ready_for_review`, Manager reconciles obligations,
+including deferred work, against accepted sources. Omission or unexplained
+replacement doesn't discharge a check. Earlier evidence counts only for
+matching inputs and criteria; changes require affected reruns and mandatory
+fresh, exhaustive and independent checks still apply.
 
 Executor chooses methods and checks for the asset; even architecture has no
 separate leaf review. Acceptance Reviewer independently compares actual combined
@@ -6275,7 +6309,7 @@ or repair the workspace. A verified private candidate may be the entire brief.
 When required incorporation rightly awaits this independent review of a
 satisfactory combined candidate, `candidate_approved` returns it to this
 card's Manager, not to the parent for a new commission. The verdict grants no
-write authority. Manager arranges delivery by the authorized writer, verifies
+write authority. Manager arranges delivery once by the authorized writer, verifies
 the exact candidate at the destination
 and affected interactions, then returns for fresh review. `approved` means full
 fulfillment; DONE requires every descendant DONE or CANCELLED.
@@ -6495,12 +6529,31 @@ the author's authority, not accepted constraints or independent assessment.
 Changing requirements still needs their authorized owner.
 
 In [Lean](#lean-design-and-delivery), Manager uses `create_card.bootstrap_content`
-to bind the outcome, destination, bounds, dependencies, acceptance criteria,
-checks, sources, expected proof and conditions for delivery. Manager owns
+to bind the outcome, decision latitude, destination, shared contracts, writer
+limits, dependencies, acceptance criteria, checks, exact sources, expected
+proof and conditions for delivery. Manager owns
 interactions and uncovered criteria across assignments without reserving
 the child's own delivery for another decision. The child chooses tactics and
 resolves in-scope findings. An investigation or private candidate can itself
 be the agreed endpoint.
+
+At commission, reentry and return, Manager asks which decisions still need
+coordination. A goal's Manager chooses its children and coordinates local
+planning, challenge, investigation, correction, independent checks and integration.
+The caller awaits the actual return. If local tactics repeatedly reach the
+caller, Manager reassesses ownership and addresses needless restrictions through
+plan correction or authorized brief amendment rather than dictating a workaround.
+
+An existing BLOCKED direct leaf stays with its parent. Manager doesn't convert,
+move, clone or cancel it to introduce a goal; a sibling goal cannot control it.
+Manager reconciles the owner, exact base, candidate location and access,
+evidence, unknown effects, remaining duty and writer turn. Gaps in custody,
+authority or writer settlement hold dependent work and need reporting.
+Under a sound brief and applicable approval, Manager directly reactivates the
+same actionable leaf with fresh nonblank `activate_card.instructions`, without
+reopening. Distinct uncovered prerequisites or non-author checks can go to
+separate children. Inherited findings stay with the responsible owner without
+silently expanding the leaf's brief.
 
 Lean Manager and `classic-typed` Planner ask whether the requested outcome
 would still be needed after correct, complete delivery under the original
