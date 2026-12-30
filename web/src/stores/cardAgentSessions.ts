@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia';
-import { markRaw, reactive } from 'vue';
+import { markRaw, reactive, watch } from 'vue';
 import { OperatorApiError, getCardAgentSessions } from '../api/client';
 import type { AgentSession } from '../api/types';
+import { useSyncStore } from './sync';
 interface CardAgentSessionsState {
   sessions: AgentSession[];
   loading: boolean;
@@ -11,7 +12,24 @@ interface CardAgentSessionsState {
   controller: AbortController | null;
 }
 export const useCardAgentSessionsStore = defineStore('card-agent-sessions', () => {
+  const sync = useSyncStore();
   const scopes = new Map<string, CardAgentSessionsState>();
+  function cancelPending(state: CardAgentSessionsState) {
+    const controller = state.controller;
+    if (!controller) return;
+    ++state.generation;
+    state.controller = null;
+    state.refreshing = false;
+    state.loading = state.sessions.length === 0 && state.error === null;
+    controller.abort();
+  }
+  watch(
+    () => sync.connectionState === 'connected',
+    () => {
+      for (const state of scopes.values()) cancelPending(state);
+    },
+    { flush: 'sync' },
+  );
   function scope(cardId: string) {
     let state = scopes.get(cardId);
     if (!state) {
@@ -47,6 +65,7 @@ export const useCardAgentSessionsStore = defineStore('card-agent-sessions', () =
       throw error;
     } finally {
       if (generation === state.generation) {
+        state.controller = null;
         state.loading = false;
         state.refreshing = false;
       }
@@ -55,8 +74,7 @@ export const useCardAgentSessionsStore = defineStore('card-agent-sessions', () =
   function release(cardId: string) {
     const state = scopes.get(cardId);
     if (!state) return;
-    ++state.generation;
-    state.controller?.abort();
+    cancelPending(state);
     scopes.delete(cardId);
   }
   return { scope, fetchScope, release };

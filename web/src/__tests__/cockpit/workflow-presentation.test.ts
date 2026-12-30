@@ -160,6 +160,7 @@ describe('cockpit workflow presentation ownership', () => {
     const detail = cardDetail('card-a', { type: 'code' });
     const flow = header(detail);
     const rail = participants(detail);
+    await flushPromises();
     await reconnect();
     expectReassigned(flow, rail);
     old.reject(new Error('obsolete failure'));

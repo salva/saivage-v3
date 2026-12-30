@@ -627,9 +627,11 @@ Malformed card routes make no detail request and share typed **Card not found**.
   points to the current exact session (including a valid `entry`); another facet
   points to its exact card and drops session/entry refinements. Returning to
   Conversations opens the unselected card facet rather than retaining visit state.
-- After the first successful scoped membership observation, an unselected card
-  Conversations facet with exactly one active session replaces itself with that
-  canonical exact-session address. `workspaceRoute` owns this single-flight
+- If the first successful membership list accepted for this rail registration
+  has exactly one active session, the unselected card Conversations facet
+  replaces itself with that session's canonical address. A read still
+  pending at disconnect or reconnect cannot trigger replacement, even before
+  the new subscription is acknowledged. `workspaceRoute` owns this single-flight
   replacement and omits the synthetic empty source from browser and Analyst
   logical history; duplicate pending requests are inert. Explicit participant
   choices use ordinary push and remain in both histories. Failed replacement
@@ -1674,11 +1676,18 @@ arrival counters are discarded on leaving the inspector.
   currently published. A failed initial read, including a membership 404, shows
   **Card sessions unavailable**. A 404 also clears previously loaded rows;
   for other refresh failures Overview keeps those rows with a warning.
+- If the connection drops or reopens during a membership read, the view
+  ignores its eventual result, including a 404. Cancellation preserves
+  previously accepted rows and any prior error. With neither rows nor an
+  error, the interrupted read leaves the list loading, not empty. The next
+  automatic read waits for the new subscription acknowledgement. If reconnect
+  interrupts a **Retry**, the rail shows the prior error and **Retry** again.
 - On each rail registration, the first successful list accepted while no
   session is selected decides automatic focus. Exactly one session with
   `status: active` opens automatically. Zero or several active sessions leave
   the choice to the operator, even if a later refresh shows only one active
-  session. Failed or superseded reads do not count, so a successful **Retry**
+  session. Reconnect neither makes nor resets this decision.
+  Failed or superseded reads do not count, so a successful **Retry**
   can make that decision. A departed rail cannot select a session, and automatic
   focus never replaces an explicit selection.
 - The Conversations participant rail shows the shared liveness label

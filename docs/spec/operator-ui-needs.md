@@ -317,6 +317,11 @@ available flow context is visible; unavailable context is identified, never fabr
 into a session-owned singular position. Check a retained exact session with unavailable
 card flow against the same identity and unavailability rules. A global session such as
 Analyst or Oversight shows global scope, not a fabricated card context.
+Keep the same unselected Conversations facet open and reconnect during its
+first session lookup. Check that a late response neither opens an obsolete
+participant nor reports a false empty list. If the fresh list has one active
+session, that session opens; if it has none or several, the choice stays
+with the operator.
 Reconnect with the same card, type and observed node but a different agent
 assignment. Check that the configured roles change without switching sessions
 or implying a change in session activity or runtime position.

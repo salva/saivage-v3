@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page, type Request, type Route } from '@playwright/test';
 import { parseOperatorResponse } from '../../../src/contracts/operator-api.js';
 import { installOperatorRestRoutes, smokeCardId } from './fixtures/operator-rest-fixtures.js';
 import { installOperatorWebSocketShim } from './fixtures/operator-websocket-shim.js';
@@ -134,6 +134,86 @@ test('card membership waits for the visible facet lease and follows its invalida
   } finally {
     ticketRelease.resolve();
     baselineRelease.resolve();
+  }
+});
+
+test('reconnect cancels the pending rail baseline and waits for the new lease before choosing a session', async ({ page }) => {
+  const observed = deferred();
+  const release = deferred();
+  const completed = deferred();
+  const path = `/cards/${smokeCardId}?facet=conversations`;
+  const rail = page.locator('.participant-rail');
+  const reads: Request[] = [];
+  let failure: string | undefined;
+  const active = (agent: string) => parseOperatorResponse('agents.cardSessions', 200, {
+    card_id: smokeCardId,
+    sessions: [{
+      id: `agent:${agent}:${smokeCardId}`, agent_name: agent, session_scope: 'card',
+      card_id: smokeCardId, started_at: '2026-05-19T12:00:00.000Z',
+      status: 'active', activity: 'busy', compaction: null,
+    }],
+  });
+  const obsolete = active('reviewer');
+  const current = active('executor');
+  await page.addInitScript((value) => window.localStorage.setItem('saivage_api_token', value), token);
+  await installOperatorWebSocketShim(page, { autoAcknowledge: false });
+  const rest = await installOperatorRestRoutes(page);
+  page.on('requestfailed', (request) => {
+    if (request === reads[0]) failure = request.failure()?.errorText;
+  });
+  await page.route(`**/api/cards/${smokeCardId}/agent-sessions`, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    reads.push(route.request());
+    if (reads.length !== 1) return route.fulfill({ json: current });
+    observed.resolve();
+    await release.promise;
+    await route.fulfill({ json: obsolete });
+    completed.resolve();
+  });
+  async function nextLease(previous?: string) {
+    await expect.poll(async () => {
+      const frame = await outboundCardSessionsSubscribe(page, smokeCardId);
+      return frame?.lease === previous ? null : frame?.lease;
+    }).toEqual(expect.any(String));
+    const frame = await outboundCardSessionsSubscribe(page, smokeCardId) as { lease: string };
+    return frame.lease;
+  }
+  const acknowledge = (lease: string) => page.evaluate(({ id, lease }) => {
+    window.__saivageWsFixture?.emit({ t: 'subscribed', resource: 'card-agent-sessions', id, lease });
+  }, { id: smokeCardId, lease });
+  async function expectPending() {
+    await expect(rail).toContainText('Loading card sessions');
+    await expect(rail.locator('button.rail-session')).toHaveCount(0);
+    await expect(rail).not.toContainText('No published sessions');
+    await expect(rail).not.toContainText('Card sessions unavailable');
+    await expect(page).toHaveURL(path);
+    expect(reads).toHaveLength(1);
+  }
+  try {
+    await page.goto(path);
+    const first = await nextLease();
+    expect(reads).toHaveLength(0);
+    await acknowledge(first);
+    await observed.promise;
+    await expectPending();
+    await page.evaluate(() => window.__saivageWsFixture!.closeAll());
+    const replacement = await nextLease(first);
+    await expect.poll(() => failure).toBe('net::ERR_ABORTED');
+    release.resolve();
+    await completed.promise;
+    await acknowledge(first);
+    await expectPending();
+
+    await acknowledge(replacement);
+    await expect(page).toHaveURL(`/agents/${linkedSessionId}`);
+    const selected = await nextLease(replacement);
+    expect(reads).toHaveLength(2);
+    await acknowledge(selected);
+    await expect(rail.locator('button.rail-session[aria-pressed="true"]')).toHaveAttribute('title', linkedSessionId);
+    expect(reads).toHaveLength(3);
+    expect(rest.unknown).toEqual([]);
+  } finally {
+    release.resolve();
   }
 });
 

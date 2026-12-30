@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
+import { reactive } from 'vue';
 import { createMemoryHistory } from 'vue-router';
 import CockpitView from '../../views/CockpitView.vue';
 import ParticipantRail from '../../components/cockpit/ParticipantRail.vue';
@@ -37,12 +38,12 @@ vi.mock('../../api/client', async (importOriginal) => ({
 
 const openMembership = vi.hoisted(() => vi.fn<(id: string, callback: () => Promise<void>) => () => void>());
 
-vi.mock('../../stores/sync', () => ({
-  useSyncStore: () => ({
-    connectionState: 'connected',
-    openCardAgentSessions: openMembership,
-  }),
-}));
+function mockSync() {
+  return reactive({ connectionState: 'connected', openCardAgentSessions: openMembership });
+}
+let sync: ReturnType<typeof mockSync>;
+vi.mock('../../stores/sync', () => ({ useSyncStore: () => sync }));
+beforeEach(() => { sync = mockSync(); });
 
 const entryId = '11111111-1111-4111-8111-111111111111';
 const conversations = '/cards/card-a?facet=conversations';
@@ -64,8 +65,9 @@ function controlMembership() {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((accept) => { resolve = accept; });
-  return { promise, resolve };
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((accept, fail) => { resolve = accept; reject = fail; });
+  return { promise, resolve, reject };
 }
 
 async function settle(): Promise<void> {
@@ -119,6 +121,43 @@ async function mountRoute(path: string) {
   });
   await settle();
   return { wrapper, router, pinia };
+}
+
+async function mountUnselectedRail() {
+  const leases = controlMembership();
+  const { wrapper, router, pinia } = await mountRoute(conversations);
+  const replace = vi.spyOn(router, 'replace');
+  const rail = () => wrapper.get('.participant-rail');
+  const scope = useCardAgentSessionsStore(pinia).scope('card-a');
+  function expectUnselected(reads: number, rows: string[] = []) {
+    expect(api.getCardAgentSessions).toHaveBeenCalledTimes(reads);
+    expect(replace).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.fullPath).toBe(conversations);
+    expect(api.getAgentSession).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="exact-reader"]').exists()).toBe(false);
+    expect(leases).toHaveLength(1);
+    expect(leases[0]!.close).not.toHaveBeenCalled();
+    expect(rail().findAll('button.rail-session').map(row => row.attributes('title'))).toEqual(rows);
+  }
+  async function expectSelected(session: Membership['sessions'][number], reads: number) {
+    expect(leases.map(lease => lease.id)).toEqual(['card-a', 'card-a']);
+    expect(leases[0]!.close).toHaveBeenCalledTimes(1);
+    expect(api.getCardAgentSessions).toHaveBeenCalledTimes(reads);
+    api.getCardAgentSessions.mockResolvedValueOnce(membership(session));
+    await leases[1]!.observe();
+    await flushPromises();
+    expect(api.getCardAgentSessions).toHaveBeenCalledTimes(reads + 1);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(router.currentRoute.value.fullPath).toBe(`/agents/${session.id}`);
+    expect(api.getAgentSession).toHaveBeenCalledExactlyOnceWith(session.id, expect.any(AbortSignal));
+    expect(wrapper.get('[data-testid="exact-reader"]').attributes('data-session')).toBe(session.id);
+    expect(rail().get('button.rail-session[aria-pressed="true"]').attributes('title')).toBe(session.id);
+  }
+  return { wrapper, rail, scope, observe: leases[0]!.observe, expectUnselected, expectSelected };
+}
+
+function membershipNotFound() {
+  return new OperatorApiError('agents.cardSessions', 404, { error: 'Card not found', cardId: 'card-a' });
 }
 
 describe('shared cockpit conversation navigation', () => {
@@ -267,6 +306,129 @@ describe('shared cockpit conversation navigation', () => {
     expect(router.currentRoute.value.fullPath).toBe(`/agents/${sole.id}`);
     expect(wrapper.get('[data-testid="exact-reader"]').attributes('data-session')).toBe(sole.id);
     expect(replace).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
+  it.each([
+    { source: 'card hint after a 404', afterFailure: true, oldActive: true },
+    { source: 'first baseline', afterFailure: false, oldActive: false },
+  ])('ignores a late $source before reconnect acknowledgement', async ({ afterFailure, oldActive }) => {
+    const { wrapper, rail, observe, expectUnselected, expectSelected } = await mountUnselectedRail();
+    const reviewer = agentSession('agent:reviewer:card-a', { status: 'active', activity: 'busy' });
+    const executor = agentSession('agent:executor:card-a', { status: 'active', activity: 'busy' });
+    const failure = membershipNotFound();
+    if (afterFailure) {
+      api.getCardAgentSessions.mockRejectedValueOnce(failure);
+      await observe();
+      await flushPromises();
+      expect(rail().text()).toContain('Card sessions unavailable');
+    }
+    const reads = afterFailure ? 2 : 1;
+    const old = deferred<Membership>();
+    api.getCardAgentSessions.mockReturnValueOnce(old.promise);
+    const obsolete = observe();
+    const signal = api.getCardAgentSessions.mock.calls[reads - 1]![1];
+    sync.connectionState = 'connecting';
+    const abortedOnLoss = signal.aborted;
+    sync.connectionState = 'connected';
+    old.resolve(oldActive ? membership(reviewer) : membership());
+    await obsolete;
+    await flushPromises();
+    expectUnselected(reads);
+    expect(rail().text()).not.toContain('No published sessions');
+    if (afterFailure) {
+      expect(rail().text()).toContain('Card sessions unavailable');
+      expect(rail().text()).toContain(failure.message);
+      expect(rail().get('button').text()).toBe('Retry');
+    } else {
+      expect(rail().text()).toContain('Loading card sessions');
+      expect(rail().text()).not.toContain('Card sessions unavailable');
+    }
+    expect(abortedOnLoss).toBe(true);
+
+    api.getCardAgentSessions.mockResolvedValueOnce(oldActive ? membership() : membership(executor));
+    await observe();
+    await flushPromises();
+    if (oldActive) {
+      expectUnselected(reads + 1);
+      expect(rail().text()).toContain('No published sessions');
+      api.getCardAgentSessions.mockResolvedValueOnce(membership(executor));
+      await observe();
+      await flushPromises();
+      expectUnselected(reads + 2, [executor.id]);
+    } else {
+      await expectSelected(executor, reads + 1);
+    }
+    wrapper.unmount();
+  });
+
+  it('keeps accepted rows and the spent focus decision across an obsolete 404 and reconnect', async () => {
+    const { wrapper, rail, scope, observe, expectUnselected } = await mountUnselectedRail();
+    const reviewer = agentSession('agent:reviewer:card-a');
+    const executor = agentSession('agent:executor:card-a', { status: 'active', activity: 'busy' });
+    api.getCardAgentSessions.mockResolvedValueOnce(membership(reviewer));
+    await observe();
+    await flushPromises();
+    expectUnselected(1, [reviewer.id]);
+    const old = deferred<Membership>();
+    api.getCardAgentSessions.mockReturnValueOnce(old.promise);
+    const obsolete = observe();
+    expect(scope.refreshing).toBe(true);
+    sync.connectionState = 'connecting';
+    sync.connectionState = 'connected';
+    expect.soft(scope.refreshing).toBe(false);
+    old.reject(membershipNotFound());
+    await obsolete;
+    await flushPromises();
+    expectUnselected(2, [reviewer.id]);
+    expect(rail().text()).not.toContain('Card sessions unavailable');
+    expect(scope.refreshing).toBe(false);
+    expect(api.getCardAgentSessions.mock.calls[1]![1].aborted).toBe(true);
+    api.getCardAgentSessions.mockResolvedValueOnce(membership(executor));
+    await observe();
+    await flushPromises();
+    expectUnselected(3, [executor.id]);
+    wrapper.unmount();
+  });
+
+  it('retires a connecting Retry on open and keeps the replacement pending until its own failure', async () => {
+    const { wrapper, rail, scope, observe, expectUnselected, expectSelected } = await mountUnselectedRail();
+    api.getCardAgentSessions.mockRejectedValueOnce(new Error('initial failure'));
+    await observe();
+    await flushPromises();
+    sync.connectionState = 'connecting';
+    const retry = deferred<Membership>();
+    api.getCardAgentSessions.mockReturnValueOnce(retry.promise);
+    await rail().get('button').trigger('click');
+    const signal = api.getCardAgentSessions.mock.calls[1]![1];
+    expect(signal.aborted).toBe(false);
+    expect(rail().text()).toContain('Loading card sessions');
+    sync.connectionState = 'connected';
+    await flushPromises();
+    expectUnselected(2);
+    expect.soft(signal.aborted).toBe(true);
+    expect.soft(rail().text()).toContain('initial failure');
+    expect.soft(rail().text()).toContain('Retry');
+    const current = deferred<Membership>();
+    api.getCardAgentSessions.mockReturnValueOnce(current.promise);
+    const baseline = observe();
+    retry.resolve(membership(agentSession('agent:reviewer:card-a', { status: 'active', activity: 'busy' })));
+    await flushPromises();
+    expectUnselected(3);
+    expect(scope.loading).toBe(true);
+    expect(rail().text()).toContain('Loading card sessions');
+    expect(rail().text()).not.toContain('No published sessions');
+    expect(rail().text()).not.toContain('Card sessions unavailable');
+    current.reject(new Error('replacement failed'));
+    await baseline;
+    await flushPromises();
+    expectUnselected(3);
+    expect(rail().text()).toContain('replacement failed');
+    const executor = agentSession('agent:executor:card-a', { status: 'active', activity: 'busy' });
+    api.getCardAgentSessions.mockResolvedValueOnce(membership(executor));
+    await rail().get('button').trigger('click');
+    await flushPromises();
+    await expectSelected(executor, 4);
     wrapper.unmount();
   });
 
