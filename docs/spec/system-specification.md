@@ -6313,6 +6313,31 @@ objective, not just the plan. The reviewer retrieves the exact applicable accept
 status, design assessment and plan, reconciles them with the brief and prior
 decisions, and investigates omitted or replaced checks.
 
+**One Git candidate can span several commits.** Under the limits in
+[Choosing tools and versioned work](#choosing-tools-and-versioned-work),
+Lean favors committing each coherent, working change on the Executor's own
+authorized private branch as it becomes ready, then continuing the same brief.
+There is no required commit count, separate card or routine approval per commit.
+Private commit permission grants neither repository access nor staging,
+publication, push or shared updates.
+
+Readiness depends on focused checks covering exactly the proposed change,
+including relevant new files, tests and documentation, without relying on
+omitted work. Coupled producers, consumers and regression tests stay together.
+A wider failure calls for investigation, not an assumption that the change
+is independent or the assignment has failed. If separation or proof is in
+doubt, the work stays together or waits for proof. Binding stops still apply.
+
+Independent Git examination covers the complete change from the agreed base
+through the exact final tip, plus any uncommitted candidate work. It includes
+earlier changes, tests, documentation, interactions and actual check inputs.
+Neither the last diff nor individual passes establish the combined result.
+For incorporation, the separately authorized writer checks the destination,
+writer turn and exclusion under project policy and matches the base and
+candidate to any required prior review. Drift or uncertainty holds delivery
+and reopens affected findings, checks and approvals. What actually landed,
+affected checks and consumer interactions need separate verification.
+
 **Working assessment.** When substantive findings emerge and investigation
 remains, the reviewer updates the open `review.md` in place. It records which
 criteria are settled and why, exact inputs, evidence and limits, superseded

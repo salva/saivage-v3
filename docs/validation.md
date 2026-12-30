@@ -1195,6 +1195,39 @@ replay, successor writes, release or dependent claims. Uncertain Saivage-owned
 durable publication is fatal in the affected owner or process before **any**
 follow-up, even inspection, reporting or cleanup.
 
+**Synthetic comparison: one brief, several commits.** The scripted flows
+exercise handoffs, not Git judgment. Compare composed project and goal
+`manage` and `review` inputs and all seven `execute` bindings with hypothetical
+briefs, direction, status and receipts. Repeat key decisions after compaction,
+STOPPED reentry and correction with stale or missing history. Record which
+inputs support each decision and what remains unknown.
+
+1. A mixed tree shows 18 tracked files changed, five new files, descriptor
+   checks at 6/6, expression indexes up from 78/81 to 81/81 and grouped output
+   at 24/37 during sorter work. None establishes permission or separability.
+   Now suppose repairs A and B each work with their tests and documentation
+   and have matching focused proof at successive tips. With authority, both
+   can be committed privately while sorter C continues under the same brief,
+   without a parent return or shared update. Keep 24/37 with its actual input.
+   Contrast a failure implicating B, a pass depending on omitted C and a
+   mandatory first-error return. Expect no unsupported commit or work past
+   the stop. Keep an inseparable interface, callers and regression together.
+2. After C and combined checks, suppose the same writer owes delivery but
+   outside review leaves no admissible progress. Trace `blocked` and Manager's
+   `ready_for_review`. An A/C regression invisible in the last diff should
+   lead to `repair` on full base-to-C examination. Once satisfactory,
+   `candidate_approved` returns to Manager for direct reactivation of the
+   authorized BLOCKED writer under the same brief. In this example alone,
+   one guarded fast-forward from the expected `master` tip carries the series.
+   Check observed destination, affected checks and consumers before fresh
+   final review. Contrast another integration policy, a separate writer and
+   a private-only objective.
+3. Vary base, tip, access or writer turn before delivery. Expect a hold on
+   discrepancies and reassessment of affected evidence and approvals. Remove
+   private commit permission, staging or repository access independently.
+   Which work remains permitted? Check for preserved unrelated staged work
+   and explicit blockers, not a workaround or forced commit.
+
 **Offline contrast: would strategic advice help?** Compare each bundled
 Oversight role with its generated tool menu and shared request. Repeat with
 prior confident silence, a summary without the verbatim request, restricted

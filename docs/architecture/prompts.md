@@ -1634,6 +1634,27 @@ status feed needn't supply the original evidence. The generated result
 contract supplies outcomes and record gates, not a verdict on that evidence.
 This guidance adds neither a typed retry node nor an automatic rerun.
 
+Lean's native Git is off. The shared roles describe how to apply project
+Git policy, not how Saivage enforces it. Manager carries the agreed base,
+private scope, access and staging limits, evidence, destination and writer
+conditions into the child's `brief.md` via `create_card.bootstrap_content`.
+That text grants no missing powers. Executor chooses local commit boundaries
+and maps each commit to focused checks, actual inputs, results, reuse and
+limits in `status.md`, alongside the base, exact tip, accessible proof and
+uncommitted remainder. Combined runs, mixed-tree results and checks not run
+stay distinct from individual proof. No per-commit `emit_result` is needed.
+
+A private checkout doesn't give others access. Manager arranges access to
+the whole candidate and proof. The status feed gives Acceptance Reviewer
+only a descriptor. As described in `agents/_shared/reviewer.md`, the reviewer
+uses permitted readers
+to examine the full base-to-tip change and any uncommitted candidate work,
+traces checks to primary evidence and requests missing access or execution
+evidence through Manager. An Executor assigned independent examination covers
+the same series but reports findings, not acceptance. Both identify the
+examined base, tip and limits; changed or uncertain inputs reopen affected
+judgments.
+
 For example, a goal can stay active while its sole writer returns BLOCKED
 because required outside review leaves the leaf nothing else it can do.
 `process/_shared/review.md` distinguishes missing work already due (`repair`)

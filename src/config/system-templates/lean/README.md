@@ -46,7 +46,12 @@ not FAILED just because the file didn't open.
 
 Suppose the goal's writer must prepare a private candidate and
 deliver it only after independent goal review. Look for both duties in the
-original leaf brief. If that outside check leaves no admissible work, the
+original leaf brief. One candidate might contain two private commits under
+project policy: a parser fix and a related diagnostic improvement, each
+with its own tests and documentation. Look in `status.md` for the focused
+checks at each tip. The outside review covers the whole series from the
+agreed base through the final tip, not a separate gate after each commit.
+If that outside check leaves no admissible work, the
 leaf returns BLOCKED with the candidate, evidence and remaining duty in
 `status.md`. The goal's `candidate_approved` returns to its own Manager.
 Once authorized, Manager activates the leaf again with fresh direction,
