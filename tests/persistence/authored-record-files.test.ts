@@ -20,6 +20,7 @@ import {
   acceptAuthoredRecord,
   AuthoredRecordNotFoundError,
   classifyCurrentAuthoredRecord,
+  iterateAuthoredRecordVersions,
   openAuthoredRecord,
   readAuthoredRecordVersionPair,
   inspectAuthoredRecordSelection,
@@ -273,6 +274,55 @@ describe('exact record heads and accepted predecessor chains', () => {
     const paths = new Map(history(cards, card.id, 'status.md').map(row => [row.version, cardAcceptedRecordFile(root, card.id, row.entry_id)]));
     return { ...value, paths };
   }
+  it.each(['single', 'pair', 'above-head'] as const)('reads exactly the bounded record paths for %s selection', selection => {
+    const { root, cards, card, paths } = interveningRevisionsFixture();
+    const recordRoot = cardRecordsRoot(root, card.id) + sep;
+    const reads: string[] = [];
+    const bytes: string[] = [];
+    const instrumentation = {
+      onRead(path: string) { if (path.startsWith(recordRoot)) reads.push(path); },
+      onBytes(path: string) { if (path.startsWith(recordRoot)) bytes.push(path); },
+    };
+    const second = { headId: null, revision: null, accepted: { source_version: 2, content: 'two' } };
+    if (selection === 'single') {
+      expect(cards.readRecordVersion(card.id, 'status.md', 2, instrumentation)).toMatchObject({
+        kind: 'found', value: { projection: second },
+      });
+    } else if (selection === 'pair') {
+      expect(cards.diffRecordVersions(card.id, 'status.md', { from: 2, to: 3 }, instrumentation)).toMatchObject({
+        kind: 'found',
+        value: {
+          from: second,
+          to: { headId: null, revision: null, accepted: { source_version: 3, content: 'three' } },
+          target: { kind: 'version', version: 3 },
+        },
+      });
+    } else {
+      expect(cards.readRecordVersion(card.id, 'status.md', 9, instrumentation)).toEqual({
+        kind: 'version-not-found', version: 9,
+      });
+    }
+    const versions = selection === 'above-head' ? [4] : [4, 3, 2];
+    const expected = [cardRecordHeadFile(root, card.id, definition), ...versions.map(v => paths.get(v))];
+    expect(reads).toEqual(expected);
+    expect(bytes).toEqual(expected);
+  });
+  it('opens history lazily, stops on break and returns the complete catalog oldest first', () => {
+    const { root, cards, card, paths } = interveningRevisionsFixture();
+    const reads: string[] = [];
+    const versions = iterateAuthoredRecordVersions(root, card, definition, {
+      onRead: path => reads.push(path),
+    });
+    expect(reads).toEqual([]);
+    const yielded: number[] = [];
+    for (const artifact of versions) {
+      yielded.push(artifact.version);
+      break;
+    }
+    expect(yielded).toEqual([4]);
+    expect(reads).toEqual([cardRecordHeadFile(root, card.id, definition), paths.get(4)]);
+    expect(history(cards, card.id, 'status.md').map(row => row.version)).toEqual([1, 2, 3, 4]);
+  });
   it('selects numeric accepted pairs with one bounded traversal and exact content/provenance', () => {
     const { cards, card, paths } = interveningRevisionsFixture(); const reads: string[] = [];
     expect(cards.diffRecordVersions(card.id, 'status.md', { from: 2, to: 4 }, { onRead: path => reads.push(path) })).toMatchObject({
@@ -357,11 +407,12 @@ describe('exact record heads and accepted predecessor chains', () => {
     expect(existsSync(briefPath)).toBe(false);
   });
   it('consumes the selected acceptance for above-head pivots without opening predecessors', () => {
-    const { root, card, paths } = interveningRevisionsFixture(); const reads: string[] = [];
+    const { root, cards, card, paths } = interveningRevisionsFixture(); const reads: string[] = [];
     expect(readAuthoredRecordVersionPair(root, card, definition, { from: 9, to: 10 }, { onRead: path => reads.push(path) })).toEqual({ from: null, to: null });
     expect(reads.filter(path => path === paths.get(4))).toHaveLength(1);
     for (const version of [1, 2, 3]) expect(reads).not.toContain(paths.get(version));
     writeFileSync(paths.get(4)!, '{broken');
+    expect(() => cards.readRecordVersion(card.id, 'status.md', 9)).toThrow();
     expect(() => readAuthoredRecordVersionPair(root, card, definition, { from: 9, to: 10 })).toThrow();
   });
   it.each([
@@ -376,11 +427,18 @@ describe('exact record heads and accepted predecessor chains', () => {
     const { cards, card } = interveningRevisionsFixture();
     expect(cards.diffRecordVersions(card.id, 'status.md', { from: from as number, to: to as number })).toMatchObject(expected);
   });
-  it.each(['missing', 'malformed', 'link'] as const)('rejects a reached %s acceptance', fault => {
+  it.each(['missing', 'malformed', 'link', 'body', 'hash'] as const)('rejects a reached %s acceptance', fault => {
     const { cards, card, paths } = interveningRevisionsFixture(); const path = paths.get(3)!;
     if (fault === 'missing') unlinkSync(path);
     else if (fault === 'malformed') writeFileSync(path, '{broken');
-    else { const stored = JSON.parse(readFileSync(path, 'utf8')); stored.predecessor.version = stored.version; writeFileSync(path, JSON.stringify(stored)); }
+    else {
+      const stored = JSON.parse(readFileSync(path, 'utf8'));
+      if (fault === 'link') stored.predecessor.version = stored.version;
+      else if (fault === 'body') stored.accepted.content = 'THREE';
+      else stored.accepted.content_sha256 = '0'.repeat(64);
+      writeFileSync(path, JSON.stringify(stored));
+    }
+    expect(() => cards.readRecordVersion(card.id, 'status.md', 2)).toThrow();
     expect(() => cards.diffRecordVersions(card.id, 'status.md', { from: 2, to: 4 })).toThrow();
     expect(() => cards.diffRecordVersions(card.id, 'status.md', { from: 2, to: 'current' })).toThrow();
   });

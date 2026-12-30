@@ -2108,6 +2108,14 @@ ancestry. History follows exact predecessor links. Each reached selection,
 document and link is strict at use; neither read certifies unconsumed history
 or future write authority.
 
+For an exact record version or diff, `authored-record-files.ts` reads the
+record head once and streams accepted documents newest first. It keeps
+matching endpoints rather than collecting intervening bodies. A diff against
+`current` reuses that head and the latest acceptance from the same walk.
+This changes retention, not traversal cost: the reader still reads, decodes
+and validates every document it reaches. `listAuthoredRecordVersions`
+materializes the entire chain and reverses it for an oldest-first catalog.
+
 #### Card payload and live changes
 
 The strict card payload has no `priority`, `urgency` or `depends_on`, including initial project,

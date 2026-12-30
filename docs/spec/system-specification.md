@@ -5651,10 +5651,11 @@ Browser totals derive only from this hierarchy.
 The obsolete `mcp.status`, `runtime.cardRuns`, and `processes.get` operations do not exist; callers use runtime status, the process list, and the MCP tools hierarchy.
 
 For target depth `d` with root depth zero, active detail, hierarchy, and current records require an active target.
-History list, exact history entry, and diff prove a committed target path: a tombstoned final target is permitted, a tombstoned ancestor blocks access. Catalogs traverse ordinary predecessors; exact entries/diff historical sides follow those references to exact sparse selectors. Current diff uses a distinct current projection.
+Card history lists, exact card history entries and card diffs require a committed path: the target may be tombstoned, but a tombstoned ancestor blocks access. Card catalogs traverse ordinary predecessors; exact entries and historical diff sides follow those references to exact sparse selectors. In a REST card diff, `to=current` or an omitted `to` selects the current projection for an active card and the immutable tombstone version for a tombstoned target.
 At depth `d`, current path proof reads `d + 1` heads and selected snapshots, with no authored records. History operations additionally open reached predecessors; their cost depends on selected history depth, not merely card depth.
 Hierarchy adds one read for each committed immediate-child ID, including an omitted tombstone.
 A current authored-record operation uses the path reads plus the requested record head and selected acceptance; all-declared metadata uses one path proof plus exact reads per declaration.
+Authored-record history and diffs also require an active card. The full catalog follows all accepted predecessors. An exact version read or diff starts at the latest acceptance selected by one record head and strictly validates each acceptance through the requested version or the diff's lower selector (`from`), inclusive. Only exact versions match. If that selector exceeds the latest accepted version, the reader still validates the latest acceptance but opens no predecessor. A diff against `current` reuses that head and the latest acceptance from the walk, preserving the current baseline and draft.
 These operations derive exact namespaces and record paths from compiled definitions without sibling enumeration; unrelated and unrequested heads and documents are not inspected.
 
 Card history and diff use the [exact backend card history and diff contract](#exact-backend-card-history-and-diff-contract).

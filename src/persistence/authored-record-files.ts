@@ -313,43 +313,32 @@ export function readCurrentAuthoredRecord(
   const result = classifyCurrentAuthoredRecord(projectRoot, card, definition, instrumentation);
   return result.kind === 'present' ? result.projection : null;
 }
-function readSelectedAcceptance(
-  projectRoot: string,
-  definition: RecordDefinition,
-  head: RecordHead | null,
-  instrumentation?: CanonicalReadInstrumentation,
-): AuthoredRecordVersionArtifact | null {
-  return head?.accepted
-    ? readAccepted(projectRoot, head.card_id, definition, head.accepted, instrumentation)
-    : null;
-}
-function walkAcceptedHistory(
+function* walkAcceptedHistory(
   projectRoot: string,
   cardId: string,
   definition: RecordDefinition,
-  latest: AuthoredRecordVersionArtifact | null,
-  stopAt: number,
+  selected: AcceptedRecordReference | null,
   instrumentation?: CanonicalReadInstrumentation,
-): AuthoredRecordVersionArtifact[] {
-  const rows: AuthoredRecordVersionArtifact[] = [];
-  let artifact = latest;
-  while (artifact) {
-    rows.push(artifact);
-    if (artifact.version <= stopAt || !artifact.predecessor) break;
-    artifact = readAccepted(projectRoot, cardId, definition, artifact.predecessor, instrumentation);
+): Generator<AuthoredRecordVersionArtifact> {
+  while (selected) {
+    const artifact = readAccepted(projectRoot, cardId, definition, selected, instrumentation);
+    yield artifact;
+    selected = artifact.predecessor;
   }
-  return rows;
 }
-function readAcceptedHistory(
-  projectRoot: string,
-  card: CardRecord,
-  definition: RecordDefinition,
-  stopAt: number,
-  instrumentation?: CanonicalReadInstrumentation,
-): AuthoredRecordVersionArtifact[] {
-  const head = readHead(projectRoot, card.id, definition, instrumentation);
-  const latest = readSelectedAcceptance(projectRoot, definition, head, instrumentation);
-  return walkAcceptedHistory(projectRoot, card.id, definition, latest, stopAt, instrumentation);
+function selectAcceptedEndpoints(
+  history: Iterable<AuthoredRecordVersionArtifact>,
+  from: number,
+  to?: number,
+) {
+  let lower: AuthoredRecordVersionArtifact | null = null;
+  let upper: AuthoredRecordVersionArtifact | null = null;
+  for (const artifact of history) {
+    if (artifact.version === from) lower = artifact;
+    if (artifact.version === to) upper = artifact;
+    if (artifact.version <= from) break;
+  }
+  return { from: lower, to: upper };
 }
 export function readAuthoredRecordCurrentDiff(
   projectRoot: string,
@@ -360,18 +349,14 @@ export function readAuthoredRecordCurrentDiff(
 ): { current: CurrentRecordProjection | null; from: AcceptedRecordProjection | null } {
   const head = readHead(projectRoot, card.id, definition, instrumentation);
   if (!head) return { current: null, from: null };
-  const latest = readSelectedAcceptance(projectRoot, definition, head, instrumentation);
-  const artifact = walkAcceptedHistory(
-    projectRoot,
-    card.id,
-    definition,
-    latest,
+  const { from: artifact, to: latest } = selectAcceptedEndpoints(
+    walkAcceptedHistory(projectRoot, card.id, definition, head.accepted, instrumentation),
     from,
-    instrumentation,
-  ).at(-1);
+    head.accepted?.version,
+  );
   return {
     current: project(definition, head, latest?.accepted ?? null),
-    from: artifact?.version === from ? projectAuthoredRecordArtifact(definition, artifact) : null,
+    from: artifact ? projectAuthoredRecordArtifact(definition, artifact) : null,
   };
 }
 export function readAuthoredRecordVersionPair(
@@ -381,12 +366,15 @@ export function readAuthoredRecordVersionPair(
   pivots: { from: number; to: number },
   instrumentation?: CanonicalReadInstrumentation,
 ): { from: AcceptedRecordProjection | null; to: AcceptedRecordProjection | null } {
-  const rows = readAcceptedHistory(projectRoot, card, definition, pivots.from, instrumentation);
-  const select = (version: number) => {
-    const artifact = rows.find((row) => row.version === version);
-    return artifact ? projectAuthoredRecordArtifact(definition, artifact) : null;
+  const { from, to } = selectAcceptedEndpoints(
+    iterateAuthoredRecordVersions(projectRoot, card, definition, instrumentation),
+    pivots.from,
+    pivots.to,
+  );
+  return {
+    from: from ? projectAuthoredRecordArtifact(definition, from) : null,
+    to: to ? projectAuthoredRecordArtifact(definition, to) : null,
   };
-  return { from: select(pivots.from), to: select(pivots.to) };
 }
 export function readAuthoredRecordVersion(
   projectRoot: string,
@@ -395,13 +383,10 @@ export function readAuthoredRecordVersion(
   version: number,
   instrumentation?: CanonicalReadInstrumentation,
 ): AcceptedRecordProjection | null {
-  const artifact = readAcceptedHistory(
-    projectRoot,
-    card,
-    definition,
+  const { from: artifact } = selectAcceptedEndpoints(
+    iterateAuthoredRecordVersions(projectRoot, card, definition, instrumentation),
     version,
-    instrumentation,
-  ).find((row) => row.version === version);
+  );
   return artifact ? projectAuthoredRecordArtifact(definition, artifact) : null;
 }
 export function listAuthoredRecordVersions(
@@ -423,12 +408,8 @@ export function* iterateAuthoredRecordVersions(
   definition: RecordDefinition,
   instrumentation?: CanonicalReadInstrumentation,
 ): Generator<AuthoredRecordVersionArtifact> {
-  let selected = readHead(projectRoot, card.id, definition, instrumentation)?.accepted ?? null;
-  while (selected) {
-    const artifact = readAccepted(projectRoot, card.id, definition, selected, instrumentation);
-    yield artifact;
-    selected = artifact.predecessor;
-  }
+  const head = readHead(projectRoot, card.id, definition, instrumentation);
+  yield* walkAcceptedHistory(projectRoot, card.id, definition, head?.accepted ?? null, instrumentation);
 }
 function identity(cardId: string, definition: RecordDefinition) {
   return {
