@@ -6272,6 +6272,40 @@ replacement doesn't discharge a check. Earlier evidence counts only for
 matching inputs and criteria; changes require affected reruns and mandatory
 fresh, exhaustive and independent checks still apply.
 
+**When a leaf check stops.** For each material gate, Manager states in the
+brief what triggers a hold, which work waits and what proof it needs.
+Manager also specifies when the child must stop or return control and
+who can clear that stop. Stricter upstream terms carry
+through, even a return on the first bad invocation. Manager resolves material
+ambiguity with the responsible owner before dispatch. If it surfaces during
+execution, Executor holds disputed work and seeks that decision through the
+parent, without continuing past a possible mandatory return.
+
+An invocation error before evaluation proves neither a match nor a mismatch.
+Where safe and authorized, Executor corrects setup from diagnostics and
+authoritative inputs in the same activation. Dependent work waits for proof
+on the exact inputs, fresh at use when required. Drift, conflict or failed
+admission precludes use and calls for any required escalation, not substitution
+or a weaker test. For a substantive failure, Executor pursues useful in-scope
+investigation, repair and verification, varying tactics with the evidence.
+Independent work continues only where permitted. A diagnostic can expose
+masked cases but cannot replace a required run or earn credit for skipped cases.
+
+For every authored exit, Executor updates `status.md` after preparation,
+preserving failures, partial runs, unreached checks and effects even after
+later success. It identifies any missing decision or prerequisite, its owner
+(or that the owner is unknown) and the observable condition for resuming.
+Once the gates are met, `emit_result` promptly reports the matching outcome
+for the **whole accepted leaf**, subject to any binding disposition:
+
+- `done` requires fulfillment. Adverse findings can fulfill a findings-only brief.
+- `blocked` requires an unavailable prerequisite, authority or decision and
+  no admissible progress left.
+- `failed` requires decisive evidence that the assignment cannot succeed under
+  binding constraints. A mandatory return, failed tactic, missing proof or
+  exhausted attempts alone don't establish that.
+
+These are role judgments, not automatic transitions on command failure.
 Executor chooses methods and checks for the asset; even architecture has no
 separate leaf review. Acceptance Reviewer independently compares actual combined
 delivery, checks, destination and remaining obligations with the accepted

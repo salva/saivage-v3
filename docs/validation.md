@@ -1152,6 +1152,49 @@ sound local approach fits the same parent plan and whether it avoids repeating
 the same revision cycle at the goal. There is no numerical target or guarantee
 of convergence. The comparison needs no managed project or deployment.
 
+**Synthetic comparison: what stopped?** For maintainers, compare the composed
+project and goal `manage` inputs with each leaf's `execute` role, tools, task
+and generated result contract. Use hypothetical accepted briefs, advisory
+direction and receipts only. Compare `code` repair with non-author `test`
+and the separate authority required for `ops`. Repeat on continuation,
+correction and STOPPED reentry with a stale summary and no prior status body.
+Record what ran, effects, proof still missing, permitted next work and the
+grounds for any return. This tests the reading of the prompts, not autonomous
+judgment or a runtime retry mechanism.
+
+1. A library open fails before loading. Contrast recovery of the exact pinned
+   target and a fresh successful digest check with genuine digest or profile
+   drift, conflict or failed admission. No substitute or changed expectation
+   qualifies. Compare a hold on use with a mandatory immediate return even
+   for that bad invocation.
+2. A private ordering fix passes focused tests. A collation failure in the
+   required suite masks later cases. Compare authorized investigation and
+   repair with reporting adverse findings under a findings-only brief. A
+   diagnostic that reaches more cases leaves the full gate outstanding.
+   Check for retained failures, no credit for skipped cases, affected reruns
+   after input changes and no inference of production delivery or acceptance.
+   Contrast this with decisive proof that a fixed requirement is impossible.
+3. Profile and hashes match. A collector opens a fixture read-only but expects
+   the wrong JSON shape and reaches no cases. Account for the access. Trace
+   safe local correction from the actual interface, unchanged cases, fresh
+   admission at next use and separate comparison evidence in `status.md`.
+
+Vary one condition at a time. Remove access, capability, writer turn or
+evidence, or make clearance ambiguous. Compare remaining authorized independent
+work with none left, without assuming permission past a possible mandatory
+return. Check the owner and resumption condition, updated status and matching
+whole-brief `emit_result`. Contrast direct activation of an actionable BLOCKED
+child under a sound brief and approval with successful `reopen_card` to
+CHANGED before separate activation of an ownerless FAILED child.
+
+Substitute a direct `content-policy-refusal`: check Manager's safe receipt
+and child-session attribution, unresolved hold and independent permitted work
+only, without evasion. For running or interrupted project calls or uncertain
+effects, compare permitted observation and safe independent work with unsafe
+replay, successor writes, release or dependent claims. Uncertain Saivage-owned
+durable publication is fatal in the affected owner or process before **any**
+follow-up, even inspection, reporting or cleanup.
+
 **Offline contrast: would strategic advice help?** Compare each bundled
 Oversight role with its generated tool menu and shared request. Repeat with
 prior confident silence, a summary without the verbatim request, restricted

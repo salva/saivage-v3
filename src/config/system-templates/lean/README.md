@@ -34,6 +34,16 @@ through the goal's `replan`, revised `plan.md` and fresh approval before
 implementation. A different local algorithm needn't change the project plan;
 a conflict over the shared reference policy goes back to its owner.
 
+Suppose the parser check couldn't open a reference file. Does `brief.md`
+hold comparison until a fresh digest matches, or require a return on any
+failed attempt? In the first case, if local correction is authorized and
+safe, look in the leaf's `status.md` for the failed path, the corrected
+path from the accepted source, fresh digest proof and the separate comparison
+result, all possible in one activation. In the second, look for the return
+at that first failure. If clearance is unavailable and nothing else is
+permitted, expect BLOCKED with the decision owner and resumption condition,
+not FAILED just because the file didn't open.
+
 Suppose the goal's writer must prepare a private candidate and
 deliver it only after independent goal review. Look for both duties in the
 original leaf brief. If that outside check leaves no admissible work, the

@@ -1619,6 +1619,21 @@ checks, evidence and conditions under which the child can finish. Activation
 direction can point to evidence that a condition now holds. It cannot lift a
 binding restriction or substitute for an authorized amendment.
 
+For material checks, `agents/_shared/manager.md` puts the trigger, dependent
+work, required proof and any mandatory return and clearance owner in the
+child's brief. The leaf gets the accepted brief, not Manager's reasoning.
+`activate_card.instructions` can clarify tactics but cannot turn a required
+return into permission to correct an invocation locally.
+
+`agents/_shared/executor.md` carries the other half across all seven leaf
+types, including reentry. It distinguishes a setup error from an evaluated
+failure and both from failure of the assignment. The type-specific `execute`
+task still limits what correction or investigation is appropriate. After
+compaction the primary still has the role and node; a summary or conditional
+status feed needn't supply the original evidence. The generated result
+contract supplies outcomes and record gates, not a verdict on that evidence.
+This guidance adds neither a typed retry node nor an automatic rerun.
+
 For example, a goal can stay active while its sole writer returns BLOCKED
 because required outside review leaves the leaf nothing else it can do.
 `process/_shared/review.md` distinguishes missing work already due (`repair`)
