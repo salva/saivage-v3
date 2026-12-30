@@ -69,10 +69,6 @@ interface CardNotificationDeliveryPort {
   selectNotifications(): CardNotification[];
   removeNotifications(ids: readonly string[]): void;
 }
-interface CardCancelReason {
-  reason: string;
-  cancelled_at?: string;
-}
 export interface CardCancellationResult {
   readonly card_id: string;
   readonly status: 'cancelled';
@@ -138,7 +134,6 @@ export class CardActivationOwner {
   cachedStatus: CardStatus;
   parentRelationship: ParentActivationRelationship | null;
   childCardId: string | null = null;
-  cancellationReason: CardCancelReason | null = null;
   cancellationSettlement: Promise<CardCancellationResult> | null = null;
   urgentSettlement: Promise<void> | null = null;
 

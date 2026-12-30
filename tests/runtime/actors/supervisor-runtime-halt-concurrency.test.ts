@@ -1886,9 +1886,17 @@ describe('Supervisor singular runtime halt concurrency', () => {
       expect(h.internals.activationOwners.has('card-a')).toBe(false);
       expect(h.internals.activationOwners.get('project')).toBe(h.root);
       expect(h.lease!.phase()).toBe('released');
+      await expect(h.lease!.activation).resolves.toEqual({
+        status: 'cancelled',
+        summary: 'cancel complete suffix',
+      });
       expect(h.rootProcessor.actor.joinActivation).toHaveBeenCalledTimes(1);
       h.rootProcessor.join.resolve([]);
       await expect(cancellation).resolves.toEqual({ card_id: 'project', status: 'cancelled', cancelled_card_ids: ['card-a', 'project'] });
+      await expect(h.root.settlement.promise).resolves.toEqual({
+        status: 'cancelled',
+        summary: 'cancel complete suffix',
+      });
       expect(h.store.setStatus.mock.calls).toEqual([['card-a', 'cancelled'], ['project', 'cancelled']]);
       expect(h.internals.activationOwners.size).toBe(0);
     } finally {

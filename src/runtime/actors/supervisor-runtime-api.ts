@@ -2359,11 +2359,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
             if (item.parentRelationship) item.parentRelationship.invocation.markSettling();
           }
         });
-        const cancelReason = { reason, cancelled_at: this.now() };
-        const cancellations = suffix.map((item) => {
-          item.cancellationReason = cancelReason;
-          return { item, cancellation: new Error(reason) };
-        });
+        const cancellations = suffix.map((item) => ({ item, cancellation: new Error(reason) }));
         for (const { item, cancellation } of cancellations)
           item.processor.prepareForRuntimeHalt(cancellation);
         for (const { item, cancellation } of cancellations)
@@ -2371,7 +2367,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
         const cancelled: string[] = [];
         const settlementOrder = [...suffix].reverse();
         for (const [index, item] of settlementOrder.entries()) {
-          const result = await this.settleCancellation(item);
+          const result = await this.settleCancellation(item, reason);
           if (index + 1 < settlementOrder.length) this.requireOwnerAuthority(owner);
           for (const id of result.cancelled_card_ids) {
             if (!cancelled.includes(id)) cancelled.push(id);
@@ -2582,7 +2578,10 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
     return replacement;
   }
 
-  private settleCancellation(owner: CardActivationOwner): Promise<CardCancellationResult> {
+  private settleCancellation(
+    owner: CardActivationOwner,
+    reason: string,
+  ): Promise<CardCancellationResult> {
     if (owner.cancellationSettlement) return owner.cancellationSettlement;
     owner.cancellationSettlement = (async () => {
       this.requireOwnerAuthority(owner);
@@ -2606,7 +2605,7 @@ class SupervisorRuntimeApi implements RuntimeApi, InterventionReadinessFacet {
       if (!written) return (await owner.settlement.promise) as never;
       this.requireOwnerAuthority(owner);
       owner.cachedStatus = 'cancelled';
-      const outcome = { status: 'cancelled' as const, summary: owner.cancellationReason!.reason };
+      const outcome = { status: 'cancelled' as const, summary: reason };
       if (owner.cardId === PROJECT_CARD_ID) this.releaseRootNaturally(owner, outcome as never);
       else this.releaseChildNaturally(owner, outcome);
       return {
