@@ -40,6 +40,7 @@ import {
 } from '../../tools/tool-api.js';
 import { z } from 'zod';
 import { TERMINAL_RESULT_TOOL_NAME } from '../../contracts/index.js';
+import { immutableMap } from './immutable-map.js';
 import {
   compileOperations,
   type OperationDefinition,
@@ -300,40 +301,6 @@ const TERMINAL_PORTS = ['DONE', 'BLOCKED', 'FAILED'] as const;
 export const EMIT_RESULT_SUMMARY_MAX_CHARS = 2000;
 const EMIT_RESULT_SUMMARY_DESCRIPTION = `After trimming leading and trailing whitespace, the summary must be a nonempty string of at most ${EMIT_RESULT_SUMMARY_MAX_CHARS} UTF-16 code units.`;
 
-class ImmutableMap<K, V> implements ReadonlyMap<K, V> {
-  readonly #values: Map<K, V>;
-  constructor(entries: Iterable<readonly [K, V]>) {
-    this.#values = new Map(entries);
-    Object.freeze(this);
-  }
-  get size() {
-    return this.#values.size;
-  }
-  get(key: K) {
-    return this.#values.get(key);
-  }
-  has(key: K) {
-    return this.#values.has(key);
-  }
-  entries() {
-    return this.#values.entries();
-  }
-  keys() {
-    return this.#values.keys();
-  }
-  values() {
-    return this.#values.values();
-  }
-  forEach(callbackfn: (value: V, key: K, map: ReadonlyMap<K, V>) => void, thisArg?: unknown) {
-    for (const [k, v] of this.#values) callbackfn.call(thisArg, v, k, this);
-  }
-  [Symbol.iterator]() {
-    return this.#values[Symbol.iterator]();
-  }
-  get [Symbol.toStringTag]() {
-    return 'ImmutableMap';
-  }
-}
 class ImmutableSet<T> implements ReadonlySet<T> {
   readonly #values: Set<T>;
   constructor(values: Iterable<T>) {
@@ -365,8 +332,6 @@ class ImmutableSet<T> implements ReadonlySet<T> {
     return 'ImmutableSet';
   }
 }
-const immutableMap = <K, V>(entries: Iterable<readonly [K, V]>): ReadonlyMap<K, V> =>
-  new ImmutableMap(entries);
 const immutableSet = <T>(values: Iterable<T>): ReadonlySet<T> => new ImmutableSet(values);
 function defaultSystemTemplatePromptRoot(): string {
   return resolveSystemTemplate(DEFAULT_SYSTEM_TEMPLATE).promptRoot;
@@ -1578,6 +1543,13 @@ export type GitWorkflowPolicy = Readonly<
 
 /** Compile declarations only; this neither observes nor commissions a repository. */
 export function compileGitWorkflowPolicy(config: SaivageConfig): GitWorkflowPolicy | null {
+  return compileGitDeclarations(config)?.gitPolicy ?? null;
+}
+
+function compileGitDeclarations(config: SaivageConfig): {
+  gitPolicy: GitWorkflowPolicy;
+  agents: ReadonlyMap<AgentName, CompiledAgentContract>;
+} | null {
   if (config.git_workflow === undefined) return null;
   const policy = gitWorkflowSchema.parse(config.git_workflow);
   if (!policy.enabled) return null;
@@ -1699,7 +1671,7 @@ export function compileGitWorkflowPolicy(config: SaivageConfig): GitWorkflowPoli
         `Git workflow '${type}' must select an independent card Reviewer without checkpoint authority.`,
       );
   }
-  return Object.freeze({
+  const gitPolicy = Object.freeze({
     ...policy,
     source_roots: Object.freeze([...policy.source_roots]),
     excluded_paths: Object.freeze([...policy.excluded_paths]),
@@ -1718,6 +1690,7 @@ export function compileGitWorkflowPolicy(config: SaivageConfig): GitWorkflowPoli
       ),
     ),
   });
+  return { gitPolicy, agents };
 }
 
 export function compileProjectWorkflows(
@@ -1732,7 +1705,8 @@ export function compileProjectWorkflowDeclarations(
   config: SaivageConfig,
   options: WorkflowCompileOptions = {},
 ): CompiledProjectWorkflows {
-  const gitPolicy = compileGitWorkflowPolicy(config);
+  const gitDeclarations = compileGitDeclarations(config);
+  const gitPolicy = gitDeclarations?.gitPolicy ?? null;
   if (
     !gitPolicy &&
     Object.values(config.agents).some((agent) =>
@@ -1758,7 +1732,7 @@ export function compileProjectWorkflowDeclarations(
       if (!knownModels.has(target))
         throw new Error(`models.failover.${source} references unknown model '${target}'.`);
   }
-  const agents = compileAgents(config);
+  const agents = gitDeclarations?.agents ?? compileAgents(config);
   const analyst = agents.get(config.analyst_agent);
   if (!analyst)
     throw new Error(`analyst_agent references missing agent '${config.analyst_agent}'.`);

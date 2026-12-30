@@ -42,6 +42,30 @@ const inspect: OperationDefinition = {
 };
 
 describe('explicit compiled operation contracts', () => {
+  it('iterates builtins then qualified plugins without exposing the backing map', () => {
+    const operations = compileOperations(
+      [shellRunOperation],
+      [{ namespace: 'acme-analysis', operations: { inspect } }],
+    );
+    const expected = ['shell.run', 'acme-analysis.inspect'];
+    expect(Object.isFrozen(operations)).toBe(true);
+    for (const method of ['set', 'delete', 'clear']) expect(method in operations).toBe(false);
+    expect([...operations].map(([key, value]) => {
+      expect(value).toBe(operations.get(key));
+      return key;
+    })).toEqual(expected);
+
+    const receiver = { keys: [] as string[] };
+    operations.forEach(function (this: typeof receiver, value, key, map) {
+      expect(this).toBe(receiver);
+      expect(key).toBe(value.id);
+      expect(value).toBe(operations.get(key));
+      expect(map).toBe(operations);
+      this.keys.push(key);
+    }, receiver);
+    expect(receiver.keys).toEqual(expected);
+  });
+
   it('bounds the trimmed operation summary in UTF-16 units', () => {
     const summary = '😀'.repeat(1000);
     const result = { outcome: 'finished', values: { status: 'complete', count: 0, paths: [] } };

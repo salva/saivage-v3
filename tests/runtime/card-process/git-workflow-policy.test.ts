@@ -26,6 +26,7 @@ import {
   compileGitWorkflowPolicy,
   compileProjectWorkflows,
   compileProjectWorkflowDeclarations,
+  MissingAgentModelRouteError,
   processNodeOutcomes, nodeResultSchema, nodeResultToolDefinition, describeNodeResultContract,
 } from '../../../src/runtime/card-process/card-process-config.js';
 import { BoundAgentToolSet } from '../../../src/tools/runtime-tool-catalog.js';
@@ -53,6 +54,25 @@ function configured(): SaivageConfig {
 }
 
 describe('Git workflow policy input and declaration compilation', () => {
+  test('compiles fresh agent contracts once per enabled structural build', () => {
+    const config = configured();
+    const executor = config.agents.executor!;
+    let reads = 0;
+    Object.defineProperty(config.agents, 'executor', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return executor;
+      },
+    });
+
+    const first = compileProjectWorkflowDeclarations(config);
+    expect(reads).toBe(1);
+    const second = compileProjectWorkflowDeclarations(config);
+    expect(reads).toBe(2);
+    expect(second.agents.get('executor')).not.toBe(first.agents.get('executor'));
+  });
+
   test('checks selected global declarations and actual bound capabilities, not only tool names', () => {
     const config = configured();
     config.agents.extra = { ...structuredClone(config.agents.analyst!), skills: false, capabilities:{format_version:3,grants:[{tools:['run_command']}]} };
@@ -70,14 +90,25 @@ describe('Git workflow policy input and declaration compilation', () => {
   });
   test('absence and strict explicit OFF retain OFF semantics', () => {
     const config = structuredClone(DEFAULT_SAIVAGE_CONFIG);
+    config.agents[config.analyst_agent]!.model_route = 'missing-route';
     expect(compileGitWorkflowPolicy(config)).toBeNull();
+    expect(() => compileProjectWorkflowDeclarations(config)).toThrow(MissingAgentModelRouteError);
     config.git_workflow = { format_version: 1, enabled: false };
     expect(compileGitWorkflowPolicy(config)).toBeNull();
+    expect(() => compileProjectWorkflowDeclarations(config)).toThrow(MissingAgentModelRouteError);
     expect(
       gitWorkflowSchema.safeParse({ ...config.git_workflow, delivery_branch: 'main' }).success,
     ).toBe(false);
     expect(gitWorkflowSchema.safeParse({ enabled: false }).success).toBe(false);
     expect(gitWorkflowSchema.safeParse({ format_version: 2, enabled: false }).success).toBe(false);
+  });
+
+  test('rejects retained checkpoint grants when native Git is switched OFF', () => {
+    const config = configured();
+    config.git_workflow = { format_version: 1, enabled: false };
+    expect(() => compileProjectWorkflowDeclarations(config)).toThrow(
+      'checkpoint_source requires an enabled native Git policy',
+    );
   });
 
   test('ON requires explicit commissioning, preservation and bindings in both config forms', () => {
@@ -136,6 +167,7 @@ describe('Git workflow policy input and declaration compilation', () => {
     const globalWriter = configured();
     globalWriter.agents[globalWriter.analyst_agent]!.capabilities.grants.push({tools:['run_command']});
     expect(() => compileGitWorkflowPolicy(globalWriter)).toThrow('unsupported source writer');
+    expect(() => compileProjectWorkflowDeclarations(globalWriter)).toThrow('unsupported source writer');
     const wrongAgent = configured();
     if (!wrongAgent.git_workflow?.enabled) throw new Error('Test needs ON input.');
     wrongAgent.git_workflow.correction.agent = 'planner';
@@ -202,6 +234,7 @@ describe('workflow5 correction participant structural closure', () => {
       const node = workflow.states.get('node:git-rebase-correction');
       if (node?.kind !== 'node' || node.purpose !== 'git-correction') throw new Error('Missing correction node');
       expect(node.execution.agent.name).toBe('executor');
+      expect(node.execution.agent).toBe(workflows.agents.get('executor'));
       expect(node.execution.agent.session).toBe('card');
       expect(node.requirements).toEqual([]);
       expect(node.childCreationTypes.size).toBe(0);

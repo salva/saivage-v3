@@ -7,6 +7,7 @@ import {
   operationNamespaceSchema,
 } from '../../schemas/index.js';
 import { operationOutputSourceSchema, type OperationOutputSource } from '../../schemas/index.js';
+import { immutableMap } from './immutable-map.js';
 
 const outcomeSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/u);
 const fieldNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,47}$/u);
@@ -257,7 +258,7 @@ export function validateOperationRunResult(
   return Object.freeze({ result, output: null });
 }
 
-/** Explicit compiled declarations only. The mutable map never escapes this closure. */
+/** Validate and freeze explicit declarations before indexing them by qualified ID. */
 export function compileOperations(
   builtins: readonly OperationDefinition[],
   plugins: readonly OperationPlugin[] = [],
@@ -297,44 +298,5 @@ export function compileOperations(
       add(definition);
     }
   }
-  return new CompiledOperations(definitions);
-}
-
-class CompiledOperations implements ReadonlyMap<string, OperationDefinition> {
-  readonly #map: Map<string, OperationDefinition>;
-  constructor(definitions: readonly OperationDefinition[]) {
-    this.#map = new Map(definitions.map((definition) => [definition.id, definition]));
-    Object.freeze(this);
-  }
-  get size() {
-    return this.#map.size;
-  }
-  get(id: string) {
-    return this.#map.get(id);
-  }
-  has(id: string) {
-    return this.#map.has(id);
-  }
-  entries() {
-    return this.#map.entries();
-  }
-  keys() {
-    return this.#map.keys();
-  }
-  values() {
-    return this.#map.values();
-  }
-  [Symbol.iterator]() {
-    return this.#map[Symbol.iterator]();
-  }
-  forEach(
-    callback: (
-      definition: OperationDefinition,
-      id: string,
-      owner: ReadonlyMap<string, OperationDefinition>,
-    ) => void,
-    thisArg?: unknown,
-  ) {
-    for (const [id, definition] of this.#map) callback.call(thisArg, definition, id, this);
-  }
+  return immutableMap(definitions.map((definition) => [definition.id, definition] as const));
 }

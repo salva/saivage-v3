@@ -431,6 +431,9 @@ Initial session publication, Supervisor recovery and post-discard checks use
 first-occurrence order. Generated-state admission, work GC and operator session
 candidate construction each sort a copy of the names in code-unit order.
 
+When Git is enabled, Git policy checks and structural workflow assembly share
+one fresh map of agent contracts per build. Runtime binding is a separate step.
+
 `compileAgents` carries the optional card-agent `project_descendant_delivery`.
 `compileCardTypeInputs` resolves `CompiledDescendantContext.delivery` once:
 `on_demand` only for `project` with explicit selection, otherwise `inventory`.
@@ -818,9 +821,11 @@ that each intended file appears exactly once and no other file appears, then
 evaluates completeness with the host's separate skip list. It counts `analyzed`
 rows for `analyzed_files` even when an `ignored` row makes the operation fail.
 
-`operation-contract.ts` explicitly compiles builtins or declared plugins with
-qualified identity/contract version and reserved namespace checks. It is not a
-dynamic plugin service. The shared schema-level operation identity owns the same
+`operation-contract.ts` checks qualified identities, contract versions and
+reserved namespaces for builtins and declared plugins. It validates and freezes
+the definitions before indexing them by ID with the workflow compiler's shared
+read-only map factory, `immutableMap`. It is not a dynamic plugin service.
+The shared schema-level operation identity owns the same
 qualified grammar for compilation, lifecycle, execution evidence and API projections.
 
 Execution envelope3 also has logical native start/finish and sequential command
