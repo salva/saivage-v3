@@ -8,7 +8,7 @@ import { RuntimeStoppedInterruption } from '../../src/runtime/actors/runtime-sto
 import { PublicationOutcomeUnknownError } from '../../src/contracts/publication-outcome.js';
 import { testLlmToolInvocationContext } from '../helpers/llm-test-helpers.js';
 import { buildInvocationSurfaceFixture } from '../helpers/invocation-surface-fixture.js';
-import { DiscoveryCollectionPositionError } from '../../src/tools/response-packer.js';
+import { DISCOVERY_RESPONSE_MAX_BYTES, DISCOVERY_RESPONSE_MIN_BYTES, DiscoveryCollectionPositionError, packCollectionData } from '../../src/tools/response-packer.js';
 
 describe('tool invocation surface', () => {
   const provider = (providerName: string, toolName = 'demo'): ToolProvider => ({
@@ -152,6 +152,41 @@ describe('tool invocation surface', () => {
     if (settlement.kind !== 'executed') throw new Error('Expected executed settlement.');
     expect(settlement.execution.evidence).toEqual({ kind: 'none' });
     expect(settlement.execution.providerOutcome.kind).toBe('failed');
+  });
+
+  it.each([
+    {
+      cap: DISCOVERY_RESPONSE_MIN_BYTES,
+      error: `The response envelope, including any required progress, cannot fit within response_bytes=${DISCOVERY_RESPONSE_MIN_BYTES}. Try a larger response_bytes value, up to ${DISCOVERY_RESPONSE_MAX_BYTES}.`,
+    },
+    {
+      cap: DISCOVERY_RESPONSE_MAX_BYTES,
+      error: `The response envelope, including any required progress, cannot fit even at the allowed maximum of response_bytes=${DISCOVERY_RESPONSE_MAX_BYTES}.`,
+    },
+  ])('settles an oversized whole item at response_bytes=$cap', async ({ cap, error }) => {
+    const surface = buildInvocationSurfaceFixture('analyst', [{ providerName: 'expected', tools: [defineTool({
+      name: 'observed', description: 'Observed.', resultPolicyTemplate: OBSERVATIONAL_READ_RESULT_POLICY_TEMPLATE,
+      inputSchema: z.object({ response_bytes: z.number().int() }).strict(),
+      executor: async ({ response_bytes }) => {
+        const { data } = packCollectionData({
+          cap: response_bytes, total: 1, position: { item_index: 0, item_byte_offset: 0 },
+          wholeItems: true,
+          item: () => 'x'.repeat(DISCOVERY_RESPONSE_MAX_BYTES + 1),
+          render: (page) => ({ matches: page }),
+        });
+        return executedToolOutcome('observational_query', toolSucceeded(data));
+      },
+    })] }]);
+
+    const settlement = await invokeToolForLlm(surface, 'observed', { response_bytes: cap }, testLlmToolInvocationContext({ toolName: 'observed' }));
+    expect(settlement.kind).toBe('executed');
+    if (settlement.kind !== 'executed') throw new Error('Expected executed settlement.');
+    expect(settlement.execution.evidence).toEqual({ kind: 'none' });
+    expect(settlement.execution.providerOutcome.kind).toBe('failed');
+    const { providerResult, settledResultBytes } = settleToolActionOutcome(settlement.execution.providerOutcome);
+    expect(providerResult).toEqual({ success: false, error });
+    if (!providerResult.success) expect(Buffer.byteLength(providerResult.error)).toBeLessThanOrEqual(512);
+    expect(Buffer.byteLength(settledResultBytes)).toBeLessThanOrEqual(512);
   });
 
   it('returns the executed typed settlement for a successful invocation', async () => {

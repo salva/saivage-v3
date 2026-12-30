@@ -29,7 +29,7 @@ import { projectCanonicalConversationRow } from '../../src/application/read-mode
 import { projectToolInvocation } from '../../src/tools/tool-invocation-outbound.js';
 import { projectCardArtifactForOutbound, projectCardDiff } from '../../src/application/read-models/card-outbound.js';
 import { settledSuccessBytes } from '../../src/contracts/index.js';
-import type { TextSlice } from '../../src/tools/response-packer.js';
+import { DISCOVERY_RESPONSE_MAX_BYTES, DISCOVERY_RESPONSE_MIN_BYTES, type TextSlice } from '../../src/tools/response-packer.js';
 import type { AgentMessage, ConversationSessionId } from '../../src/schemas/index.js';
 
 const roots: string[] = [];
@@ -389,16 +389,25 @@ describe('card version provider', () => {
     const child = cards.create(childInput('Before'));
     cards.editCard(child.id, { title: 'Ünïcödé ' + 'ß'.repeat(1200) }, 'planner');
     const surface = surfaceFor(cards);
-    const read = (response_bytes: number) => invokeTestTool(surface, 'diff_card_versions', {
-      card_id: child.id, from_version: 1, to_version: 2, response_bytes,
-    });
+    const name = 'diff_card_versions';
+    const args = { card_id: child.id, from_version: 1, to_version: 2 };
+    const read = (response_bytes: number) => invokeTestTool(surface, name, { ...args, response_bytes });
     const data = (await read(800)).data as { diff: TextSlice & { total_bytes: number } };
     const empty = { ...data.diff, content: '', utf8_bytes: 0, offset_bytes: 0, next_offset_bytes: 0 };
     const cap = envelopeBytes({ ...data, diff: empty });
-    expect(cap).toBeGreaterThanOrEqual(512);
-    const failed = await read(cap);
-    expect(failed).toMatchObject({ success: false, error: expect.stringContaining('progress unit') });
-    if (!failed.success) expect(Buffer.byteLength(failed.error)).toBeLessThanOrEqual(512);
+    expect(cap).toBeGreaterThan(DISCOVERY_RESPONSE_MIN_BYTES);
+    expect(cap).toBeLessThan(DISCOVERY_RESPONSE_MAX_BYTES);
+    const failed = settleExecution(surface, name, await invokeToolForLlm(surface, name, {
+      ...args, response_bytes: cap,
+    }, testLlmToolInvocationContext({ sessionId: 'agent:planner:project', toolName: name })));
+    expect(failed.settlementOrigin).toBe('executed');
+    expect(failed.evidence).toEqual({ kind: 'none' });
+    expect(failed.providerResult).toEqual({
+      success: false,
+      error: `The response envelope, including any required progress, cannot fit within response_bytes=${cap}. Try a larger response_bytes value, up to ${DISCOVERY_RESPONSE_MAX_BYTES}.`,
+    });
+    if (!failed.providerResult.success) expect(Buffer.byteLength(failed.providerResult.error)).toBeLessThanOrEqual(512);
+    expect(Buffer.byteLength(failed.settledResultBytes)).toBeLessThanOrEqual(512);
     const first = await read(cap + 1);
     expect(first).toMatchObject({ success: true, data: { diff: { ...empty, content: '[', utf8_bytes: 1, next_offset_bytes: 1 } } });
     expect(envelopeBytes(first.data)).toBe(cap + 1);

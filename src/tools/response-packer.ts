@@ -42,7 +42,9 @@ export type CollectionPage = Readonly<{
 export class DiscoveryBudgetTooSmallError extends Error {
   constructor(readonly requestedBytes: number) {
     super(
-      `Requested response_bytes budget ${requestedBytes} cannot hold the fixed discovery response envelope plus one progress unit; raise response_bytes toward the documented minimum of ${DISCOVERY_RESPONSE_MIN_BYTES}.`,
+      requestedBytes < DISCOVERY_RESPONSE_MAX_BYTES
+        ? `The response envelope, including any required progress, cannot fit within response_bytes=${requestedBytes}. Try a larger response_bytes value, up to ${DISCOVERY_RESPONSE_MAX_BYTES}.`
+        : `The response envelope, including any required progress, cannot fit even at the allowed maximum of response_bytes=${requestedBytes}.`,
     );
     this.name = 'DiscoveryBudgetTooSmallError';
   }
