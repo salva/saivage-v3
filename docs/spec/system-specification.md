@@ -1472,11 +1472,11 @@ Record heads use strict `format_version:3`, including previous slots. A nullable
 
 `exists` requires non-whitespace positive-version effective authored content; baseline0/draft0 cannot borrow eligibility from accepted backing. `updated` additionally requires a different head identity and mutable record revision above the baseline captured **after** initialization and explicit clean/open preparation. Initialization/opening alone satisfies neither gate. Ordinary A→B→A edits retain revision-based eligibility; no text fingerprint certifies authorship or adequacy. The same predicate governs required/free-draft finalization and close. Gate rejection uses ordinary corrective diagnostics; meaningful adequacy remains validation/review work.
 
-Initialization is not an agent write or progress event and is not added to the activation-written set. Known-success baseline publication uses the existing advisory invalidation hint. Current-only baseline/drafts are not immutable history promises. Discard leaves an established empty head, never absence or resurrected v0. Accepted history/URLs remain accepted-only v>=1; current effective reads expose baseline0 without a fabricated history URL. Current projections carry real head UUID/revision; historical accepted projections carry null head/revision (including bootstrap/repair) and factual immutable version/entry/provenance. Current HTTP fields remain nonnullable; history HTTP omits mutation revision. VFS/tools expose historical revision/head as null. Authorized Analyst edits suppress later initialization, while existing open workflow drafts still conflict.
+Initialization is not an agent write or progress event and is not added to the activation-written set. Known-success baseline publication uses the existing advisory invalidation hint. Current-only baseline/drafts are not immutable history promises. Discard clears the draft and preserves any accepted selection. Only a record without accepted backing is left with an established empty head, never absence or resurrected v0. Accepted history/URLs remain accepted-only v>=1; current effective reads expose baseline0 without a fabricated history URL. Current projections carry real head UUID/revision; historical accepted projections carry null head/revision (including bootstrap/repair) and factual immutable version/entry/provenance. Current HTTP fields remain nonnullable; history HTTP omits mutation revision. VFS/tools expose historical revision/head as null. Authorized Analyst edits suppress later initialization, while existing open workflow drafts still conflict.
 Reviewer currentness pairs every selected subtree card's `head_id` with current `version_seq` (including queue-only traffic), and every included descendant record's head identity/revision with accepted source version/entry identity or absence. Equal displayed revisions alone are not freshness. Inventory messages show card selection stamps; on-demand messages do not. Neither reclassifies old authored review as a new verdict.
 
 After all acceptance checks, the framework closes eligible open requirements in declaration order and then other eligible activation-written open records in record-name order.
-A graceful non-accepted settlement discards activation-written drafts in that same deterministic name-local manner before generic surface cleanup; rejected correction loops retain them.
+A graceful non-accepted settlement discards activation-written drafts in that same deterministic name-local manner before generic surface cleanup. Ordinary correction retains them; stale review refresh discards them and prepares the requirements again.
 Once accepted close begins, a failure is not compensated: the committed prefix remains and no later record is handled.
 Publication-unknown permits no follow-up effect.
 A hard crash loses the activation-local written set: requirement drafts are handled only by a later node holding that exact requirement, while a free draft remains directly readable, conflicts with Analyst mutation, and may be reused and closed only by a later same-name glob-authorized activation; otherwise whole generated-state reset is the sole resolution.
@@ -1765,12 +1765,26 @@ a mailbox-only change can make the review stale because the comparison
 includes current card head UUIDs and revisions. Missing required bootstraps
 or corrupt consumed inputs fail.
 
-On stale rejection with a re-arm remaining, the runtime discards the stale
-open review, reprepares records and captures a fresh snapshot and message in
+On stale rejection with a re-arm remaining, the runtime discards activation-written
+drafts, reprepares records and captures a fresh snapshot and message in
 the same mode. Failed result, any recipient notifications, refreshed message
 and correction append in that order. Only known append success permits notice
 removal and snapshot replacement. Identical cues can accompany different
 selections as the same node continues.
+
+The correction directs the reviewer to recreate required records, but refresh
+replaces the input snapshot, not the node-entry baseline for `updated`.
+The gate checks neither a post-refresh write nor a new accepted version.
+
+For example, suppose a custom `continue/updated` review on `project` starts
+with nonblank accepted `review.md` v1. The reviewer writes a draft, then a child status
+changes before `emit_result`. Discarding the stale draft leaves v1 closed
+with a different head UUID and a higher revision than at entry. If the refreshed
+inputs stay current and all other gates pass, a second `blocked` result can
+export `record:///review.md?card=project&v=1` with a new summary and no further
+write. That does not make v1 a fresh verdict. Without accepted backing, discard
+leaves no eligible content. With `clean/updated`, preparation reopens an empty
+draft over v1; the same resubmission fails until the draft has eligible content.
 
 For later terminal `latest_node` promotion, the **original review node's**
 `require_unchanged_until_accept: true` enables both the applicability check
@@ -7087,7 +7101,7 @@ Card detail, Files, REST, live sync, and Cards UI all use the selected card type
 Every node edge uses one acceptance algorithm.
 All requirements, descendant freshness, terminal completion, promotion, and exports are validated before mutation.
 A terminal edge alone claims the terminal winner before closes.
-Updated records close exactly once in declaration order; downstream context, accepted URLs, and terminal exports use retained closed projections and the exact close returns without rereading.
+In declaration order, the framework closes each eligible open agent requirement once and reuses the validated acceptance for each already closed requirement. Downstream context, accepted URLs, and terminal exports use those exact close returns or retained acceptances without rereading.
 Primitive-classified close uncertainty permits no later close, read, transition, correction, accepted result, lifecycle publication, parent settlement, or Supervisor halt; the first fatal boundary exits.
 Successful terminal routes promote this visit's accepted result (`current`) or the latest result accepted at the named distinct predecessor in this activation (`latest_node`). Neither mode selects a result from before STOPPED re-entry. Lifecycle state and `activate_card` return ordered exported record references from the terminal source in both cases. Ordinary pre-commit close and execution exceptions produce ordinary node failure.
 

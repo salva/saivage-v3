@@ -733,13 +733,23 @@ snapshot nor authorization for a later operation.
 `require_unchanged_until_accept: false`. For every captured pair,
 `reviewerStaleReason` rereads and compares the whole snapshot, including
 card head stamps. On stale correction with a re-arm
-available, the executor discards written drafts, prepares clean requirements
-under the original entry baselines and captures a fresh pair. The failed
+available, `NodeExecution` clears the written set, discards its open drafts
+and prepares requirements again under the original node-entry baselines.
+`AgentExecutor` then captures a fresh pair. The failed
 settlement, selected notifications, refreshed message and correction append
 together. Only `afterAppend` removes those notifications and installs the pair.
 The same task continues. Staleness shares the [16 corrective re-arms](../spec/system-specification.md#exact-node-corrective-budget)
 with plain text, malformed results, pending notifications and other violations.
 [Reopening a failed child](#child-activation-after-failure) cannot extend that task.
+
+The refreshed pair describes review inputs, not when the reviewer authored
+the output. Discard changes the record head UUID and increments its revision
+without changing the accepted document. After a draft write and discard,
+`continue` leaves any accepted vN closed. Nonblank vN can therefore pass
+`validateRecords` with `updated` even without another write. `clean` instead
+opens an empty draft over vN, which cannot use vN to pass. When the continued
+result passes all checks, `AgentExecutor` attaches the refreshed snapshot to
+that result even if its `acceptedRecords` still points to vN.
 
 **Can a terminal edge promote it later?** Only if the node named by
 `latest_node` has `descendantContext.requireUnchangedUntilAccept` set to
@@ -764,9 +774,13 @@ or mutation registry.
 #### Closing accepted records
 
 After record, freshness, promotion and applicable descendant checks and any
-terminal claim, acceptance closes required records in declaration order and other activation-written
-records by sorted name. Only returned immutable close projections supply URLs,
-transition evidence and exports. Nonaccepted graceful finalization discards owned
+terminal claim, `NodeExecution.closeAcceptedRecords` processes requirements
+in declaration order. For an eligible open agent requirement it uses the exact
+`closeRecord` return. For an already closed requirement it reuses the validated
+`candidate.accepted` without another close. Both paths supply accepted URLs,
+transition evidence and configured terminal exports without rereading the
+requirements. Other activation-written drafts close next by sorted name.
+Nonaccepted graceful finalization discards owned
 drafts; ordinary correction retains them except for stale-review discard and
 repreparation. First finalization failure stops at committed
 prefix; uncertainty permits no next close/cleanup. Crash-lost free-draft ownership

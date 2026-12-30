@@ -288,6 +288,156 @@ describe('reviewer rework completion E2E', () => {
     }, 30_000,
   );
 
+  it.each(['continue', 'clean'] as const)(
+    'checks %s/updated against review entry after stale draft discard over accepted v1',
+    async (mode) => {
+      const local = structuredClone(config);
+      const requirement = local.card_types.project!.workflow.nodes.review!.records['review.md']!;
+      requirement.mode = mode;
+      expect(requirement.gate).toBe('updated');
+      const compiled = compileProjectWorkflows(local, { defaultPromptRoot: typedPromptRoot });
+      const providers = new ProviderRegistry(local);
+      const workflows = bindRuntimeWorkflows(compiled, new ModelRouter(providers), providers,
+        local.compaction.context_utilization_fraction, { internalAnalystEnabled: true });
+      const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-review-refresh-'));
+      roots.push(projectRoot);
+      initialize(projectRoot, compiled);
+      const cards = new CardService(projectRoot, undefined, undefined, compiled);
+      const child = cards.create({
+        parent: 'project', type: 'doc', title: 'Reviewed child',
+        bootstrap_content: 'Complete the child.', created_by: 'planner',
+      });
+      cards.setStatus(child.id, 'running');
+      cards.commitActivationOutcome(child.id, {
+        status: 'done', summary: 'Child complete.', result: workflowResult('DONE', 'Child complete.'),
+      }, '2026-07-17T00:00:00.000Z');
+      const replaceStatus = (content: string) => {
+        const status = cards.acceptRecord(child.id, 'status.md', content, { kind: 'agent', agent: 'executor' });
+        return `${status.acceptedVersionUrl} (entry ${status.accepted!.source_entry_id})`;
+      };
+      const originalPointer = replaceStatus('Original child evidence.');
+      const prior = cards.acceptRecord('project', 'review.md', 'Earlier accepted review.',
+        { kind: 'agent', agent: 'reviewer' });
+      expect(prior).toMatchObject({
+        state: 'closed', accepted: { source_version: 1, content: 'Earlier accepted review.' },
+      });
+      const review = () => {
+        const read = cards.readRecordCurrent('project', 'review.md');
+        if (read.kind !== 'found' || !read.value.projection) throw new Error('Missing review head.');
+        return read.value.projection;
+      };
+      const prepared = mode === 'continue'
+        ? { state: 'closed', draft: null, accepted: prior.accepted }
+        : { state: 'open', draft: { content: '' }, accepted: prior.accepted };
+      const session = 'agent:reviewer:project';
+      const path = 'record:///review.md?card=project';
+      const blocked = (id: string, summary: string) =>
+        complete(tool(id, 'emit_result', { outcome: 'blocked', summary }));
+      const secondSummary = 'Blocked after input refresh without another write.';
+      const freshSummary = 'Blocked after writing a replacement review.';
+      const freshContent = 'Replacement review of revised evidence.';
+      let entry: ReturnType<typeof review>;
+      let refreshedPointer: string;
+      let plannerCalls = 0;
+      let reviewerCalls = 0;
+      const providerTurn = async (input: LlmInvocationInput) => {
+        if (input.sessionId === 'agent:planner:project') {
+          plannerCalls += 1;
+          if (plannerCalls === 1) return complete(tool('status', 'write', {
+            path: 'record:///status.md?card=project', content: 'Child ready for review.',
+          }));
+          if (plannerCalls === 2) return complete(tool('admit', 'emit_result', {
+            outcome: 'admit_review', summary: 'Inspect child evidence.',
+          }));
+        }
+        if (input.sessionId !== session) throw new Error(`Unexpected turn for ${input.sessionId}.`);
+        reviewerCalls += 1;
+        const messages = input.providerConversation.messages;
+        const contexts = messages.filter((row) => row.kind === 'text' && row.role === 'user' &&
+          row.content.startsWith('Reviewed card project:')).map((row) => row.content);
+        if (reviewerCalls === 1) {
+          entry = review();
+          expect(entry).toMatchObject(prepared);
+          expect(contexts).toEqual([expect.stringContaining(originalPointer)]);
+          return complete(tool('draft', 'write', { path, content: 'Draft on original evidence.' }));
+        }
+        if (reviewerCalls === 2) {
+          expect(review()).toMatchObject({
+            state: 'open', draft: { content: 'Draft on original evidence.' }, accepted: prior.accepted,
+          });
+          refreshedPointer = replaceStatus('Revised child evidence.');
+          expect(refreshedPointer).not.toBe(originalPointer);
+          return blocked('stale', 'Blocked on original evidence.');
+        }
+        if (reviewerCalls === 3) {
+          expect(contexts).toEqual([
+            expect.stringContaining(originalPointer), expect.stringContaining(refreshedPointer),
+          ]);
+          expect(messages.some((row) => row.role === 'user' &&
+            row.content.includes('Recreate required records and call emit_result again.'))).toBe(true);
+          const refreshed = review();
+          expect(refreshed).toMatchObject(prepared);
+          expect(refreshed.headId).not.toBe(entry.headId);
+          expect(refreshed.revision).toBeGreaterThan(entry.revision);
+          return blocked('resubmit', secondSummary);
+        }
+        if (mode === 'clean' && reviewerCalls === 4) {
+          expect(messages.some((row) => row.role === 'user' &&
+            row.content.includes(`Required record '${path}' is missing, empty or document 0`))).toBe(true);
+          return complete(tool('replacement', 'write', { path, content: freshContent }));
+        }
+        if (mode === 'clean' && reviewerCalls === 5) return blocked('fresh', freshSummary);
+        throw new Error(`Unexpected Reviewer turn ${reviewerCalls}.`);
+      };
+      const processes = new ManagedProcessGroupRegistry();
+      const runtime = createSupervisorRuntimeApi({
+        ...compaction, workflows, projectRoot, actorStore: cards, selectedConfigPath: TEST_SELECTED_CONFIG_PATH,
+        retrieval: createObservedCollections(projectRoot), fatalPort: testApplicationFatalPort,
+        runtimeGate: new RuntimeGate(), provider: scriptedAdmissionProvider(providerTurn),
+        conversations: { projectRoot }, freshness: { runtimeChanged() {}, agentMembershipChanged() {} },
+        processRunner: new ProcessRunner(projectRoot, processes, testApplicationFatalPort),
+        runtimeProcessRootScope: processes.createContainerScope(processes.rootScope, 'runtime-cards'),
+        promptTemplates: { render: () => ({ text: 'test prompt' }) },
+      });
+      expect((await runtime.startProject()).started).toBe(true);
+      await waitUntil(() => runtime.getStatus().status === 'stopped');
+
+      const conversation = readConversation(projectRoot, session);
+      expect(conversation.outstandingCalls).toHaveLength(0);
+      const settlements = conversation.physicalRows.filter((row) => row.kind === 'tool_result')
+        .map((row) => ({ id: row.tool_call_id, tool: row.tool, result: JSON.parse(row.content) }));
+      const accepted = { success: true, data: { accepted: true } };
+      expect(settlements).toMatchObject([
+        { id: 'draft', tool: 'write', result: { success: true } },
+        { id: 'stale', tool: 'emit_result', result: {
+          success: false, error: 'Review context is stale: reviewed subtree or included records changed during review.',
+        } },
+        { id: 'resubmit', tool: 'emit_result', result: mode === 'continue' ? accepted :
+          { success: false, error: 'Record validation failed.' } },
+        ...(mode === 'clean' ? [
+          { id: 'replacement', tool: 'write', result: { success: true } },
+          { id: 'fresh', tool: 'emit_result', result: accepted },
+        ] : []),
+      ]);
+      expect(plannerCalls).toBe(2);
+      expect(reviewerCalls).toBe(mode === 'continue' ? 3 : 5);
+      const version = mode === 'continue' ? 1 : 2;
+      expect(cards.read('project')).toMatchObject({ lifecycle: {
+        status: 'blocked', result: {
+          kind: 'workflow-result', terminal: 'BLOCKED', node_id: 'review', outcome: 'blocked',
+          summary: mode === 'continue' ? secondSummary : freshSummary,
+          records: [{ name: 'review.md', url: `${path}&v=${version}`, version }],
+        },
+      } });
+      expect(review()).toMatchObject({
+        state: 'closed', draft: null,
+        accepted: mode === 'continue' ? prior.accepted : { source_version: 2, content: freshContent },
+      });
+      const history = cards.readRecordHistory('project', 'review.md');
+      expect(history.kind === 'found' && history.value.catalog.versions).toHaveLength(version);
+    }, 30_000,
+  );
+
   it('delivers durable review feedback through ordinary planner projection and completes after one rework', async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), 'saivage-reviewer-rework-e2e-'));
     roots.push(projectRoot);

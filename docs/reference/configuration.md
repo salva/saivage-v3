@@ -881,8 +881,18 @@ owned by the [workflow engine](../spec/system-specification.md#workflow-engine).
 | `descendant_context` | Optional | Agent only; strict `{records: record-name-array, require_unchanged_until_accept: boolean}` |
 | `edges` | Required nonempty map | Outcome→direct or conditional edge |
 
-Agent record requirements must match record-write authority; clean/updated needs
-`write`. Apart from its bound stdout record, action requirements are accepted-only
+Agent record requirements must match the agent's self record write/edit authority.
+Either `mode: clean` or `gate: updated` requires a direct `write` grant for that
+record, independently of `descendant_context`.
+
+For custom reviews with `descendant_context`, `updated` measures head changes
+since node preparation, not since the last stale review refresh. With
+`continue/updated`, discarding a written draft can leave the prior accepted
+text eligible. Choose `clean/updated` for a blank draft cycle over an accepted
+document instead. Neither choice guarantees a sound reassessment. See the
+[stale review example and acceptance rules](../spec/system-specification.md#review-inputs-and-promotion).
+
+Apart from its bound stdout record, action requirements are accepted-only
 continue/exists; actions cannot initialize/clean/close records. Conditional record
 prompts are fresh same-read observations, not immutable requirement text inferred
 from a descriptor. See [same-read record supplier](../architecture/prompts.md#same-read-record-supplier).
