@@ -5,7 +5,7 @@ export class ContainedOperations {
   readonly #abandonedRaw = new Set<Promise<unknown>>();
   #admissionOpen = true;
   #reason: unknown;
-  #failure: unknown;
+  #failure?: { error: unknown };
   #settleAfterCancellation = false;
 
   constructor(defaultReason: unknown) {
@@ -72,15 +72,19 @@ export class ContainedOperations {
   ): Promise<ConsumerResult> {
     const acknowledge = this.#deliveryAcknowledgements.shift();
     if (!acknowledge) throw new Error('No contained operation is awaiting consumer delivery.');
-    let result: Promise<ConsumerResult>;
+    const register = (result: Promise<ConsumerResult>): Promise<ConsumerResult> => {
+      this.#track(this.#consumers, result, true);
+      void result.finally(acknowledge).catch(() => undefined);
+      return result;
+    };
+    let value: ConsumerResult | Promise<ConsumerResult>;
     try {
-      result = Promise.resolve(consume());
+      value = consume();
     } catch (error) {
-      result = Promise.reject(error);
+      register(Promise.reject(error));
+      throw error;
     }
-    this.#track(this.#consumers, result, true);
-    void result.finally(acknowledge).catch(() => undefined);
-    return result;
+    return register(Promise.resolve(value));
   }
 
   closeAdmission(reason: unknown): void {
@@ -110,7 +114,7 @@ export class ContainedOperations {
         operation.catch(() => undefined),
       ),
     );
-    if (this.#failure !== undefined) throw this.#failure;
+    if (this.#failure) throw this.#failure.error;
     await Promise.resolve();
     return this.#abandonedRaw.size === 0
       ? { status: 'joined' }
@@ -121,7 +125,7 @@ export class ContainedOperations {
     set.add(operation);
     if (recordFailure)
       void operation.catch((error) => {
-        this.#failure ??= error;
+        this.#failure ??= { error };
       });
     void operation.finally(() => set.delete(operation)).catch(() => undefined);
   }

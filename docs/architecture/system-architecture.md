@@ -632,14 +632,35 @@ conversation result stores the settled content and its hash under the durable
 operational result policy. See the [activation result contract](../spec/system-specification.md#activation-admission-outcomes-and-cancellation)
 for outcome and summary locations and the meaning of tool success.
 
-`CardProcessActor` is the one narrow BaseActor micro-actor and owns graph position,
-accepted-by-node activation memory and task/consumer joins. Unexpected nonterminal
-events/start-entry/actor-main invariants latch `InternalActorError`, reject waiters
-and notify the exact Supervisor owner once, never restart the pump. Ordinary task
-failure instead uses code-owned `execution:failed`. Node ordinals begin at 0 and
-accepted re-entry increments once. Tracker and consumer ownership remain distinct
-from provider invocation lifecycles; joins snapshot current work/deliveries, and
-failure precedence is pre-join cleanup, LLM order, tracker, lifecycle.
+`CardProcessActor` is the sole `BaseActor` micro-actor and owns graph position,
+accepted-by-node activation memory and task/consumer joins. Node ordinals begin
+at 0 and increment once per accepted re-entry. `start()` assigns the initial
+state before calling `onStateEntered`. If initial entry throws, `start()` checks
+for fatal publication uncertainty first and otherwise rethrows synchronously.
+`createOwner` has not yet constructed `CardActivationOwner`; there is no
+actor-main failure latch or Supervisor notification on this path.
+
+In the main loop, engine invariant violations such as an unexpected nonterminal
+event raise `InternalActorError`. A callback can throw any value. For either
+kind of escaping failure, `BaseActor` checks for fatal publication uncertainty
+first. Otherwise it latches the exact value, rejects current and future lifecycle
+waiters with it, logs the failure once and calls `onActorMainFailure` once.
+The loop never restarts. The hook rejects the activation only if still open
+and notifies the Supervisor for that exact card and activation either way.
+
+Ordinary node task rejection goes through `onFailed` and the code-owned
+`execution:failed` event. By contrast, `trackConsumer` runs the node result
+or failure consumer inline. A synchronous throw propagates immediately to the
+loop, including when a claimed node interruption fails and the activation
+itself was not interrupted. A rejection of a returned promise stays on the
+promise path. In both cases the tracker retains the first consumer failure
+before acknowledging delivery, even for a join already waiting on it.
+
+Tracker and consumer ownership remain distinct from provider invocation
+lifecycles. Tracker joins snapshot current work and deliveries. Activation
+join selects the first failure in this precedence order: pre-join cleanup,
+LLM joins in frozen actor order, tracker, lifecycle, retiring node, then
+the final runtime projection update.
 
 ### Agent path and shared acceptance
 

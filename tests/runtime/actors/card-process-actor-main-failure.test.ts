@@ -11,7 +11,9 @@ import { createSupervisorRuntimeApi } from '../../../src/runtime/actors/supervis
 import { testApplicationFatalPort } from '../../helpers/test-application-fatal-port.js';
 import type { CardActivationOwner } from '../../../src/runtime/actors/card-activation-owner.js';
 import { CardProcessActor } from '../../../src/runtime/actors/card-process-actor.js';
+import { AgentExecutor } from '../../../src/runtime/actors/agent-executor.js';
 import { NodeExecution as AgentNodeExecution } from '../../../src/runtime/actors/node-execution.js';
+import { InternalActorError } from '../../../src/runtime/micro-actor/micro-actor.js';
 import {
   ConversationLLMActor,
   type LLMProviderPort,
@@ -20,6 +22,7 @@ import { ActivationOperationTracker } from '../../../src/runtime/actors/invocati
 import { RuntimeStoppedInterruption } from '../../../src/runtime/actors/runtime-stopped-interruption.js';
 import type { CardActivationOutcome } from '../../../src/contracts/tool-api.js';
 import { CardService, initProjectTree } from '../../helpers/canonical-project.js';
+import { testNotificationAuthority } from '../../helpers/capability-grants.js';
 import { createTestProcessRunner } from '../../helpers/test-process-runner.js';
 import { createTestPromptTemplateRegistry } from '../../helpers/prompt-template-registry.js';
 import {
@@ -162,6 +165,124 @@ function fatalNotificationSpy(supervisor: ReturnType<typeof createSupervisorRunt
 }
 
 describe('real CardProcess actor-main fatal containment', () => {
+  it('preserves a claimed node consumer failure through actor-main delivery and containment', async () => {
+    const h = harness();
+    const child = h.cards.create({
+      type: 'code',
+      parent: 'project',
+      title: 'Inactive child',
+      bootstrap_content: 'Await activation',
+      created_by: 'planner',
+    });
+    const sentinel = new Error('distinct executor failure during node interruption');
+    let enter!: (signal: AbortSignal) => void;
+    const entered = new Promise<AbortSignal>((resolve) => {
+      enter = resolve;
+    });
+    const executor = jest.spyOn(AgentExecutor.prototype, 'execute').mockImplementationOnce(
+      ({ signal }) =>
+        new Promise<never>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(sentinel), { once: true });
+          enter(signal);
+        }),
+    );
+    const execute = jest.spyOn(AgentNodeExecution.prototype, 'execute');
+    const commit = jest.spyOn(h.cards, 'commitActivationOutcome');
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const notification = fatalNotificationSpy(h.supervisor);
+    const internals = h.supervisor as unknown as SupervisorInternals;
+
+    // Compare by identity, but show both failure channels without dumping arbitrary errors.
+    function identify(error: unknown) {
+      if (error === sentinel) return 'executor sentinel';
+      if (error instanceof InternalActorError && error.message.startsWith('Actor stuck'))
+        return 'InternalActorError: Actor stuck';
+      return 'unexpected failure';
+    }
+    const observe = (promise: Promise<unknown>) => promise.then(() => 'fulfilled', identify);
+    function observeReturn(result: { type: string; value: unknown } | undefined) {
+      if (result?.type !== 'return' || !(result.value instanceof Promise))
+        throw new Error('Expected the observed method to return a promise.');
+      return observe(result.value);
+    }
+    const { owner, activation } = await within(launchCapturingActivation(h));
+    const activationResult = observe(activation);
+    const signal = await within(entered);
+    const position = owner.processor.processPosition();
+    const claim = jest.spyOn(owner.processor, 'claimNodeInterruption');
+    const retiring = jest.spyOn(owner.processor, 'joinInterruptedNode');
+    const join = jest.spyOn(owner.processor, 'joinActivation');
+    const nodeResult = observeReturn(execute.mock.results[0]);
+    const submission = observe(
+      h.supervisor.submitNotification(
+        testNotificationAuthority(),
+        child.id,
+        {
+          id: '00000000-0000-4000-8000-00000000001a',
+          content: 'Attend to inactive child',
+          created_at: '2026-09-09T00:00:03.000Z',
+        },
+        'urgent',
+      ),
+    );
+    const [node, urgent, processor] = await within(
+      Promise.all([nodeResult, submission, activationResult]),
+    );
+    const halt = internals.halt!;
+    const [retiringJoin, activationJoin, containment, settlement] = await within(
+      Promise.all([
+        observeReturn(retiring.mock.results[0]),
+        observeReturn(join.mock.results[0]),
+        observe(halt.promise),
+        owner.settlement.promise.then(() => false, (error) => error === halt.interruption),
+      ]),
+    );
+    const stop = await within(observe(h.supervisor.stopProject()));
+
+    expect(position).toMatchObject({ kind: 'node', executionOrdinal: 0 });
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(claim.mock.calls[0]![0]).toBe(executor.mock.calls[0]![0].nodeOrdinal);
+    expect(claim.mock.calls[0]![2]).toBe(signal.reason);
+    expect(signal.aborted).toBe(true);
+    expect(signal.reason).not.toBe(sentinel);
+    expect(executor).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(commit).not.toHaveBeenCalled();
+    expect(join).toHaveBeenCalledTimes(1);
+    expect(h.terminate).toHaveBeenCalledTimes(1);
+    expect(internals.halt).toBe(halt);
+    expect(h.supervisor.getStatus().status).toBe('error');
+    expect(halt.interruption).toBeInstanceOf(RuntimeStoppedInterruption);
+    expect(settlement).toBe(true);
+    expect({
+      node,
+      retiringJoin,
+      urgent,
+      activation: processor,
+      primaryLog: log.mock.calls
+        .filter(([message]) => message === 'BaseActor main loop failed')
+        .map(([, error]) => identify(error)),
+      supervisor: notification.mock.calls.map(([, , error]) => identify(error)),
+      activationJoin,
+      containment,
+      stop,
+    }).toEqual({
+      node: 'executor sentinel',
+      retiringJoin: 'executor sentinel',
+      urgent: 'executor sentinel',
+      activation: 'executor sentinel',
+      primaryLog: ['executor sentinel'],
+      supervisor: ['executor sentinel'],
+      activationJoin: 'executor sentinel',
+      containment: 'executor sentinel',
+      stop: 'executor sentinel',
+    });
+    expect(notification.mock.calls[0]!.slice(0, 2)).toEqual(['project', owner.activationId]);
+    expect(
+      log.mock.calls.some(([message]) => message === 'BaseActor main-loop failure hook failed'),
+    ).toBe(false);
+  });
+
   it('retains a required process cleanup rejection under public Stop after joining the real actor', async () => {
     let providerEntered!: () => void;
     const entered = new Promise<void>((resolve) => {

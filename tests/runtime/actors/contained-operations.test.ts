@@ -68,19 +68,59 @@ describe('ContainedOperations', () => {
     await Promise.resolve();
   });
 
-  it.each([
-    ['synchronous throw', (failure: Error) => (): void => { throw failure; }],
-    ['asynchronous rejection', (failure: Error) => async (): Promise<void> => { throw failure; }],
-  ])('reports an exact void consumer failure from %s', async (_name, makeConsumer) => {
+  it('rethrows a synchronous consumer failure inline and retains it for pending and later joins', async () => {
     const operations = new ContainedOperations(new Error('default'));
-    const wrapper = operations.run(new AbortController().signal, async () => 1);
-    await wrapper;
-    const failure = new Error('consumer failed');
-    const consumer = operations.consume(makeConsumer(failure));
+    await operations.run(new AbortController().signal, async () => 1);
     operations.closeAdmission(new Error('closed'));
+    const joining = operations.join();
+    const failure = new Error('consumer failed');
+    let caught: unknown;
+    let calls = 0;
+    try {
+      operations.consume(() => {
+        calls += 1;
+        throw failure;
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBe(failure);
+    expect(calls).toBe(1);
+    expect(() => operations.consume(() => undefined)).toThrow('No contained operation is awaiting consumer delivery.');
+    await expect(joining).rejects.toBe(failure);
+    await expect(operations.join()).rejects.toBe(failure);
+  });
+
+  it('returns an asynchronous consumer rejection and retains it for pending and later joins', async () => {
+    const operations = new ContainedOperations(new Error('default'));
+    await operations.run(new AbortController().signal, async () => 1);
+    operations.closeAdmission(new Error('closed'));
+    const joining = operations.join();
+    const failure = new Error('consumer failed');
+    const consumer = operations.consume(async () => { throw failure; });
 
     await expect(consumer).rejects.toBe(failure);
+    await expect(joining).rejects.toBe(failure);
     await expect(operations.join()).rejects.toBe(failure);
+  });
+
+  it.each([undefined, null])('retains a first throw of %s over a later rejection', async (first) => {
+    const operations = new ContainedOperations(new Error('default'));
+    const signal = new AbortController().signal;
+    await operations.run(signal, async () => 1);
+    let caught: unknown = new Error('did not throw');
+    try {
+      operations.consume(() => { throw first; });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBe(first);
+    await operations.run(signal, async () => 2);
+    operations.closeAdmission(new Error('closed'));
+    const later = new Error('later');
+    await expect(operations.consume(async () => { throw later; })).rejects.toBe(later);
+    await expect(operations.join()).rejects.toBe(first);
   });
 
   it('fails fast on invalid consume and open join while preserving settlement', async () => {
