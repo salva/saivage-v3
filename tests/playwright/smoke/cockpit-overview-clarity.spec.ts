@@ -176,7 +176,7 @@ async function installClarityFixture(page: Page, sample?: WorkflowSample): Promi
       oversight: { agent_name: 'oversight', session_id: 'agent:oversight:global', enabled: true, eligible: true, eligibility_reason: null, state: 'waiting', remaining_wait_ms: 7_200_000, last_attempt: null, last_successful_at: null, service_epoch: now }, restart_server_available: false, serverAvailability: smokeServerAvailability,
     }));
     if (path === '/api/cards/project/children') return json(route, parseOperatorResponse('cards.children', 200, {
-      parent: { id: 'project', type: 'project', title: 'Synthetic Project', status: 'running', permitted_child_types: ['goal', 'code'] },
+      parent: { id: 'project', type: 'project', title: 'Synthetic Project', status: 'running', permitted_child_types: [...new Set(['goal', 'code', type])] },
       children: [
         { id: smokeCardId, type, title: longCardTitle, status: sample ? 'running' : 'failed', permitted_child_types: [] },
         ...Array.from({ length: 24 }, (_, index) => ({
@@ -238,6 +238,20 @@ async function setup(page: Page, sample?: WorkflowSample): Promise<{ base: Await
   const base = await installOperatorRestRoutes(page);
   const fixture = await installClarityFixture(page, sample);
   return { base, fixture };
+}
+
+async function openAfterSocket(page: Page, query = '') {
+  const connected = deferred();
+  await page.route(`**/api/cards/${smokeCardId}`, async route => {
+    await connected.promise;
+    await route.fallback();
+  });
+  try {
+    await page.goto(`/cards/${smokeCardId}${query}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('strip-socket')).toHaveText('Connected');
+  } finally {
+    connected.resolve();
+  }
 }
 
 function detailReads(fixture: Fixture): string[] {
@@ -385,7 +399,7 @@ for (const scenario of [
       nodeId,
     };
     const { fixture, base } = await setup(page, sample);
-    await page.goto(`/cards/${smokeCardId}`);
+    await openAfterSocket(page);
     const overview = page.getByTestId('facet-overview');
     await expect(overview.getByText('Parent and related work')).toBeAttached();
     const header = page.locator('.card-flow-header');
@@ -469,7 +483,7 @@ test('a keyboard retry replaces a mismatched presentation without leaving the in
   await page.route('**/api/workflows/code/presentation', route => json(route, parseOperatorResponse(
     'workflows.presentation', 200, { ...cyclePresentation(), card_type: 'goal' },
   )), { times: 1 });
-  await page.goto(`/cards/${smokeCardId}`);
+  await openAfterSocket(page);
   const header = page.locator('.card-flow-header');
   await openDetailsByKeyboard(page, header.locator('summary'));
   const retry = header.getByRole('button', { name: 'Retry', exact: true });
@@ -479,6 +493,79 @@ test('a keyboard retry replaces a mismatched presentation without leaving the in
   await page.keyboard.press('Enter');
   await expect(header.locator('[data-node-id="node-01"] h4 .observed-node')).toHaveText('Observed node');
   await expect(page).toHaveURL(url => url.pathname === `/cards/${smokeCardId}`);
+});
+
+test('a reconnect replaces shared constructor routes and assignments in the open Conversations facet', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const graph = cyclePresentation();
+  graph.card_type = 'constructor';
+  const nodeId = graph.nodes[0].node_id;
+  graph.nodes[0].execution = { kind: 'agent', agent_name: 'executor' };
+  const initialOutcome = graph.edges[0].outcome;
+  const { fixture, base } = await setup(page, { graph, nodeId });
+  const path = '/api/workflows/constructor/presentation';
+  const workflowReads = () => fixture.requests.filter(request => request.startsWith('/api/workflows/'));
+  await openAfterSocket(page, '?facet=conversations');
+  const header = page.locator('.card-flow-header');
+  const selected = page.locator('.cockpit-tree-scroll .node-select[aria-current="true"]');
+  const selectionLabel = `${longCardTitle}, Path 1, constructor`;
+  await expect(header.locator('.flow-kind')).toHaveText('constructor');
+  await expect(selected.locator('.node-kind')).toHaveText('constructor');
+  await expect(selected).toHaveAttribute('title', selectionLabel);
+  await expect(selected).toHaveAccessibleName(selectionLabel);
+  await openDetailsByKeyboard(page, header.locator('summary'));
+  const outcomes = header.getByTestId('card-flow-outcomes');
+  const position = header.getByTestId('card-flow-position');
+  const rail = page.getByRole('complementary', { name: 'Card participants' });
+  const assignment = (agent: string) => rail.locator('.rail-group')
+    .filter({ has: page.getByRole('heading', { name: agent, exact: true }) }).locator('.rail-node-label');
+  await expect(outcomes.locator('.route-facts strong')).toHaveText(initialOutcome);
+  await expect(position).toContainText("executor's step");
+  await expect(assignment('executor')).toHaveText(`Configured node/role: ${nodeId}`);
+  await expect(assignment('reviewer')).toHaveCount(0);
+  expect(workflowReads()).toEqual([path]);
+  const initialUrl = page.url();
+
+  graph.nodes[0].execution = { kind: 'agent', agent_name: 'reviewer' };
+  graph.edges[0] = { ...graph.edges[0], outcome: 'approved', route_id: 'approved', target: { kind: 'terminal', terminal: 'DONE' } };
+  const release = deferred();
+  let replacementReads = 0;
+  await page.route(`**${path}`, async route => {
+    replacementReads++;
+    await release.promise;
+    await route.fallback();
+  });
+  try {
+    const sockets = await page.evaluate(() => {
+      const fixture = window.__saivageWsFixture!;
+      const count = fixture.sockets.length;
+      fixture.closeAll();
+      return count;
+    });
+    await expect.poll(() => page.evaluate(() => window.__saivageWsFixture!.sockets.length)).toBe(sockets + 1);
+    await expect(page.getByTestId('strip-socket')).toHaveText('Connected');
+    await expect.poll(() => replacementReads).toBe(1);
+    for (const view of [header, rail]) await expect(view.getByText('Loading configured workflow')).toBeVisible();
+    await expect(outcomes).toHaveCount(0);
+    await expect(header.locator('.flow-graph-details, .observed-node')).toHaveCount(0);
+    await expect(position).not.toContainText("executor's step");
+    await expect(rail.locator('.rail-node-label')).toHaveCount(0);
+    await expect(rail.getByText(sessionId, { exact: true })).toBeVisible();
+    await expect(rail.getByText(otherSessionId, { exact: true })).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+  await expect(outcomes.locator('.route-facts strong')).toHaveText('approved');
+  await expect(outcomes.locator('.route-target')).toHaveText('to terminal DONE');
+  await expect(position).toContainText("reviewer's step");
+  await expect(assignment('reviewer')).toHaveText(`Configured node/role: ${nodeId}`);
+  await expect(assignment('executor')).toHaveCount(0);
+  await expect(header.getByTestId('card-flow-technical')).toHaveAttribute('open', '');
+  expect(page.url()).toBe(initialUrl);
+  expect(replacementReads).toBe(1);
+  expect(workflowReads()).toEqual([path, path]);
+  expect(fixture.requests).not.toContain('/api/debug/graphs');
+  expect(base.unknown).toEqual([]);
 });
 
 test('work-first Overview uses custom current sources without request fan-out at desktop size', async ({ page }, testInfo) => {

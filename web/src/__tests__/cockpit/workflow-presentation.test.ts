@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
+import { reactive } from 'vue';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import CardFlowHeader from '../../components/cockpit/CardFlowHeader.vue';
 import ParticipantRail from '../../components/cockpit/ParticipantRail.vue';
@@ -11,23 +12,216 @@ import type { OperatorApiError } from '../../api/client';
 
 const api = vi.hoisted(() => ({ getWorkflowPresentation: vi.fn(), getDebugGraphs: vi.fn(), getCardAgentSessions: vi.fn() }));
 vi.mock('../../api/client', async (original) => ({ ...(await original<{ OperatorApiError: typeof OperatorApiError }>()), ...api }));
-vi.mock('../../stores/sync', () => ({ useSyncStore: () => ({ openCardAgentSessions: (_id: string, callback: () => Promise<void>) => { void callback(); return () => {}; } }) }));
-function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((accept) => { resolve = accept; }); return { promise, resolve }; }
+function mockSync() {
+  return reactive({
+    connectionState: 'connected',
+    openCardAgentSessions(_id: string, callback: () => Promise<void>) { void callback(); return () => {}; },
+  });
+}
+let sync: ReturnType<typeof mockSync>;
+vi.mock('../../stores/sync', () => ({ useSyncStore: () => sync }));
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((accept, fail) => { resolve = accept; reject = fail; });
+  return { promise, resolve, reject };
+}
 beforeEach(() => {
+  sync = mockSync();
   setActivePinia(createPinia()); vi.clearAllMocks();
-  api.getWorkflowPresentation.mockResolvedValue(cyclicCodePresentation());
+  api.getWorkflowPresentation.mockReset().mockResolvedValue(cyclicCodePresentation());
   api.getDebugGraphs.mockRejectedValue(new Error('Not a cockpit dependency'));
   api.getCardAgentSessions.mockResolvedValue({ card_id: 'card-a', sessions: [agentSession('agent:executor:card-a'), agentSession('agent:reviewer:card-a')] });
 });
-function header(detail: ReturnType<typeof cardDetail> | null = null) {
+function header(detail: ReturnType<typeof cardDetail> | null = null, position = observed('code')) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ name: 'card-detail', path: '/cards/:id', component: { template: '<div />' } }] });
-  return mount(CardFlowHeader, { props: { cardId: 'card-a', detail, detailStale: false, position: observed('code'), lastKnownStatusAt: null }, global: { plugins: [router] } });
+  return mount(CardFlowHeader, { props: { cardId: 'card-a', detail, detailStale: false, position, lastKnownStatusAt: null }, global: { plugins: [router] } });
 }
 function observed(cardType: string) {
   return { kind: 'node' as const, cardType, stateId: 'node:execute', nodeId: 'execute', executionOrdinal: 1 };
 }
 const outcomes = '[data-testid="card-flow-outcomes"]';
+function participants(detail: ReturnType<typeof cardDetail>) {
+  return mount(ParticipantRail, { props: { cardId: 'card-a', detail, selectedSessionId: null } });
+}
+function reassigned(type = 'code') {
+  const graph = cyclicCodePresentation();
+  graph.card_type = type;
+  graph.nodes[0].execution = { kind: 'agent', agent_name: 'reviewer' };
+  graph.edges[0].outcome = graph.edges[0].route_id = 'approved';
+  return graph;
+}
+async function reconnect() {
+  sync.connectionState = 'connecting';
+  await flushPromises();
+  sync.connectionState = 'connected';
+  await flushPromises();
+}
+function expectNoGraph(flow: ReturnType<typeof header>, rail: ReturnType<typeof participants>, type = 'code') {
+  expect(flow.find(`.flow-graph-details, ${outcomes}, .observed-node`).exists()).toBe(false);
+  expect(flow.text()).not.toContain("executor's step");
+  expect(flow.get('[data-testid="card-flow-exact-position"]').text()).toBe(`type ${type}; state node:execute; node execute; execution ordinal 1`);
+  expect(rail.find('.rail-node-label').exists()).toBe(false);
+  expect(rail.text()).not.toContain('unassociated');
+  expect(rail.findAll('.rail-session-identity').map(row => row.text()).sort()).toEqual(['agent:executor:card-a', 'agent:reviewer:card-a']);
+}
+function expectReassigned(flow: ReturnType<typeof header>, rail: ReturnType<typeof participants>) {
+  expect(flow.get(outcomes).text()).toContain('approved');
+  expect(flow.get(outcomes).text()).not.toContain('done · default');
+  expect(flow.get('[data-testid="card-flow-position"]').text()).toContain("reviewer's step");
+  expect(flow.get('[data-node-id="execute"] .observed-node').text()).toBe('Observed node');
+  const groups = rail.findAll('.rail-group');
+  for (const [agent, node] of [['reviewer', 'execute'], ['executor', 'repair']]) {
+    const group = groups.find(item => item.get('h4').text() === agent)!;
+    expect(group.findAll('.rail-node-label').map(label => label.text())).toEqual([`Configured node/role: ${node}`]);
+  }
+}
 describe('cockpit workflow presentation ownership', () => {
+  it('replaces both mounted views on open without changing detail, observation or sessions', async () => {
+    const detail = cardDetail('card-a', { type: 'code' });
+    const flow = header(detail);
+    const rail = participants(detail);
+    await flushPromises();
+    const next = deferred<WorkflowPresentation>();
+    api.getWorkflowPresentation.mockReturnValueOnce(next.promise);
+    sync.connectionState = 'connecting';
+    await flushPromises();
+    expect(api.getWorkflowPresentation.mock.calls).toEqual([['code']]);
+    expect(flow.get(outcomes).text()).toContain('done · default');
+    expect(flow.text()).toContain("executor's step");
+    expect(rail.findAll('.rail-node-label')).toHaveLength(2);
+    sync.connectionState = 'connected';
+    await flushPromises();
+    expect(api.getWorkflowPresentation.mock.calls).toEqual([['code'], ['code']]);
+    expectNoGraph(flow, rail);
+    for (const view of [flow, rail]) expect(view.text()).toContain('Loading configured workflow');
+    next.resolve(reassigned());
+    await flushPromises();
+    expectReassigned(flow, rail);
+    expect(api.getWorkflowPresentation).toHaveBeenCalledTimes(2);
+    flow.unmount(); rail.unmount();
+  });
+  it('refreshes REST facts on the first open and reuses them on stable visits', async () => {
+    sync.connectionState = 'connecting';
+    const detail = cardDetail('card-a', { type: 'code' });
+    const flow = header(detail);
+    await flushPromises();
+    expect(flow.text()).toContain("executor's step");
+    api.getWorkflowPresentation.mockResolvedValueOnce(reassigned());
+    sync.connectionState = 'connected';
+    await flushPromises();
+    expect(flow.text()).toContain("reviewer's step");
+    flow.unmount();
+    const visit = header(detail);
+    await flushPromises();
+    expect(visit.text()).toContain("reviewer's step");
+    expect(api.getWorkflowPresentation).toHaveBeenCalledTimes(2);
+    visit.unmount();
+  });
+  it('invalidates an unmounted type at open but waits for a new consumer to read it', async () => {
+    const detail = cardDetail('card-a', { type: 'code' });
+    const flow = header(detail);
+    await flushPromises();
+    expect(flow.text()).toContain("executor's step");
+    flow.unmount();
+    api.getWorkflowPresentation.mockResolvedValueOnce(reassigned());
+    await reconnect();
+    expect(api.getWorkflowPresentation).toHaveBeenCalledTimes(1);
+    const reopened = header(detail);
+    await flushPromises();
+    expect(reopened.text()).toContain("reviewer's step");
+    expect(api.getWorkflowPresentation.mock.calls).toEqual([['code'], ['code']]);
+    reopened.unmount();
+  });
+  it('keeps the replacement pending and joinable after obsolete success', async () => {
+    const old = deferred<WorkflowPresentation>();
+    const next = deferred<WorkflowPresentation>();
+    api.getWorkflowPresentation.mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
+    const detail = cardDetail('card-a', { type: 'code' });
+    const flow = header(detail);
+    await reconnect();
+    expect(api.getWorkflowPresentation.mock.calls).toEqual([['code'], ['code']]);
+    old.resolve(cyclicCodePresentation());
+    await flushPromises();
+    expect(flow.text()).toContain('Loading configured workflow');
+    const rail = participants(detail);
+    await flushPromises();
+    expectNoGraph(flow, rail);
+    expect(rail.text()).toContain('Loading configured workflow');
+    next.resolve(reassigned());
+    await flushPromises();
+    expectReassigned(flow, rail);
+    expect(api.getWorkflowPresentation).toHaveBeenCalledTimes(2);
+    flow.unmount(); rail.unmount();
+  });
+  it('ignores obsolete rejection after replacement success', async () => {
+    const old = deferred<WorkflowPresentation>();
+    api.getWorkflowPresentation.mockReturnValueOnce(old.promise).mockResolvedValueOnce(reassigned());
+    const detail = cardDetail('card-a', { type: 'code' });
+    const flow = header(detail);
+    const rail = participants(detail);
+    await reconnect();
+    expectReassigned(flow, rail);
+    old.reject(new Error('obsolete failure'));
+    await flushPromises();
+    expectReassigned(flow, rail);
+    for (const view of [flow, rail]) expect(view.text()).not.toContain('obsolete failure');
+    expect(useWorkflowPresentationStore().scope('code').error).toBeNull();
+    expect(api.getWorkflowPresentation.mock.calls).toEqual([['code'], ['code']]);
+    flow.unmount(); rail.unmount();
+  });
+  it('shows a blank-message replacement failure without stale facts, false absence or automatic retry', async () => {
+    const detail = cardDetail('card-a', { type: 'code' });
+    const flow = header(detail);
+    const rail = participants(detail);
+    await flushPromises();
+    expect(flow.get(outcomes).text()).toContain('done · default');
+    api.getWorkflowPresentation.mockRejectedValueOnce(new Error(''));
+    await reconnect();
+    expectNoGraph(flow, rail);
+    expect(flow.text()).not.toContain('No installed workflow');
+    for (const view of [flow, rail]) expect(view.get('[role="alert"]').text()).toContain('Configured workflow unavailable');
+    expect(flow.get('[role="alert"] button').text()).toBe('Retry');
+    expect(rail.get('[role="alert"] button').text()).toBe('Retry workflow');
+    expect(api.getWorkflowPresentation.mock.calls).toEqual([['code'], ['code']]);
+    flow.unmount(); rail.unmount();
+  });
+  it('shares reactive constructor loading, failure, retry and reuse independently of code', async () => {
+    const store = useWorkflowPresentationStore();
+    expect(store.scope('constructor')).not.toBe(Object);
+    const ordinary = header(cardDetail('card-a', { type: 'code' }));
+    await flushPromises();
+    const first = deferred<WorkflowPresentation>();
+    const retry = deferred<WorkflowPresentation>();
+    api.getWorkflowPresentation.mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+    const detail = cardDetail('card-a', { type: 'constructor' });
+    const flow = header(detail, observed('constructor'));
+    const rail = participants(detail);
+    await flushPromises();
+    expect(flow.get('.flow-kind').text()).toBe('constructor');
+    expectNoGraph(flow, rail, 'constructor');
+    for (const view of [flow, rail]) expect(view.text()).toContain('Loading configured workflow');
+    expect(api.getWorkflowPresentation.mock.calls).toEqual([['code'], ['constructor']]);
+    first.reject(new Error('custom read failed'));
+    await flushPromises();
+    for (const view of [flow, rail]) expect(view.get('[role="alert"]').text()).toContain('custom read failed');
+    await flow.get('[role="alert"] button').trigger('click');
+    for (const view of [flow, rail]) {
+      expect(view.text()).toContain('Loading configured workflow');
+      expect(view.text()).not.toContain('custom read failed');
+    }
+    retry.resolve(reassigned('constructor'));
+    await flushPromises();
+    expectReassigned(flow, rail);
+    flow.unmount(); rail.unmount();
+    const reused = header(detail, observed('constructor'));
+    await flushPromises();
+    expect(reused.text()).toContain("reviewer's step");
+    expect(ordinary.text()).toContain("executor's step");
+    expect(api.getWorkflowPresentation.mock.calls).toEqual([['code'], ['constructor'], ['constructor']]);
+    for (const key of ['loading', 'pending', 'error', 'value']) expect(Object.hasOwn(Object, key)).toBe(false);
+    reused.unmount(); ordinary.unmount();
+  });
   it('labels action identity and case routes without associating the action with an agent session', async () => {
     const base=cyclicCodePresentation();
     const parallel: WorkflowPresentation['edges'][number] = {

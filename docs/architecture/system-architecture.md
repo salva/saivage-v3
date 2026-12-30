@@ -3227,8 +3227,9 @@ informational events. Control actions/external receipts are separate bounded
 observations, not delivery/effect ledger. Content-policy endpoint follows exact linked
 history/tombstones and refusal metadata; it has no bootstrap/reconnect UI store/banner.
 Doctor alone converts ordinary one-cards-read failure to fixed diagnostic 200, preserving
-publication fatality first. Workflow presentation is immutable per-type compact
-topology; Debug Graphs projects rich installed declarations/bindings without body/path/
+publication fatality first. Workflow presentation projects compact per-type
+topology, immutable for the workflow installed at server startup.
+Debug Graphs projects rich installed declarations/bindings without body/path/
 accounts, not a reconfigure disk view.
 
 ### Freshness and request owners
@@ -3247,6 +3248,20 @@ card or exact global session. The card binding does not invalidate runtime for
 `wait-only`; ordinary ownership changes still do. The socket routes membership
 to `agents` and, for card scope, to matching `card-agent-sessions`, not to a
 conversation lease. The hint carries no wait data and needs no durable append.
+
+The Pinia store in `web/src/stores/workflowPresentation.ts` synchronously
+replaces its entry map on each transition to `connected`, including the first
+open if REST ran ahead of the socket. Even a same-server reconnect can cost
+another GET. This boundary neither identifies the server nor makes workflow,
+runtime and session reads an atomic snapshot.
+
+`CardFlowHeader.vue` and `ParticipantRail.vue` watch the selected entry's
+identity. Mounted consumers fetch on replacement; unused types wait until
+selected again. Each exact type's entry owns the accepted value, error and
+pending promise. Consumers share a pending read or retry and reuse a matching
+success. Failure does not trigger a retry loop. Each request writes its result
+or error and clears pending only on the entry it captured, so an earlier read
+can neither delay nor overwrite its replacement.
 
 ### Exact SyncHub debounce policy
 

@@ -91,15 +91,15 @@
             <p>Configured outcomes are possibilities, not predictions or history.</p>
           </template>
           <ViewState
-            v-else-if="graphsLoading"
+            v-else-if="presentation?.pending"
             state="loading"
             title="Loading configured workflow"
           />
           <ViewState
-            v-else-if="graphsError"
+            v-else-if="presentation && presentation.error !== null"
             state="error"
             title="Configured workflow unavailable"
-            :message="graphsError"
+            :message="presentation.error"
           >
             <template #action><button type="button" @click="retryGraphs">Retry</button></template>
           </ViewState>
@@ -164,15 +164,9 @@ const cardStore = useCardStore();
 const presentations = useWorkflowPresentationStore();
 const admittedDetail = computed(() => !props.flowUnavailable && props.detail?.id === props.cardId ? props.detail : null);
 const presentation = computed(() => admittedDetail.value ? presentations.scope(admittedDetail.value.type) : null);
-const graphsLoading = computed(() => presentation.value?.loading ?? false);
-const graphsError = computed(() => presentation.value?.error ?? null);
-watch(
-  () => admittedDetail.value?.type,
-  (type) => {
-    if (type) void presentations.fetch(type);
-  },
-  { immediate: true },
-);
+watch(presentation, (entry) => {
+  if (entry) retryGraphs();
+}, { immediate: true });
 function retryGraphs(): void {
   if (admittedDetail.value) void presentations.fetch(admittedDetail.value.type);
 }

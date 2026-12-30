@@ -1,31 +1,41 @@
 import { defineStore } from 'pinia';
-import { reactive } from 'vue';
+import { shallowReactive, shallowRef, watch } from 'vue';
 import { getWorkflowPresentation } from '../api/client';
 import type { WorkflowPresentation } from '../api/types';
+import { useSyncStore } from './sync';
 
-interface PresentationState { value: WorkflowPresentation | null; loading: boolean; error: string | null }
+interface PresentationState {
+  value: WorkflowPresentation | null;
+  error: string | null;
+  pending: Promise<void> | null;
+}
 export const useWorkflowPresentationStore = defineStore('workflowPresentation', () => {
-  const states = reactive<Record<string, PresentationState>>({});
-  const pending = new Map<string, Promise<void>>();
+  const sync = useSyncStore();
+  const states = shallowRef(new Map<string, PresentationState>());
+  watch(() => sync.connectionState, (connection) => {
+    if (connection === 'connected') states.value = new Map();
+  }, { flush: 'sync' });
+
   function scope(cardType: string): PresentationState {
-    states[cardType] ??= { value: null, loading: false, error: null };
-    return states[cardType];
+    let state = states.value.get(cardType);
+    if (!state) {
+      state = shallowReactive<PresentationState>({ value: null, error: null, pending: null });
+      states.value.set(cardType, state);
+    }
+    return state;
   }
   function fetch(cardType: string): Promise<void> {
     const state = scope(cardType);
     if (state.value) return Promise.resolve();
-    const active = pending.get(cardType);
-    if (active) return active;
-    state.loading = true;
+    if (state.pending) return state.pending;
     state.error = null;
-    const request = getWorkflowPresentation(cardType).then((value) => {
+    state.pending = getWorkflowPresentation(cardType).then((value) => {
       if (value.card_type !== cardType) throw new Error('Configured workflow type does not match the requested card type.');
       state.value = value;
     })
       .catch((error: unknown) => { state.error = error instanceof Error ? error.message : 'Configured workflow unavailable.'; })
-      .finally(() => { state.loading = false; pending.delete(cardType); });
-    pending.set(cardType, request);
-    return request;
+      .finally(() => { state.pending = null; });
+    return state.pending;
   }
   return { scope, fetch };
 });

@@ -55,7 +55,7 @@ export function statusForCard(status: CardStatus, description?: string): UiStatu
 }
 
 export function labelForCardType(type: CardType): string {
-  return cardTypeLabel[type] ?? type;
+  return Object.hasOwn(cardTypeLabel, type) ? cardTypeLabel[type]! : type;
 }
 
 const runtimeStatusTone: Record<string, Tone> = {

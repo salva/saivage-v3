@@ -2,7 +2,12 @@
   <aside class="participant-rail" aria-label="Card participants">
     <h3 class="rail-label">Participants</h3>
     <ViewState
-      v-if="presentation?.error"
+      v-if="presentation?.pending"
+      state="loading"
+      title="Loading configured workflow"
+    />
+    <ViewState
+      v-else-if="presentation && presentation.error !== null"
       state="error"
       title="Configured workflow unavailable"
       :message="presentation.error"
@@ -96,13 +101,9 @@ const cardSessionsStore = useCardAgentSessionsStore();
 const liveSync = useSyncStore();
 const presentations = useWorkflowPresentationStore();
 const presentation = computed(() => (props.detail ? presentations.scope(props.detail.type) : null));
-watch(
-  () => props.detail?.type,
-  (type) => {
-    if (type) void presentations.fetch(type);
-  },
-  { immediate: true },
-);
+watch(presentation, (entry) => {
+  if (entry) retryPresentation();
+}, { immediate: true });
 function retryPresentation(): void {
   if (props.detail) void presentations.fetch(props.detail.type);
 }
@@ -141,7 +142,7 @@ const railGroups = computed<RailGroup[]>(() => {
 });
 
 const hasUnassociatedMetadata = computed(() =>
-  railGroups.value.some((group) => group.configuredNodes.length === 0),
+  Boolean(presentation.value?.value) && railGroups.value.some((group) => group.configuredNodes.length === 0),
 );
 
 let observeScopeAndMaybeFocus: () => Promise<void>;

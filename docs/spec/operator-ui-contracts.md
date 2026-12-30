@@ -672,17 +672,28 @@ Malformed card routes make no detail request and share typed **Card not found**.
   configured outcomes are conditional on that observation. If no applicable
   position is available, including on runtime denial, the header says so
   without inferring idle or finished. The exact global-session reader has
-  no card header.
+  no card header. Show custom type names literally, including `constructor`,
+  in the header and in the card tree's visible and accessible labels.
 - The initially closed **Workflow & technical details** disclosure gives the
   exact observation (type, state, ready/entry/node/terminal identity and node
   execution ordinal as applicable), card publication facts, **Configured
   outcomes** and **Configured workflow** for the installed type. Header and
-  Participants share pending `workflows.presentation` reads by admitted card
-  detail type. Show loading, and offer **Retry** on failure, including a response
-  for the wrong type. Only matching responses become immutable facts for the
-  server incarnation. Without detail for the inspected card, show no map;
+  Participants share one pending `workflows.presentation` read per exact
+  admitted card detail type and reuse a matching success until the next
+  WebSocket open. Without detail for the inspected card, show no map;
   an unavailable card flow retains exact identity and its warning without
   inventing hierarchy or type. System retains the richer Debug Graph bindings.
+- Workflow reads can start before the socket connects. Each transition to
+  `connected`, including the first open, clears prior workflow facts. Mounted
+  views request the replacement even for an unchanged type; other types wait
+  until next viewed. Disconnects, failed connections, hints and runtime refreshes
+  alone do not trigger a workflow read.
+- Show **Loading configured workflow** while the read is pending. Withhold the
+  old map, outcomes, agent explanations and node marker, not the independent
+  runtime observation. On failure, including a
+  wrong-type response or an empty error message, show **Configured workflow
+  unavailable** and offer **Retry**. A late response from before the open
+  cannot restore old facts or change the replacement's loading or error state.
 - In presentation order, show one **Node** heading per exact ID, even without
   entries. Give the **Agent** name or **Action** operation, contract version and
   provider kind/name, and label **Product** or **Git correction** from `purpose`.
@@ -1683,6 +1694,12 @@ arrival counters are discarded on leaving the inspector.
   liveness, ownership, provider wait, or progress. To check a wait, open the
   session and check [provider wait and freshness](#provider-wait-and-freshness).
   Even beside old messages, the wait belongs to selected-session detail.
+- The rail shares the header's workflow loading, failure and retry state.
+  On each socket open, remove prior node associations. While loading or
+  unavailable, neither infer assignments nor report that an agent has none:
+  only a matching workflow can establish that. Offer **Retry workflow** on
+  failure. Workflow loading and retry do not control session membership,
+  selection or liveness.
 - For a direct session entry, the exact session scope resolves first. Card scope
   then claims the existing CardStore selection/detail owner; no detached card
   context reader exists, while the transcript remains independently usable.

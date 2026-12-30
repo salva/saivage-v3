@@ -216,6 +216,9 @@ record declarations, not hard-coded roles. When inspecting a card other than
 current work, locate only its own matching observed node. Check stale detail,
 last-observed runtime, denial, and missing or mismatched positions: none identifies
 a current node, and the installed possibilities remain readable when available.
+Reconnect with the same card, type and observed node but different configured
+outcomes. The old routes disappear while the replacement loads. Check that the
+new possibilities replace them without changing what the runtime reported.
 
 **F10 — Must — Change explanation and comparison.** Let the operator inspect card
 versions, publication times, available ordinary change summaries/fields/actors, a selected
@@ -314,6 +317,9 @@ available flow context is visible; unavailable context is identified, never fabr
 into a session-owned singular position. Check a retained exact session with unavailable
 card flow against the same identity and unavailability rules. A global session such as
 Analyst or Oversight shows global scope, not a fabricated card context.
+Reconnect with the same card, type and observed node but a different agent
+assignment. Check that the configured roles change without switching sessions
+or implying a change in session activity or runtime position.
 
 **F12 — Must — Inspect the recorded conversation.** Read back through one session's
 compactions and restarts on one conversation-owned scroll surface, with legible prose and secondary author,
