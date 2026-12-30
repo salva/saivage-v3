@@ -2186,9 +2186,13 @@ creates a fresh head UUID including queues/drafts/discard/restoration.
 Growing JSONL append is one newline physical strict versioned envelope with nonempty
 ordered rows. Owners using plain append-open can first-publish on missing;
 the project notice owner establishes absence on its feed read instead.
-For clean app and provider appends, `admitGrowingFileTail` reads backwards in
-64 KiB chunks to the preceding LF or byte zero, then decodes and validates the
-assembled final envelope. Read cost depends on that envelope plus at most one
+For newline-terminated app logs and provider evidence, `admitGrowingFileTail`
+reads backwards in 64 KiB chunks to the preceding LF or byte zero. `readFinalEnvelope`
+records whether the assembled line starts at byte zero by comparing its length
+without the final LF to the file size minus one. This lets the fatal UTF-8 decoder
+handle signatures as a full read would, preserving a leading U+FEFF on later
+lines for the JSON parser to reject. No extra reads are needed. Tail admission
+validates only the final envelope. Read cost depends on that envelope plus at most one
 chunk, not file age. This is not a line-size limit or a full integrity check.
 Ordinary reads validate complete stream semantics. A torn tail requires full retained-prefix validation then
 exact ftruncate/fsync/close, returning validated projection without reread. Complete

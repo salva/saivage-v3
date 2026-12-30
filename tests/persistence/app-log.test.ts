@@ -201,6 +201,38 @@ describe('strict app-log publication', () => {
     expect(readFileSync(path)).toEqual(before);
   });
 
+  it('rejects a UTF-8 BOM before the second envelope on read, startup and append', () => {
+    const projectRoot = root();
+    mkdirSync(join(projectRoot, '.saivage', 'logs'), { recursive: true });
+    const path = appLogFile(projectRoot);
+    const before = Buffer.concat([
+      serializeGrowingEnvelope([event('first')]),
+      Buffer.from([0xef, 0xbb, 0xbf]),
+      serializeGrowingEnvelope([event('second')]),
+    ]);
+    writeFileSync(path, before);
+
+    expect(() => readAppLogEntries(projectRoot)).toThrow(/envelope 2 is malformed/);
+    expect(() => initializeAppLog(projectRoot)).toThrow(/envelope 2 is malformed/);
+    expect(() => append(projectRoot, event('third'))).toThrow(/final envelope is malformed/);
+    expect(readFileSync(path)).toEqual(before);
+  });
+
+  it('accepts and preserves a UTF-8 BOM at byte zero when appending', () => {
+    const projectRoot = root();
+    mkdirSync(join(projectRoot, '.saivage', 'logs'), { recursive: true });
+    const path = appLogFile(projectRoot);
+    const first = event('first');
+    const second = event('second');
+    const before = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), serializeGrowingEnvelope([first])]);
+    writeFileSync(path, before);
+
+    expect(readAppLogEntries(projectRoot)).toEqual([first]);
+    expect(append(projectRoot, second)).toEqual(second);
+    expect(readFileSync(path)).toEqual(Buffer.concat([before, serializeGrowingEnvelope([second])]));
+    expect(readAppLogEntries(projectRoot)).toEqual([first, second]);
+  });
+
   it('appends after an earlier malformed line when the final envelope is clean, then strict reads and startup fail', () => {
     const projectRoot = root();
     mkdirSync(join(projectRoot, '.saivage', 'logs'), { recursive: true });

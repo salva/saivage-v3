@@ -185,8 +185,10 @@ export function consumeGrowingRows<Row, T>(
   );
 }
 
+type FinalEnvelope = { readonly bytes: Buffer; readonly startsAtByteZero: boolean };
+
 // A null tail requires full retained-prefix validation before any truncation.
-function readFinalEnvelope(path: string, fd: number): Buffer | null {
+function readFinalEnvelope(path: string, fd: number): FinalEnvelope | null {
   const { size } = fstatSync(fd);
   if (!Number.isSafeInteger(size) || size < 0)
     throw new Error(`Growing file '${path}' has invalid size.`);
@@ -210,7 +212,8 @@ function readFinalEnvelope(path: string, fd: number): Buffer | null {
     if (newline !== -1) break;
     end = start;
   }
-  return Buffer.concat(parts.reverse());
+  const bytes = Buffer.concat(parts.reverse());
+  return { bytes, startsAtByteZero: bytes.length === size - 1 };
 }
 
 export function admitGrowingFileTail<Row>(
@@ -225,7 +228,7 @@ export function admitGrowingFileTail<Row>(
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw error;
   }
-  let tail: Buffer | null;
+  let tail: FinalEnvelope | null;
   try {
     tail = readFinalEnvelope(path, fd);
   } finally {
@@ -237,7 +240,10 @@ export function admitGrowingFileTail<Row>(
   }
   let line: string;
   try {
-    line = new TextDecoder('utf-8', { fatal: true }).decode(tail);
+    line = new TextDecoder('utf-8', {
+      fatal: true,
+      ignoreBOM: !tail.startsAtByteZero,
+    }).decode(tail.bytes);
   } catch (error) {
     throw new Error(`Growing file '${path}' final envelope is malformed.`, { cause: error });
   }
