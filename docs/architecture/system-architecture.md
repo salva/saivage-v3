@@ -1968,7 +1968,11 @@ neither authorizes nor bars the assignment. The parent favors the same child
 for independently permitted work; replacement needs a card-specific obstacle
 that correction cannot resolve and a fresh assignment would solve, not a
 refusal count. `classic-git` retains its distinct retry and recreation policy.
-These role decisions add no Supervisor scheduling, retry or lifecycle gate.
+Lean Manager judges progress between activations from matching outputs,
+checks and findings. An isolated unexplained refusal need not delay a clear
+permitted remainder; the same obstacle recurring without progress calls
+for a change of tactics. These role decisions add no Supervisor scheduling,
+retry or lifecycle gate.
 
 The Supervisor owns `activate_card` admission. Before target I/O or a join,
 `activateChild` checks parent owner authority, immediate-child scope from the
@@ -2422,6 +2426,18 @@ An uncovered result uses ordinary tool projection alone. Otherwise
 not an unmatched tool result. This substitute is not refine input, a new
 history row, a GC root or interruption recovery. Completion drops it before
 any further continuation.
+
+Card history is independent of that quote. If a missing reference would
+change the decision, Lean Manager can use `list_card_versions` and
+`diff_card_versions` on the same child to compare an earlier distinct state
+(such as running) with the relevant blocked version. The changed `lifecycle`
+can expose the safe typed result omitted from `get_card` and `get_card_version`
+summaries. The comparison uses exact numeric catalog versions, not head
+revisions or assumed neighbors. Both artifact `entry_id` values must match
+the catalog across slices of `diff.content` (`diff.next_offset_bytes` supplies
+the next `byte_offset`). A matching full session identifies historical evidence,
+not a new return or present permission. Unchanged fields, incomplete slices
+or unavailable history don't prove absence.
 
 `bootstrapContextSupplier` passes the prior and current observations to
 `renderRecordPrompt` in `src/runtime/records/record-prompt-content.ts`.

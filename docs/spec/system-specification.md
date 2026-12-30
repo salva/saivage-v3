@@ -6191,13 +6191,17 @@ interrupted objective through required checks comes before **any** unrelated
 work, even another started assignment. This includes clearing obstacles,
 arranging prerequisites through their owners and pursuing viable alternatives.
 A [provider refusal](#provider-refusal-and-replacement) isn't a design rejection.
+The roles consider reasonable local alternatives, not every possible tactic.
+Only a genuine authority limit or lack of a viable local path calls for
+escalation. The parent receives the precise decision needed, impact and
+alternatives; root intent belongs to the operator through Analyst.
 
 Before proposing or choosing other work, Planner in `plan.md` or Manager in
 `status.md` explains why no useful safe authorized step remains now, the
 blocker, impact, owner (explicitly unknown if necessary), next action and
 observable condition for resuming. Dependent work waits. Other eligible work
-can then proceed, started before new. Return takes priority at the first
-authorized decision after clearance without preempting an active owner.
+can then proceed, started before new. Return to the cleared scope takes priority
+at the first authorized decision without preempting an active owner.
 Only among eligible new starts with order open does resolving structural
 uncertainty, unlocking dependencies or avoiding likely rework take precedence
 over closing many easy items.
@@ -6642,8 +6646,27 @@ release or dependent claims. Uncertain Saivage-owned durable publication
 instead remains immediately fatal in the affected owner/process before any
 follow-up, including inspection, reporting or cleanup.
 
-For permitted work the parent explains why progress is plausible. With a
-sound brief, nonblank `activate_card.instructions` correct stale direction
+**Lean** favors prompt reactivation of the responsible child after an isolated
+unexplained refusal for clear, independently permitted work under applicable
+approval. No diagnosis, change of method or separate justification is required.
+Manager compares progress between activations against the actual objective,
+candidate and checks. Implementation, completed checks, new findings (including
+adverse ones) and narrowed uncertainty count. An unchanged survey adds nothing;
+a different question, new coverage or a required fresh check can justify
+another read. Missing evidence alone doesn't establish a stall.
+
+Work can continue through intermittent refusals while it advances. Recurrence
+of the same obstacle without progress calls for a different tactic, not a
+fixed retry sequence. Manager can vary permitted means or split distinct
+obligations while preserving dependencies, custody and integration. Only
+obstructive stale reasoning warrants considering a targeted conversation
+restart. Unresolved operations and their dependencies wait. A decision covers
+only the question and inputs it addresses; project authority cannot waive
+provider policy.
+
+**`classic-typed`** still calls for its Planner to explain why progress is
+plausible. In both profiles, with a sound brief, nonblank
+`activate_card.instructions` correct stale direction
 and clarify purpose, scope, limits, evidence and remaining criteria. A binding
 change needs an authorized consolidated amendment first. Ownerless DONE or
 FAILED requires successful `reopen_card` to CHANGED before correction;
@@ -6670,11 +6693,13 @@ duplicate. On denial, partial cancellation or failed creation or activation,
 the parent retains responsibility and reports known effects, uncertainty and
 the next safe action where permitted, without assuming transfer or repeating effects.
 
-Parent status and the concise `emit_result` summary identify the affected card,
+In `classic-typed`, status and the concise `emit_result` summary identify the affected card,
 objective and operation as known, observed outcome, supplied locator, established
 effects, uncertainty, decision and next owner. Lean Planner proposes recovery
-through Manager in `plan.md` and its result, not through child controls or
-status edits. These handoffs distinguish facts from hypotheses and omit secrets
+in `plan.md`; Manager owns `status.md` and dispatch. Their required record
+updates and handoffs carry material evidence, supplied safe references, limits,
+unresolved effects and needed decisions as relevant, not a separate refusal
+report. These handoffs distinguish facts from hypotheses and omit secrets
 and private responses, even paraphrased. A draft isn't acceptance or submission.
 
 **`classic-git`.** Its Planner still checks whether the work is evidently

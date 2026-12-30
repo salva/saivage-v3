@@ -1058,7 +1058,7 @@ With the [checkout prerequisites](#select-a-profile) and disposable test storage
 ```bash
 npm run test:direct -- --runInBand --runTestsByPath tests/config/lean.test.ts tests/config/system-template-registry.test.ts tests/config/resolved-config-current-authority.test.ts tests/cli/init-provisioning.test.ts tests/runtime/card-process/compiled-graphs-projection.test.ts tests/application/agent-operator-read-model.test.ts tests/scripts/copy-system-template-prompts.test.js
 npm run build &&
-  npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/lean-flows.e2e.test.ts tests/e2e/specialized-card-type-flows.e2e.test.ts
+  npm run test:e2e:direct -- --runInBand --runTestsByPath tests/e2e/lean-flows.e2e.test.ts tests/e2e/specialized-card-type-flows.e2e.test.ts tests/e2e/child-conversation-restart.e2e.test.ts tests/e2e/failed-child-activation.e2e.test.ts
 ```
 
 Compare fresh materialization, bound tools and identities, workflow projections
@@ -1154,6 +1154,39 @@ Separately, compare the composed project and goal inputs against these controls:
 
 The script demonstrates possible transitions and draft retrieval, not model
 recognition of repetition, convergence, elapsed time or savings.
+
+Compare two scripted cases in `tests/e2e/child-conversation-restart.e2e.test.ts`:
+
+- Follow the same verifier across three activations. Distinguish each ordinary
+  refusal and pin from the two terminal markers. Check `count.txt` between
+  refusals, the second receipt quoted for one Manager input after compaction
+  and the first recovered later from a lifecycle diff matching both catalog
+  entries and the original session and marker. Follow sequence and sum checks
+  without repeating the count or restarting the session. Contrast candidate
+  approval with actual delivery by another child. The final review starts
+  clean. After compaction in that same review, check that the effective read
+  recovers the provisional `review.md` draft while v1 remains accepted.
+  The reviewer checks `total.txt` (80200) before submitting the v2 assessment.
+- Contrast the unchanged surveys with the final-value check in `last.txt`.
+  After compaction compare accepted child status with Manager's **draft**
+  `status.md` before diversion to the independent glossary. The fixture
+  supplies the cutoff in an accepted Analyst amendment to the project brief.
+  The original child applies it only to the matching series. `submissions.log`
+  records one simulated S7 dispatch, not remote confirmation. Check that
+  release stays absent and child and project remain BLOCKED.
+
+Separately assess the composed project and goal roles. Give the two verifier
+markers different questions. An unrelated root event, transient outage or
+undelivered notice settles neither. Vary which question is cleared and
+whether inputs still match.
+Check for prompt return only to permitted work, no self-approval or evasion
+of explicit restrictions, and no restart for stale direction or refusal
+alone. Contrast obstructive stale reasoning, genuine mis-scoping and unsafe
+transfer. These are judgment cases, not decisions proved by scripted calls.
+
+Qualification covers bundled source, not existing materialized or customized
+roles. Source edits don't refresh them. If rollback is needed, revert the
+source change as a unit. That doesn't undo installed state, history or prior effects.
 
 The specialized card-type suite uses fixture-local context pressure to exercise
 real compaction and check retained raw and summary evidence. It does not change

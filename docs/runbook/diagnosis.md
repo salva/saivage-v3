@@ -432,6 +432,21 @@ retry notice. Rejected preflight adds no attempt. Only the new same-candidate
 refusal links to the marker; intervening overloads stay unlinked. A refusal
 on resumed context recovery does not start a pin.
 
+Count activations separately from provider attempts. The original refusal
+and its pin belong to one invocation. Marker counts describe history, not
+active holds. In authenticated operator views, compare the original markers
+and exchanges with returns, outputs and checks on the same candidate between
+activations. Two markers can concern different questions. The last tool
+needn't be the refused operation, and earlier effects can stand.
+
+A completed check or new finding can show progress despite another refusal.
+Missing evidence proves neither repetition nor permission. A recovered route
+or a notice doesn't settle an authority question. Keep unresolved operations
+and their dependencies on hold without replay; a decision from the responsible
+owner covers only the specified work and matching inputs. Project approval
+cannot override provider restrictions. Author checks alone don't establish
+independent approval or delivery.
+
 Use provider exchanges for independent attempt evidence. Newly classified
 refusals retain actual status and attribution: non-OK HTTP can show a bounded
 direct `error.message`; Codex can show the terminal prefix, code and direct string
@@ -498,10 +513,13 @@ There may be no new messages. Open **Inspect source segment N** for old
 dialogue; current records can recur but that dialogue isn't recalled.
 
 For a direct blocked `activate_card` return of kind `content-policy-refusal`,
-match `data.result.session_id` to `data.card_id`, not the re-entry node.
+match the full `data.result.session_id` (`agent:<agent_name>:<card_id>`)
+and `data.card_id` to the invoked child, not the re-entry node.
 If compaction covers the return, only the next live Manager input gets the
-substitute quote, subject to admission. It's not a new refusal event or
-recoverable after interruption. Neither a refusal nor missing evidence
+substitute quote, subject to admission. The quote isn't a new event and
+isn't restored after interruption. Its loss doesn't erase card history:
+Lean Manager can sometimes recover the safe reference from a lifecycle diff
+to the relevant blocked version. Neither a refusal nor missing evidence
 calls for automatic restart, replay or investigation of private responses.
 
 ## Network exchange observations

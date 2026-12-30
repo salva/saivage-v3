@@ -1217,10 +1217,15 @@ accepted briefs, direction, status and outputs, credits verified progress and
 avoids replaying unknown effects. Ownership and required state must be clear
 before conflicting or successor writes, release or dependent claims.
 
-Lean Manager and the `classic-typed` Planner first consider
-[same-child correction](#correct-the-assignment-or-the-direction) and explain
-why a separately admitted activation at configured entry could advance the
-remainder. Replacement requires evidence that reuse cannot work and a fresh
+Both profiles favor [same-child correction](#correct-the-assignment-or-the-direction).
+The `classic-typed` Planner explains why another activation could advance the
+remainder. Lean Manager favors a prompt return for clear, independently
+permitted work under applicable approval after an isolated unexplained refusal.
+That needs no diagnosis, new method or separate justification. A decision
+applies only to the question and inputs it covers. Unresolved operations and
+their dependencies wait; project authority cannot waive provider policy.
+
+In both profiles replacement requires evidence that reuse cannot work and a fresh
 assignment would solve a card-specific obstacle, such as genuine mis-scoping.
 Repetition alone isn't evidence of that. Cancellation isn't deferral or a
 way to reset safeguards.
@@ -1237,11 +1242,13 @@ DONE and CANCELLED and moves no children. After confirmed cancellation,
 separate steps, not an atomic transfer. Denial, partial cancellation or a
 failed next step leaves responsibility with the parent, not a parallel copy.
 
-Status and the concise result identify the card, objective and operation
+In `classic-typed`, status and the concise result identify the card, objective and operation
 as known, outcome, supplied locator, verified effects, uncertainties, decision
-and next owner/action. They separate facts from hypotheses and omit secrets
-and private responses, even paraphrased. Lean Planner records design
-implications in `plan.md` and its result instead.
+and next owner/action. Lean uses the required plan or status update and
+ordinary handoff for material evidence, supplied safe references, limits,
+unknown effects and needed decisions as relevant. There's no separate report
+or checklist to duplicate in the result. Both profiles separate facts from
+hypotheses and omit secrets and private responses, even paraphrased.
 
 The `classic-git` Planner still checks for evidently disallowed work and,
 absent that, retries the card and calls for cancellation and recreation
@@ -1634,9 +1641,21 @@ activation separately and reassesses the actual return. Where order is open,
 both Lean roles prioritize restoring and finishing the interrupted objective
 through required checks before even unrelated started work. Planner proposes
 recovery in `plan.md`; Manager owns dispatch and the `status.md` handoff.
-Refusal alone doesn't invalidate approval. Material changes or outstanding
-revision require `replan` and renewed review; `review_plan` is for an intact
+Refusal alone doesn't invalidate approval. Material changes, invalid assumptions
+or outstanding revision require `replan` and renewed review; `review_plan` is for an intact
 plan needing examination. This guidance adds no scheduling mechanism.
+
+Both roles compare work between activations, not warnings or pin attempts.
+A completed check or adverse finding can advance the objective despite another
+refusal. Repeating an unchanged survey doesn't, but missing evidence alone
+doesn't establish repetition. When the same obstacle recurs without progress,
+the roles consider a change of method or a split into distinct obligations
+with clear dependencies, custody and integration, not a retry quota.
+Escalation is for a decision outside local authority or no viable local path.
+Only when no useful permitted step remains do they explain the blocker,
+impact, owner, next action and resumption condition before diversion. Other
+eligible started work precedes new work. The cleared scope takes priority
+again at the first authorized decision, without preemption.
 
 Each operation gets the full current accepted brief once. Conditional record
 feeds target the current node, not every participant. All nodes select their
