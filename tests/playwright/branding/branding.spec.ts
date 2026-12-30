@@ -111,7 +111,7 @@ for (const prefix of ['/docs/', '/saivage-v3/']) {
 }
 
 for (const width of [1280, 360]) {
-  test(`operator original mark stays on light surface at ${width}px in either OS preference`, async ({ page, request }, info) => {
+  test(`operator original mark stays on light surface at ${width}px in either OS preference`, async ({ page, request, baseURL }, info) => {
     const errors = observe(page);
     await page.setViewportSize({ width, height: 900 });
     await seedTokenBeforeNavigation(page, 'synthetic-brand-token');
@@ -123,8 +123,26 @@ for (const width of [1280, 360]) {
       expect(response.headers()['content-type']).toMatch(/^image\/svg\+xml/);
       expect(await response.body()).toEqual(source(file));
     }
+    let releaseTicket!: () => void;
+    const ticketGate = new Promise<void>((resolve) => { releaseTicket = resolve; });
+    const ticketUrl = new URL('/api/auth/ws-ticket', baseURL).href;
+    await page.route((url) => url.href === ticketUrl, async (route) => {
+      if (route.request().method() === 'POST') await ticketGate;
+      await route.fallback();
+    }, { times: 1 });
+    try {
+      await waitForRuntimePair(page, () => page.goto('/'));
+      await expect(page.getByTestId('strip-rest')).toHaveText('REST Observed');
+      await expect(page.getByTestId('strip-project')).toHaveText('project');
+      await expect(page.getByTestId('strip-socket')).toHaveText('Connecting');
+
+      await waitForRuntimePair(page, async () => releaseTicket());
+      await expect(page.getByTestId('strip-socket')).toHaveText('Connected');
+      await expect(page.getByTestId('strip-rest')).toHaveText('REST Observed');
+    } finally {
+      releaseTicket();
+    }
     let lightBackground = '';
-    await waitForRuntimePair(page, () => page.goto('/'));
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
       const strip = page.getByTestId('global-strip');
