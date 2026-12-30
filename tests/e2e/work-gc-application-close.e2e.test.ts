@@ -81,7 +81,7 @@ it.each([
     const entryStatus = entry === 'paused' ? 'paused' : 'stopped';
     expect(app.runtimeApi.getStatus().status).toBe(entryStatus);
     if (entry === 'fresh stopped') {
-      // No Analyst getter/submission or autonomous launch has occurred yet.
+      // Analyst is idle before its first turn, and no autonomous launch has occurred.
       const idlePreview = await app.collectWorkGarbage({ mode: 'dry_run' }, new AbortController().signal);
       expect(idlePreview).toMatchObject({ disposition: 'completed', restoration: 'not_resumed' });
       expect(app.getWorkGcStatus()).toEqual({ active: null });

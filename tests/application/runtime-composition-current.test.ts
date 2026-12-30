@@ -6,6 +6,13 @@ import { WorkGcBusyError } from '../../src/contracts/index.js';
 import { projectNoticesFile } from '../../src/persistence/layout.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import Fastify from 'fastify';
+import { chatOperatorApiContracts } from '../../src/contracts/operator-api-chats.js';
+import { createEventLog } from '../../src/observability/index.js';
+import { AuthPolicy } from '../../src/server/auth-policy.js';
+import { ContractRuntime } from '../../src/server/contract-runtime.js';
+import { buildChatOperatorContractHandlers } from '../../src/server/routes/operator-chat-handlers.js';
 import { createRuntimeApplication } from '../../src/application/runtime-composition.js';
 import { createInvocationServiceProvider } from '../../src/application/invocation-service-provider.js';
 import { InvocationService } from '../../src/agents/invocation-service.js';
@@ -441,7 +448,7 @@ describe('current runtime composition', () => {
     ]);
   });
 
-  it('captures an instantiated Analyst session without constructing Analyst runtime on a read', () => {
+  function internalAnalystFixture() {
     const projectRoot = mkdtempSync(join(tmpdir(), 'runtime-composition-capture-'));
     roots.push(projectRoot);
     initProjectTree(projectRoot);
@@ -464,9 +471,9 @@ describe('current runtime composition', () => {
       conversationChanged: jest.fn(),
       llmExchangeChanged: jest.fn(),
     };
-    const snapshot = jest
-      .spyOn(AnalystRuntime.prototype, 'executingLlmSnapshot')
-      .mockReturnValue({ sessionId: 'agent:analyst:global' } as never);
+    const containers = jest.spyOn(processRunner, 'createContainerScope');
+    const directScopes = jest.spyOn(processRunner, 'createDirectScope');
+    const terminate = jest.spyOn(processRunner, 'terminateScopeTree');
     const app = createRuntimeApplication({ assertWorkGcEntryIdle() {}, assertWorkGcReady() {}, analystStartup: { mode: 'internal' }, externalProjectIdentityDigest: null, onExternalAnalystOwnerFailure(error) { throw error; },
       projectRoot,
       processIdentity: { pid: 42, startedAt: '2026-07-22T00:00:00.000Z' },
@@ -487,11 +494,108 @@ describe('current runtime composition', () => {
       },
       analystSessionId: 'agent:analyst:global',
     });
+    const internalContainer = containers.mock.calls.findIndex(([parent, label]) =>
+      parent === analystRoot && label === 'internal-analyst');
+    const internalRoot = containers.mock.results[internalContainer].value;
+    return { app, projectRoot, processRunner, internalRoot, directScopes, terminate };
+  }
+
+  it.each(['close only', 'cleanup only', 'delayed POST'])(
+    'rejects first Analyst submission after shutdown admission closure (%s)',
+    async scenario => {
+      const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => chatSuccess('answer'));
+      const { app, projectRoot, processRunner, internalRoot, directScopes, terminate } = internalAnalystFixture();
+      const fastify = scenario === 'delayed POST' ? Fastify({ logger: false }) : null;
+      const closeAdmission = () => {
+        processRunner.closeLaunchAdmission();
+        app.closeRuntimeAdmission();
+        app.closeAnalystAdmission();
+        app.closeOversightAdmission();
+      };
+      let analystCleanup: Promise<void> | undefined;
+      try {
+        await app.runtimeApi.start();
+        expect(app.runtimeApi.getStatus().status).toBe('stopped');
+        const before = readConversation(projectRoot, app.analystSessionId).physicalRows;
+        let submission: ReturnType<AnalystRuntime['submit']>;
+        let http;
+        if (fastify) {
+          const submit = jest.spyOn(AnalystRuntime.prototype, 'submit');
+          fastify.addHook('preHandler', async () => {
+            closeAdmission();
+            analystCleanup = app.cleanupAnalystForApplicationStop();
+            await analystCleanup;
+          });
+          new ContractRuntime({
+            authPolicy: new AuthPolicy({ apiToken: 'route-token' }),
+            eventLogger: createEventLog(projectRoot),
+            fatalPort: testApplicationFatalPort,
+          }).mount(fastify, chatOperatorApiContracts, buildChatOperatorContractHandlers({
+            runtimeApplication: app,
+            restartCapability: { available: false },
+          }));
+          const response = await fastify.inject({
+            method: 'POST',
+            url: '/api/chat',
+            headers: { authorization: 'Bearer route-token' },
+            payload: { content: 'hello' },
+          });
+          expect(submit).toHaveBeenCalledTimes(1);
+          const result = submit.mock.results[0];
+          if (result.type !== 'return') throw new Error('Analyst submit did not return a promise.');
+          submission = result.value;
+          http = { status: response.statusCode, body: response.json() };
+        } else {
+          if (scenario === 'close only') app.closeAnalystAdmission();
+          else {
+            analystCleanup = app.cleanupAnalystForApplicationStop();
+            await analystCleanup;
+          }
+          submission = app.analystRuntime.submit({ userContent: 'hello' });
+        }
+
+        const outcome = await submission.then(() => 'accepted', (error: unknown) => error);
+        expect({
+          outcome,
+          http,
+          rootTerminations: terminate.mock.calls.filter(([input]) =>
+            input.rootScope === internalRoot).map(([input]) => input.categories),
+          sessionAllocated: directScopes.mock.calls.some(([parent]) => parent === internalRoot),
+          conversationChanged: !isDeepStrictEqual(before, readConversation(projectRoot, app.analystSessionId).physicalRows),
+          providerCalls: fetch.mock.calls.length,
+        }).toEqual({
+          outcome: new Error('Analyst admission is closed.'),
+          http: fastify ? {
+            status: 500,
+            body: { error: 'InternalServerError', message: 'Internal server error' },
+          } : undefined,
+          rootTerminations: scenario === 'close only' ? [] : [['operator_session']],
+          sessionAllocated: false,
+          conversationChanged: false,
+          providerCalls: 0,
+        });
+      } finally {
+        closeAdmission();
+        const cleanup = await Promise.allSettled([
+          fastify?.close(),
+          analystCleanup ?? app.cleanupAnalystForApplicationStop(),
+          app.cleanupRuntimeForApplicationStop(),
+          app.cleanupOversightForApplicationStop(),
+        ]);
+        for (const result of cleanup) if (result.status === 'rejected') throw result.reason;
+      }
+    },
+  );
+
+  it('observes idle Analyst snapshots and natural completion without creating a session', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => chatSuccess('answer'));
+    const { app, internalRoot, directScopes } = internalAnalystFixture();
     expect(app.captureExecutingLlmSnapshots().size).toBe(0);
-    expect(snapshot).not.toHaveBeenCalled();
-    void app.analystRuntime;
-    expect([...app.captureExecutingLlmSnapshots().keys()]).toEqual(['agent:analyst:global']);
-    expect(snapshot).toHaveBeenCalledTimes(1);
+    expect(app.analystRuntime.executingLlmSnapshot()).toBeNull();
+    await expect(app.analystRuntime.awaitNaturalTurnCompletion()).resolves.toBeUndefined();
+    expect(app.captureExecutingLlmSnapshots().size).toBe(0);
+    expect(directScopes.mock.calls.some(([parent]) => parent === internalRoot)).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it.each(['chat', 'responses', 'responses-inherited'])('composes transition-driven Oversight concurrently with Analyst and autonomous card execution (%s)', async protocol => {

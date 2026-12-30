@@ -1673,6 +1673,14 @@ timestamp/input and preparation; unmarked/mixed histories fail without inference
 
 ### Global ingress, disposal and reuse
 
+Application composition creates one `AnalystRuntime` to own internal Analyst
+admission. Only the first submission that passes the runtime's admission checks
+resolves the model binding, allocates a direct process scope and creates the
+`AnalystSession`. Until then, `executingLlmSnapshot()` returns `null` and
+`awaitNaturalTurnCompletion()` resolves immediately. Neither creates a session.
+This laziness does not defer the required Analyst index check or outstanding
+tool-call settlement at server startup.
+
 Internal Analyst is one serial live-turn owner: REST overlap returns busy, not a
 server queue. Ordinary ingress appends marker/user together, then reads canonical
 context; confirmed restart uses accepted-ID marker/confirmation without model work.
@@ -1683,7 +1691,10 @@ outcomes restore it. REST response finish acknowledges scheduled restart; socket
 cannot. Server composition derives immutable available/unavailable restart capability
 from auth and boot port, passing it unchanged; missing required port fails.
 
-Disposal closes admission and joins exact ownership. Graceful cancellation
+Application cleanup closes admission and starts process termination under
+`internal-analyst` even if no session was ever created. If a session exists,
+cleanup also stops its direct processes and joins the session. Project Stop
+does not close internal Analyst admission. Graceful cancellation
 retains returned results and explicitly rejects never-entered slots.
 An entered result writer completes its exact wave even if disposal reenters; it admits
 no continuation/confirmation. Entered provider-error completion retains error row,

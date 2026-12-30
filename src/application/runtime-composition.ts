@@ -292,7 +292,6 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
     services.analystProcessRootScope,
     'internal-analyst',
   );
-  let analystRuntimeCache: AnalystRuntime | null = null;
   const createAnalystSession = (_turn: AnalystTurnInput): AnalystSession => {
     const analystBinding = runtimeAgentBinding(workflows, workflows.analyst.name);
     const directScope = processRunner.createDirectScope(
@@ -370,7 +369,7 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
     ExecutingLlmSnapshot
   > => {
     const snapshots = new Map(runtimeSupervisor.captureAutonomousExecutingLlmSnapshots());
-    const analystSnapshot = analystRuntimeCache?.executingLlmSnapshot();
+    const analystSnapshot = analystRuntime.executingLlmSnapshot();
     if (analystSnapshot) snapshots.set(analystSnapshot.sessionId, analystSnapshot);
     const oversightSnapshot = projectOversight?.executingLlmSnapshot();
     if (oversightSnapshot) snapshots.set(oversightSnapshot.sessionId, oversightSnapshot);
@@ -490,6 +489,13 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
     internal_enabled: services.analystStartup.mode !== 'external',
     external_enabled: services.analystStartup.mode !== 'internal',
   });
+  const analystRuntime = new AnalystRuntime({
+    assertIngressAllowed: () => runtimeSupervisor.assertWorkGcIngressAllowed(),
+    internalEnabled: analystAvailability.internal_enabled,
+    createSession: createAnalystSession,
+    getAvailableToolNames: getAnalystToolNames,
+    terminateRoot: terminateAnalystRoot,
+  });
   let externalAnalystOperations: ExternalAnalystOperations | null = null;
   if (services.analystStartup.mode !== 'internal') {
     const startup = services.analystStartup;
@@ -555,7 +561,7 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
           assertEntryIdle: services.assertWorkGcEntryIdle,
           settleAcceptedWork: async () => {
             await Promise.all([
-              analystRuntimeCache?.awaitNaturalTurnCompletion(),
+              analystRuntime.awaitNaturalTurnCompletion(),
               externalAnalystOperations?.awaitAcceptedOperations(),
               projectOversight.awaitCancelledCheck(),
             ]);
@@ -593,26 +599,17 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
     analystAvailability,
     externalAnalystOperations,
     runtimeApi,
+    analystRuntime,
     analystSessionId,
     cardStore,
     processRunner,
     captureExecutingLlmSnapshots,
     getOversightStatus: () => projectOversight.status(),
-    get analystRuntime() {
-      analystRuntimeCache ??= new AnalystRuntime({
-        assertIngressAllowed: () => runtimeSupervisor.assertWorkGcIngressAllowed(),
-        internalEnabled: analystAvailability.internal_enabled,
-        createSession: createAnalystSession,
-        getAvailableToolNames: getAnalystToolNames,
-        terminateRoot: terminateAnalystRoot,
-      });
-      return analystRuntimeCache;
-    },
     closeRuntimeAdmission() {
       runtimeSupervisor.closeApplicationAdmission();
     },
     closeAnalystAdmission() {
-      analystRuntimeCache?.closeAdmission();
+      analystRuntime.closeAdmission();
     },
     closeOversightAdmission() {
       projectOversight.closeAdmission();
@@ -621,9 +618,7 @@ export function createRuntimeApplication(services: RuntimeApplicationServices): 
       return runtimeSupervisor.cleanupForApplicationStop();
     },
     cleanupAnalystForApplicationStop() {
-      return analystRuntimeCache
-        ? analystRuntimeCache.cleanupForApplicationStop()
-        : Promise.resolve();
+      return analystRuntime.cleanupForApplicationStop();
     },
     cleanupOversightForApplicationStop() {
       return projectOversight.cleanupForApplicationStop();
