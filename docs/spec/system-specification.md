@@ -6083,10 +6083,14 @@ eligible candidates and independently satisfy the exact summary selection.
 Two profiles explicitly distinguish serial assignments from serial tool calls:
 `classic-typed` (Planner and Executor) and `lean` (Planner, Manager and Executor).
 Their bundled prompts recommend working on one assignment at a time and
-requesting the independent reads and searches it needs in one response.
-The agent waits for an earlier result before requesting a call whose arguments,
-relevance or authorization depend on it. This guidance neither grants extra
-access nor promises parallel execution.
+grouping independent, authorized reads and searches within that assignment.
+The [native tool turn limit](#native-tool-turns-and-primary-admission) applies
+to every profile: at most 16 tool calls total per response across all tools.
+Lean's Planner and Executor prompts explicitly tell those roles to
+split larger independent sets across successive responses. Even with room
+left, the agent waits for an earlier result before requesting a call whose
+arguments, relevance or authorization depend on it. This guidance neither
+grants extra access nor promises parallel execution.
 Where permitted, the parent requests `activate_card` separately and waits for
 the actual return before deciding what follows. That is role guidance, not a
 requirement that the tool be the only call in a valid turn.

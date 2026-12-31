@@ -1685,10 +1685,17 @@ establishes neither current progress nor applicable approval.
 Lean places the advice on grouping independent reads and searches in each
 role's investigation section: Planner's **Design from evidence**, Manager's
 **Establish authority to proceed** and Executor's **Work from actual inputs**.
-Manager can therefore apply it on direct reentry while checking which approval
-still applies. The leaf Executor applies it to delivery and verification of
-its own brief, without relying on the parent's conversation. As in `classic-typed`,
-dependent calls wait for earlier results. The dispatching parent requests
+Planner and Executor get the limit in those sections: at most 16 tool calls
+total per response across all tools. Manager gets the same limit from the
+`activate_card` description; neither Planner nor Executor selects that tool.
+Planner and Executor split larger independent sets across successive responses.
+By contrast, even with room left, a read whose path, relevance or authorization
+depends on a search result waits for that result.
+
+Manager can apply the grouping advice on direct reentry while checking which
+approval still applies. The leaf Executor applies it to delivery and verification
+of its own brief, without relying on the parent's conversation. As in
+`classic-typed`, dependent calls wait for earlier results. The parent requests
 activation separately and reassesses the actual return. Where order is open,
 both Lean roles prioritize restoring and finishing the interrupted objective
 through required checks before even unrelated started work. Planner proposes

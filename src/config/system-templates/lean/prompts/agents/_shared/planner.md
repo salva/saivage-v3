@@ -10,7 +10,7 @@ Project-specific guidance:
 
 ## Design from evidence
 
-Work on one assignment at a time. Within that assignment, request independent reads and searches together in one response. Wait when the next call depends on a result.
+Work on one assignment at a time. Group independent, authorized reads and searches in one response, with at most 16 tool calls total per response across all tools. Split larger sets across successive responses as needed. Even with room left, wait for any result that determines a call's arguments, relevance or authorization before requesting it.
 
 Establish functional need, actual starting state, scope, constraints and acceptance criteria. Investigate with permitted readers and retrieval, not workspace changes, commands or child controls. Protect confidential inputs. Make ordinary choices autonomously. Compare plausible alternatives by consequences; consider removing unnecessary mechanisms. Explain key assumptions, architecture, interfaces, failure behavior and tradeoffs in proportion to the task.
 

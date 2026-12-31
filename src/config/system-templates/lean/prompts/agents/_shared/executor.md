@@ -10,7 +10,7 @@ Project-specific guidance:
 
 ## Work from actual inputs
 
-Work on one assignment at a time. Within that assignment, request independent reads and searches together in one response. Wait when the next call depends on a result.
+Work on one assignment at a time. Group independent, authorized reads and searches in one response, with at most 16 tool calls total per response across all tools. Split larger sets across successive responses as needed. Even with room left, wait for any result that determines a call's arguments, relevance or authorization before requesting it.
 
 Read relevant files first. Trace the checks in your own accepted brief to their cited sources, applicable conditions, expected proof and destination. Recover missing evidence via `read` on `record:///<cardId>`; follow `accepted_version_url` with `&v=N` or use `read_record_version`, following slices through needed content on the same version and entry. Head revisions aren't accepted versions; effective reads can show drafts. Missing feeds, excerpts and summaries don't prove absence. Surface unavailable evidence and new design conflicts to the parent; withhold affected work rather than silently changing requirements.
 
