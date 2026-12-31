@@ -1607,6 +1607,15 @@ tracks checks against their sources and assigns them through binding child
 briefs or retains responsibility for integration. Executor reports actual
 inputs, evidence and gaps against its own brief.
 
+The shared roles `agents/_shared/planner.md` and `agents/_shared/manager.md`
+keep `plan.md` and `status.md` usable without merging old instructions.
+Planner explains what governs and why; Manager records what actually happened
+and what remains with whom. Both check the effective draft for unique facts
+before replacing superseded narrative. Exact accessible accepted versions
+can supply historical detail, but history alone doesn't protect work files
+from GC. Needed outputs and concrete safe references belong in current
+authorized records.
+
 `agents/_shared/manager.md` puts the delegation decision in the role so it
 also applies on direct reentry and child return. Recurring disputes about
 local tactics prompt reassessment of ownership and binding restrictions.
@@ -1735,16 +1744,18 @@ cover the reviewing card's own status, plan, design assessment or workspace
 bytes. Paging `list_card_versions` and `get_card_version` supports
 tracing committed descendants past the cited examples, skipping tombstones.
 
-For project and goal, `process/_shared/review.md` carries the working
-assessment method in the current `review` node, including on primary requests
-after compaction. The node orients summary refinement; it isn't historical
-evidence or a request for the summarizer to judge delivery. The reviewer
-judges whether repeated investigation still advances the decision. No runtime
-detector counts rereads or compactions to trigger a write or end the review.
+On project and goal, `process/_shared/design-review.md` offers optional
+in-place reasoning during a long design examination. `process/_shared/review.md`
+calls for a working acceptance assessment as findings emerge with investigation
+still ahead. Each node remains in primary requests after compaction and
+orients summary refinement; the summarizer doesn't judge the proposal or
+delivery. No runtime detector counts rereads or compactions to trigger a
+write or end either review.
 
 Compaction can lose decisive details without reopening or clearing the draft.
 If progress is unclear, the reviewer first recovers the effective assessment
-with `read` on `record:///review.md?card=<id>` before repeating a broad survey.
+with `read` on `record:///design-review.md?card=<id>` for design or
+`record:///review.md?card=<id>` for acceptance before repeating a broad survey.
 For more text, `content.next_offset_bytes` supplies `position.byte_offset`
 with `position.kind` set to `text`. An accepted `&v=N` URL or
 `read_record_version` retrieves accepted history, not those working notes.
@@ -1753,8 +1764,9 @@ short, the reviewer returns to authoritative sources for the missing evidence.
 
 There is no draft history or guarantee of recovery across interruption.
 Graceful nonacceptance discards written drafts. STOPPED entry goes to Manager,
-not back to the interrupted review. A new review starts clean even in a
-continuing session. Explicit child-session restart is separate: the old
+not back to the interrupted review. For either review, clean entry discards
+any open draft but retains accepted backing, not a verdict to reuse, even in
+a continuing session. Explicit child-session restart is separate: the old
 summary, tail and observations don't carry over, but protected instructions,
 applicable recovery or refusal facts and the restart warning still matter.
 

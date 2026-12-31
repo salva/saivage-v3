@@ -1289,7 +1289,25 @@ a recommendation to declare unfinished work DONE. The blocked-writer case
 demonstrates a possible route, not autonomous recognition of a review gate
 or a guarantee of fewer activations.
 
-For acceptance across compaction, follow the combined review in
+**Design continuity (manual, synthetic).** In the composed project and goal
+inputs, follow a rejection through Manager, Planner, renewed challenge and
+Manager, then independent acceptance. Give the old plan conflicting instructions
+and put an integration duty beyond the excerpt. Can a fresh reader identify
+the current rule, why a check changed, the owner and proof due from the
+revised plan and status? Trace the disposition to exact accepted versions,
+paging past the excerpt. Design must retrieve referenced status separately.
+
+Compare a lossy continuation with useful open `design-review.md` notes,
+one with only starter text and a short examination needing no interim write.
+Which check comes next? Change one input and identify which conclusions and
+interactions need fresh proof. Contrast ordinary correction with STOPPED
+reentry through Manager and a new clean examination. Check that safe scoped
+approval, a late material defect and an unavailable prerequisite leaving no
+admissible progress each lead to a complete assessment and the matching
+`approved`, `revise` or `blocked` result. This walkthrough doesn't measure
+model behavior or savings.
+
+**Acceptance across compaction (scripted).** Follow the combined review in
 `tests/e2e/lean-flows.e2e.test.ts`. The script selects three real compactions
 in the project reviewer session with no retained tail and a deliberately
 lossy synthetic summary. Check published successor segments 2–4, not the

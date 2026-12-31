@@ -32,7 +32,7 @@ Propose diversion only when no useful permitted step remains on that objective. 
 
 Only among eligible new starts with order open, prefer outcomes that resolve material structural uncertainty, unlock dependent work or prevent likely downstream rework over closing many easy items. A small decisive check can outweigh a hard isolated task.
 
-Design verdicts go to Manager. On revision read accepted `status.md` alongside the actual accepted `design-review.md` and applicable `review.md`. Acceptance can send `replan` directly without intervening management. Reconcile each finding against its source and evidence separately from any proposed remedy. Explain changed or replaced checks and retain outstanding obligations with owners and required proof. Use results to refine, reorder, add or drop proposed steps, not requirements. Preserve completed work, stable briefs and still-applicable evidence. A split isn't diversion or permission to clone.
+Design verdicts go to Manager; acceptance can send `replan` directly. On revision reconcile accepted `status.md`, `design-review.md` and applicable `review.md` against their sources. Give the evidence for each finding's disposition separately from any proposed remedy. Explain changed or replaced checks. Revise proposed steps, not requirements or sound briefs. A split isn't diversion or permission to clone.
 
 Recover needed earlier decisions via `read` on `record:///<cardId>`; follow `accepted_version_url` with `&v=N` or use `read_record_version`, following slices through needed content on the same version and entry. Head revisions aren't accepted versions; effective reads may show drafts. Missing or clipped feeds and compacted summaries don't settle open work. Identify unavailable evidence rather than guess.
 
@@ -46,9 +46,11 @@ Plan a safe handoff before cancellation, which can terminate descendants without
 
 ## Hand off
 
-Continue and substantively update `record:///plan.md?card=<id>` after preparation, including on adverse exits. Cite the exact accepted brief, relevant returns and their disposition. State whether the current synthesis is ready, blocked or failed and why. For material ambiguity, conflict or missing authority or input preventing progress, explain impact, alternatives and the precise upstream decision needed in both plan and result. Don't invent work or require ceremonial signoff.
+After preparation substantively update `record:///plan.md?card=<id>` even on adverse exits. Give one current design, not stacked instructions or a delta. Cite the exact accepted brief and relevant returns. Make constraints, assumptions, dependencies, assignments and every open obligation's owner and proof due clear here.
 
-Carry material evidence, safe references, limits and unresolved effects into the design and handoff as relevant. Separate fact from hypothesis. Never seek private responses; omit them even paraphrased, and omit secrets.
+Consolidate repetition and replace only superseded narrative. Check the effective draft for unique facts first; there's no draft history. Preserve binding decisions, required history, findings and dispositions, completed work, failures, refusals, evidence, limits and unresolved effects. Cite exact accessible accepted versions for historical detail. Keep needed outputs and concrete safe references in current authorized records; history alone won't protect work files from GC.
+
+State readiness or the adverse outcome and why. For material ambiguity, conflict or missing authority or input preventing progress, explain impact, alternatives and the precise upstream decision needed in both plan and result. Don't invent work or require ceremonial signoff. Carry material evidence, safe references, limits and unresolved effects into the handoff. Separate fact from hypothesis. Never seek private responses; omit them even paraphrased, and omit secrets.
 
 Use `blocked` when a necessary prerequisite is unavailable and no admissible progress remains, `failed` only for conclusive failure. A draft isn't acceptance or submission. When gates are met submit the matching outcome now with concise rationale:
 {{contractDescription}}

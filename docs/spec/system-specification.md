@@ -6240,7 +6240,16 @@ evidence, justifies rebuttal or retains explicit obligations with an owner and
 proof due before reliance. Dropping a mechanism may remove an objection's
 premise, not an observed defect or required control.
 
-Both verdicts give Manager a turn to consider delivered direction before
+During a long design examination, Design Reviewer may develop `design-review.md`
+in place, recording judgments, reasons, exact evidence, limits, open questions
+and the next decisive check. No interim write is required. After compaction,
+applicable reasoning can guide the same examination; changed or uncertain
+inputs, criteria or interactions reopen affected conclusions. Notes can
+satisfy `updated` without establishing coverage. Every authored exit requires
+a complete cited assessment of the exact accepted brief and plan before
+`emit_result`. A new examination starts clean and requires fresh judgment.
+
+Both `approved` and `revise` give Manager a turn to consider delivered direction before
 another planning round. Queued context identifies a channel, not an authenticated
 change of intent. Manager records material direction, evidence, disposition,
 remaining scope and next action in `status.md`. After `revise`, even disagreement
@@ -6250,6 +6259,14 @@ owners and integration. Planner reconciles findings and changed checks against
 their sources, including on a direct `replan` from acceptance. Results can change
 proposed steps, not requirements. Completed work, sound briefs and applicable
 evidence carry forward.
+
+Even on adverse exits, each update gives one current account rather than
+amendments the next reader must combine. `plan.md` states the governing
+design, constraints, assumptions, dependencies and assignments. `status.md`
+distinguishes applicable authority from actual delivery, checks, holds and
+unresolved effects. Both retain findings and their evidenced dispositions
+and explain changed checks. Open work keeps its owner and proof due, including
+deferred and integration duties through replacement, replanning and reentry.
 
 **One brief through delivery.** Lean favors a finite, testable outcome per
 assignment. Within the parent's authority, the plan covers required independent
@@ -6397,7 +6414,7 @@ and reopens affected findings, checks and approvals. What actually landed,
 affected checks and consumer interactions need separate verification.
 
 **Working assessment.** When substantive findings emerge and investigation
-remains, the reviewer updates the open `review.md` in place. It records which
+remains, Acceptance Reviewer updates the open `review.md` in place. It records which
 criteria are settled and why, exact inputs, evidence and limits, superseded
 conclusions, adverse findings, open obligations and the next check that could
 change the verdict. A short review can go straight to the final assessment.
