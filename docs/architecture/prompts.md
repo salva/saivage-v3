@@ -1748,8 +1748,16 @@ decisions. An omitted check calls for investigation of actual work and proof,
 not automatic success or repetition of proven work. Missing proof calls for
 `repair`; a design defect calls for `replan`. Descendant freshness doesn't
 cover the reviewing card's own status, plan, design assessment or workspace
-bytes. Paging `list_card_versions` and `get_card_version` supports
-tracing committed descendants past the cited examples, skipping tombstones.
+bytes.
+
+The project cue directs discovery on demand. At goal, a current inventory
+can establish membership and listed states without another walk, but compaction
+can remove it. The shared Acceptance Reviewer role calls for recursive paging
+when coverage requires discovery (for example, if missing or conflicting rows
+leave membership uncertain) or a walk is explicitly required. Starting at the
+reviewed card, the reviewer uses `list_card_versions` to find each latest
+committed version, skips tombstones and pages that version's children with
+`get_card_version`.
 
 On project and goal, `process/_shared/design-review.md` offers optional
 in-place reasoning during a long design examination. `process/_shared/review.md`

@@ -6463,8 +6463,13 @@ brief, without reopening. If another authorized writer owns incorporation,
 that writer can deliver without recalling a finished producer.
 
 **Evidence and interruption.** Only `review` selects descendant status:
-navigation on demand at project, inventory at goal. Freshness covers the
-reviewed accepted bootstrap, subtree card stamps (including mailbox changes)
+navigation on demand at project, inventory at goal. A sufficient current goal
+inventory establishes descendant membership and listed states without rediscovery.
+The reviewer walks the subtree recursively when coverage requires discovery
+or a walk is explicitly required. With or without a walk, the reviewer uses
+primary evidence to independently verify the combined work against the whole
+assignment. Freshness covers the reviewed accepted bootstrap, subtree card
+stamps (including mailbox changes)
 and selected descendant bootstrap/status, not workspace bytes, the reviewed
 card's own plan, status, design assessment or correctness. Stale input calls for reassessment
 and a rewritten clean review before any accepted diversion. Only Manager and
