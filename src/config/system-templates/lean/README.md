@@ -60,6 +60,20 @@ and affected checks with the goal's fresh final `review.md`. This is a
 second leaf activation, not a routine stop for every leaf or a new request
 to the project.
 
+What if the diagnostic edits disappear before the second commit? Look for
+the same writer to leave the suspect checkout and index untouched, verify
+the base and any surviving commit it uses, and rebuild independently. If
+the first commit can't be trusted, both changes may need doing again. The
+writer needn't identify who lost the edits or ask permission for each
+ordinary step. Check that the proof and outside review cover the replacement,
+not the old draft, and that delivery still waits for its own conditions.
+
+If the approved plan forbids even the captures created by the only available
+source check, look for the conflict in the goal's `status.md`, then `replan`
+and fresh design approval before the affected work resumes. If only stale
+activation advice stood in the way, fresh direction can suffice. Neither
+changes a binding restriction in `brief.md`.
+
 Changed, blocked or stopped planning work reenters through the Manager, not a
 saved step. Prior evidence can still apply; an old verdict alone is not enough.
 Look at the current result as well as the review: pending notices can send even

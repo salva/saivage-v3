@@ -1301,6 +1301,14 @@ correction does not. One actionable strategic observation can suffice without
 a baseline. `classic-git` requires a concrete recurring gap and useful next
 decision only for a purely local, non-strategic finding.
 
+Lean's scheduled request doesn't supply the blocked child's evidence
+automatically. For example, a fresh comparison of the accepted plan and
+leaf status might show that everyone agreed to an inspection that forbids
+its own command captures. Oversight can suggest a feasible change to the
+responsible Manager, not perform the inspection or grant an exception.
+Replanning may already address the advice; it doesn't show that a command
+ran, a replacement exists, checks passed or the result landed.
+
 The roles distinguish unchanged work from missing evidence. If proportionate
 reads cannot establish current progress, the response explains the limit,
 notifies no one merely about the gap and gives no all-clear. Otherwise, when
@@ -1566,6 +1574,16 @@ links. Both `design-review` verdicts use that handoff into `manage`.
 `approval-to-manager` belongs only to final acceptance diverted by pending
 notifications, not design approval.
 
+Two other channels can draw attention to a bad assumption. A queued
+notification goes to the card's designated recipient (Manager on project
+or goal, Executor on a leaf), not directly to Planner or either reviewer.
+Separately, `llm-actor.ts` selects project broadcasts for presentation on
+later primary requests by session. Neither channel is required to correct a
+local mistake, and even together they cannot amend a brief or waive a gate.
+Manager records material evidence and its disposition in `status.md` and
+points the next role to the relevant sources in the handoff. This matters
+on direct `manage` entry too: there needn't be a recent Planner turn.
+
 On both project and goal, `agents/_shared/planner.md` puts decisions with
 the card responsible for delivery. A bounded result can go straight to one
 Executor. An issue needing its own coordination across investigation, repair
@@ -1592,6 +1610,14 @@ now can require `revise`; a
 test of an already specified effect belongs among required delivery checks
 even on `approved`. Each assessment reconciles prior checks. Referenced
 status is available by retrieval, not an automatic design-review input.
+
+The trace includes the first operation, not just the intended result.
+For a card's `run_command`, `prepareCardCommandEnv` in `process-provider.ts`
+ensures `public` and `repos` directories and `process-runner.ts` creates
+process captures even for a source read. Planner accounts for those normal
+effects; Design Reviewer challenges a plan that rules them out but depends
+on the read. Manager can correct stale tactical advice on activation, but
+a circular approved design needs `replan`, revision and fresh approval.
 
 Manager considers delivered direction on both outcomes and reassesses later
 context on continuation or correction. `process/_shared/manage.md` distinguishes
@@ -1642,6 +1668,13 @@ compaction the primary still has the role and node; a summary or conditional
 status feed needn't supply the original evidence. The generated result
 contract supplies outcomes and record gates, not a verdict on that evidence.
 This guidance adds neither a typed retry node nor an automatic rerun.
+
+For lost edits, the role separates preserving suspect state from producing
+a replacement. Executor checks the inputs and write locations actually
+involved, excludes suspect links and can reconstruct independently without
+first identifying the historical writer. Acceptance Reviewer needs primary
+proof for the replacement, not the missing draft's verdict. Neither role
+can treat reconstruction as permission to replay an uncertain effect.
 
 Lean's native Git is off. The shared roles describe how to apply project
 Git policy, not how Saivage enforces it. Manager carries the agreed base,

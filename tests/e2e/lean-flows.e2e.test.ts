@@ -3,11 +3,13 @@ import { sha256Hex } from '../../src/schemas/index.js';
 import { workflowResult } from '../helpers/workflow-result.js';
 import { afterEach, expect, it, jest } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appendConversationBatch, readConversation } from '../../src/persistence/conversation-file.js';
 import { publishProjectBroadcast } from '../../src/persistence/project-notices.js';
-import { cardWorkRoot, noticeCursorFile } from '../../src/persistence/layout.js';
+import { cardProcessOutputRoot, cardWorkRoot, noticeCursorFile } from '../../src/persistence/layout.js';
+import { fixtureGit } from '../helpers/public-native-project.js';
+import { quoteBashWord } from '../helpers/bash-word.js';
 import { closeServer, createServer, listen } from '../helpers/production-composition-e2e.js';
 import { appendActivationMarker, buildUserContextMessage } from '../../src/runtime/actors/conversation-session.js';
 import type { PreparedLlmInvocationInput } from '../../src/runtime/actors/llm-invocation.js';
@@ -1268,6 +1270,278 @@ it('keeps one goal active through independent candidate review and direct resump
       expect(JSON.parse(parent.content.slice(parent.content.indexOf('\n') + 1))).toEqual({ instructions: directions.get(parent.id) });
     }
   }
+});
+
+it.each(['checkpoint', 'master'])('replans blocked inspection and delivers a reviewed replacement from %s', async origin => {
+  const objective = 'Deliver widget quota 3 on source/master after independent candidate review and verify next quota 4.';
+  f = scriptedWorkflowFixture([], objective, { freshInit: true });
+  const leaf = 'card-a';
+  const source = join(f.root, 'source');
+  const old = join(f.root, 'suspect');
+  const cache = join(f.root, 'cache');
+  const work = cardWorkRoot(f.root, leaf);
+  const candidate = join(work, 'repos', 'replacement');
+  const path = `cardwork:///${leaf}/repos/replacement/quota.json`;
+  const initial = '{"label":"unknown","quota":1}\n';
+  const partial = '{"label":"widget","quota":1}\n';
+  const fixed = '{"label":"widget","quota":3}\n';
+  const oracle = `const {label,quota}=require('./quota.json');
+if(label!=='widget'||quota!==3){console.error('wrong widget quota');process.exit(1)}
+console.log(label,quota);
+if(process.argv[2]==='consumer') console.log('next',quota+1);
+`;
+  mkdirSync(source);
+  fixtureGit(source, 'init', '-b', 'master');
+  writeFileSync(join(source, 'quota.json'), initial);
+  writeFileSync(join(source, 'check.cjs'), oracle);
+  fixtureGit(source, 'add', '--', 'quota.json', 'check.cjs');
+  fixtureGit(source, 'commit', '-m', 'Original quota and consumer');
+  const head = (dir: string) => fixtureGit(dir, 'rev-parse', 'HEAD');
+  const base = head(source);
+  const checkpoint = join(f.root, 'checkpoint');
+  const trusted = origin === 'checkpoint';
+  if (trusted) {
+    fixtureGit(f.root, 'clone', '--no-local', '--', source, checkpoint);
+    writeFileSync(join(checkpoint, 'quota.json'), partial);
+    fixtureGit(checkpoint, 'commit', '-m', 'v28: identify widget', '--', 'quota.json');
+  }
+  const start = trusted ? head(checkpoint) : base;
+  const evidence = 'Copy failed; v40 patch now empty; writer unknown.';
+  mkdirSync(old);
+  mkdirSync(cache);
+  writeFileSync(join(old, 'v28'), 'unverified');
+  linkSync(join(old, 'v28'), join(f.root, 'sentinel'));
+  const sentinel = statSync(join(f.root, 'sentinel'));
+  writeFileSync(join(old, 'copy.log'), evidence);
+  writeFileSync(join(old, 'v40.patch'), '');
+  writeFileSync(join(cache, 'other'), 'unrelated');
+
+  const brief = `${objective} Sole writer from ${base}; preserve suspect state. ${evidence}`;
+  const circular = 'Inspect master only after proving HEAD, with no captures or directory creation.';
+  const obstruction = 'HEAD unknown; even a status command needs capture files. No command issued.';
+  const correction = 'Replace the capture ban; obtain HEAD through ordinary inspection before selecting a baseline.';
+  const proposal = 'Permit command captures only after a captured clean status.';
+  const rejection = 'The first clean status cannot produce its own required prior capture.';
+  const plan = `Observe master with normal captures. Use ${trusted ? 'verified v28 checkpoint' : 'master without v28'} at ${start} from ${base}, ` +
+    'excluding suspect state. Verify privately, review, then fast-forward and check the consumer.';
+  const approval = 'First observation feasible; independent review precedes delivery.';
+  const resume = `Supersede the old inspection restriction. ${plan}`;
+  const accepted = (name: string, version: number, content: string, card = 'project') =>
+    expect(f.record(`${name}.md`, card)!.accepted).toMatchObject({ source_version: version, content });
+  const pending = (version: number, content: string) => {
+    expect(f.cards.read(leaf)!.lifecycle).toMatchObject({ status: 'blocked', result: {
+      node_id: 'execute', outcome: 'blocked', records: [{ name: 'status.md', version }],
+    } });
+    accepted('status', version, content, leaf);
+    accepted('brief', 1, brief, leaf);
+  };
+  const destination = (id: string, bytes: string) => {
+    expect(head(source)).toBe(id);
+    expect(fixtureGit(source, 'branch', '--show-current')).toBe('master');
+    expect(fixtureGit(source, '--no-optional-locks', 'status', '--porcelain')).toBe('');
+    expect(readFileSync(join(source, 'quota.json'), 'utf8')).toBe(bytes);
+    expect(readFileSync(join(source, 'check.cjs'), 'utf8')).toBe(oracle);
+  };
+  const leafStatus = (version: number) => call('manage', 'read_record_version', {
+    card_id: leaf, record_name: 'status.md', version,
+  });
+  const after = (step: Step, check: (input: PreparedLlmInvocationInput) => void): Step =>
+    ({ ...step, before: check });
+  const shell = (command: string) => call('execute', 'run_command', {
+    command: `set -eu\n${command}`, cwd: 'source', timeout_ms: 10000,
+  }, leaf);
+  function capture(input: PreparedLlmInvocationInput, exit = 0, stderr = '') {
+    const result = receipt(input);
+    expect(result).toMatchObject({ success: true, data: {
+      status: exit ? 'failed' : 'exited', exit_code: exit, stdout_complete: true, stderr_complete: true, stderr,
+    } });
+    const { process_id, stdout } = result.data;
+    const root = cardProcessOutputRoot(f.root, leaf, process_id);
+    expect(readFileSync(join(root, 'stdout.log'), 'utf8')).toBe(stdout);
+    expect(readFileSync(join(root, 'stderr.log'), 'utf8')).toBe(stderr);
+    return { stdout: stdout as string, url: `work:///cards/${leaf}/processes/${process_id}/stdout.log` };
+  }
+  const privateDir = '"$SAIVAGE_CARD_REPOS_ROOT/replacement"';
+  const enter = `cd ${privateDir}\n`;
+  const clean = `changes=$(git --no-optional-locks status --porcelain); test -z "$changes"`;
+  const combined = 'widget 3\nnext 4\n';
+  let tip: string, proof: string, proofUrl: string, held: string, delivered: string, deliveryUrl: string;
+  const record = (node: 'execute' | 'manage' | 'review', content: (input: PreparedLlmInvocationInput) => string): Step => {
+    const card = node === 'execute' ? leaf : 'project';
+    return { ...write(node, '', card), args: input => write(node, content(input), card).args };
+  };
+  const inspectCapture = (url: () => string): Step => ({
+    ...call('review', 'read', {}), args: () => ({ path: url() }),
+  });
+  const turn = () => `Sole writer ${leaf}: deliver examined ${tip} from ${base} and verify the consumer.`;
+  const land = (mismatch: boolean): Step => ({
+    ...shell(''), args: input => {
+      const direction = input.preparedContext.stableBlocks.find(block => block.id.startsWith('parent-direction:'))!;
+      expect(JSON.parse(direction.content.slice(direction.content.indexOf('\n') + 1))).toEqual({ instructions: turn() });
+      return shell(`test "$(git branch --show-current)" = master
+${clean}
+test "$(git rev-parse HEAD)" = ${mismatch ? tip : base} || { echo 'base mismatch' >&2; exit 9; }
+(${enter}${clean}
+test "$(git branch --show-current)" = private
+test "$(git rev-parse HEAD)" = ${tip})
+git fetch -q --no-tags --no-write-fetch-head ${privateDir} ${tip}
+git merge -q --ff-only ${tip} >/dev/null
+test "$(git rev-parse HEAD)" = ${tip}
+${clean}
+git rev-parse HEAD
+node check.cjs consumer`).args;
+    },
+  });
+
+  await run([
+    ...design(circular),
+    after(create('code', brief), input => {
+      handoff(input, 'design-review', 'approved', 1);
+      accepted('plan', 1, `Proposal: ${circular}`);
+    }),
+    dispatch(leaf, circular),
+    ...decide('execute', 'blocked', obstruction, leaf),
+    after(leafStatus(1), input => {
+      expect(receipt(input)).toMatchObject(returned(leaf, 'blocked'));
+      pending(1, obstruction);
+      expect(existsSync(join(work, 'processes'))).toBe(false);
+    }),
+    after(write('manage', correction), input => { expect(receipt(input)).toMatchObject(observed(obstruction)); }),
+    verdict('manage', 'replan'),
+    after(write('plan', proposal), input => {
+      handoff(input, 'manage', 'replan', 1);
+      accepted('status', 1, correction);
+    }),
+    verdict('plan', 'ready'),
+    after(write('design-review', rejection), input => { handoff(input, 'plan', 'ready', 2); }),
+    verdict('design-review', 'revise'),
+    after(write('manage', 'Remove prior capture requirement; keep the review gate.'), input => {
+      handoff(input, 'design-review', 'revise', 2);
+      accepted('plan', 2, proposal);
+      accepted('design-review', 2, rejection);
+    }),
+    verdict('manage', 'replan'),
+    after(write('plan', plan), input => { handoff(input, 'manage', 'replan', 2); }),
+    verdict('plan', 'ready'),
+    after(write('design-review', approval), input => {
+      handoff(input, 'plan', 'ready', 3);
+    }),
+    verdict('design-review', 'approved'),
+    after(dispatch(leaf, resume), input => {
+      handoff(input, 'design-review', 'approved', 3);
+      accepted('plan', 3, plan);
+      accepted('design-review', 3, approval);
+      pending(1, obstruction);
+    }),
+    after(shell('git --no-optional-locks status --porcelain\ngit branch --show-current\ngit rev-parse HEAD'), input => {
+      expect(input.preparedContext.stableBlocks.find(block => block.id.startsWith('parent-direction:'))!.content)
+        .toContain(resume);
+    }),
+    after(shell(`mkdir ${privateDir}
+git clone -q --no-local --single-branch --branch master -- ${quoteBashWord(trusted ? checkpoint : source)} ${privateDir}
+${enter}test "$(git rev-parse HEAD)" = ${start}
+git merge-base --is-ancestor ${base} HEAD
+git switch -q -c private
+${clean}
+git rev-parse HEAD
+git diff --name-only ${base} HEAD`), input => {
+      expect(capture(input).stdout).toBe(`master\n${base}\n`);
+      for (const dir of ['public', 'repos']) expect(statSync(join(work, dir)).isDirectory()).toBe(true);
+    }),
+    after(shell(`${enter}node check.cjs`), input => {
+      expect(capture(input).stdout).toBe(`${start}\n${trusted ? 'quota.json\n' : ''}`);
+      expect(readFileSync(join(candidate, 'check.cjs'), 'utf8')).toBe(oracle);
+    }),
+    after(call('execute', 'read', { path }, leaf), input => {
+      expect(capture(input, 1, 'wrong widget quota\n').stdout).toBe('');
+    }),
+    after(call('execute', 'edit', { path, old_string: (trusted ? partial : initial).trim(), new_string: fixed.trim() }, leaf),
+      input => { expect(receipt(input)).toMatchObject(observed(trusted ? partial : initial)); }),
+    after(shell(`${enter}node check.cjs`), input => {
+      expect(receipt(input)).toMatchObject({ success: true, data: { path, replacements: 1 } });
+    }),
+    after(shell(`${enter}git add -- quota.json
+git -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m 'Deliver widget quota' -- quota.json
+${clean}
+git rev-parse HEAD
+git log --reverse --format=%H ${base}..HEAD
+git diff ${base} HEAD
+node check.cjs consumer`), input => { expect(capture(input).stdout).toBe('widget 3\n'); }),
+    record('execute', input => {
+      const result = capture(input);
+      proof = result.stdout;
+      proofUrl = result.url;
+      tip = proof.split('\n')[0]!;
+      expect(tip).toBe(head(candidate));
+      expect(fixtureGit(candidate, 'rev-parse', 'HEAD^')).toBe(start);
+      expect(fixtureGit(candidate, 'diff', '--name-only', base, tip)).toBe('quota.json');
+      const delta = fixtureGit(candidate, 'diff', base, tip);
+      expect(delta).toContain(`-${initial}+${fixed.trim()}`);
+      expect(proof).toBe(`${tip}\n${trusted ? `${start}\n` : ''}${tip}\n${delta}\n${combined}`);
+      held = `${base}..${tip} clean, checks passed: ${proofUrl}. Await review before delivery.`;
+      return held;
+    }),
+    verdict('execute', 'blocked', leaf),
+    after(leafStatus(2), input => {
+      expect(receipt(input)).toMatchObject(returned(leaf, 'blocked'));
+      pending(2, held);
+      destination(base, initial);
+    }),
+    record('manage', input => { expect(receipt(input)).toMatchObject(observed(held)); return held; }),
+    verdict('manage', 'ready_for_review'),
+    after(inspectCapture(() => proofUrl), input => { handoff(input, 'manage', 'ready_for_review', 3); }),
+    after(call('review', 'read', { path }), input => { expect(receipt(input)).toMatchObject(observed(proof)); }),
+    after(read('review', 'source/quota.json'), input => { expect(receipt(input)).toMatchObject(observed(fixed)); }),
+    record('review', input => {
+      expect(receipt(input)).toMatchObject(observed(initial));
+      destination(base, initial);
+      return `Examined ${base}..${tip}; only widget quota changes, next 4. Landing outstanding.`;
+    }),
+    verdict('review', 'candidate_approved'),
+    { ...dispatch(leaf, ''), args: input => {
+      handoff(input, 'review', 'candidate_approved', 1);
+      pending(2, held);
+      destination(base, initial);
+      return dispatch(leaf, turn()).args;
+    } },
+    land(true),
+    after(land(false), input => {
+      expect(capture(input, 9, 'base mismatch\n').stdout).toBe('');
+      destination(base, initial);
+    }),
+    record('execute', input => {
+      const result = capture(input);
+      expect(result.stdout).toBe(`${tip}\n${combined}`);
+      deliveryUrl = result.url;
+      delivered = `Master fast-forwarded to ${tip}; consumer verified: ${deliveryUrl}`;
+      return delivered;
+    }),
+    verdict('execute', 'done', leaf),
+    after(leafStatus(3), input => { expect(receipt(input)).toMatchObject(returned(leaf)); }),
+    record('manage', input => { expect(receipt(input)).toMatchObject(observed(delivered)); return delivered; }),
+    verdict('manage', 'ready_for_review'),
+    after(inspectCapture(() => deliveryUrl), input => { handoff(input, 'manage', 'ready_for_review', 4); }),
+    after(read('review', 'source/quota.json'), input => {
+      expect(receipt(input)).toMatchObject(observed(`${tip}\n${combined}`));
+    }),
+    record('review', input => {
+      expect(receipt(input)).toMatchObject(observed(fixed));
+      destination(tip, fixed);
+      return `Verified examined ${tip} on master and next quota 4.`;
+    }),
+    verdict('review', 'approved'),
+  ]);
+  expect(f.cards.read('project')!.active_child_order).toEqual([leaf]);
+  accepted('brief', 1, brief, leaf);
+  accepted('status', 3, delivered!, leaf);
+  accepted('review', 2, `Verified examined ${tip!} on master and next quota 4.`);
+  for (const file of [join(old, 'v28'), join(f.root, 'sentinel')]) {
+    expect(statSync(file)).toMatchObject({ ino: sentinel.ino, dev: sentinel.dev, nlink: 2 });
+    expect(readFileSync(file, 'utf8')).toBe('unverified');
+  }
+  expect(readFileSync(join(old, 'copy.log'), 'utf8')).toBe(evidence);
+  expect(readFileSync(join(old, 'v40.patch'), 'utf8')).toBe('');
+  expect(readFileSync(join(cache, 'other'), 'utf8')).toBe('unrelated');
 });
 
 it.each([false, true])('binds consumer dispatch to verified incorporation (interrupt writer: %s)', async interrupt => {

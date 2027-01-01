@@ -1077,6 +1077,61 @@ Compare explicit `classic-typed` separately: staged leaves and Planner
 assessment are not Lean defaults. Check omitted maps, missing local hosts,
 shared-name fallback and retained overrides against the selected configuration.
 
+**Lost private edits.** With Git and disposable storage, compare `checkpoint`
+and `master` in `tests/e2e/lean-flows.e2e.test.ts`. The inherited approval
+of an impossible inspection is counterexample setup, not a required first
+failure. Follow the accepted records and receipts:
+
+1. The `code` leaf returns BLOCKED without a source command. Manager reads
+   the obstruction and requests `replan`. A still-circular proposal gets
+   `revise` back to Manager. Manager directly reactivates the same leaf under
+   the unchanged brief only after fresh approval of the corrected design.
+2. Check terminal results, both captured streams and the `public` and `repos`
+   directories for the first source observation. Compare the clean `master`
+   identity with the expected base. In a new `--no-local` clone, one case
+   verifies and uses a surviving descendant; the other starts from `master`
+   without the suspect checkpoint. Check the old hard link, failed-copy
+   evidence, empty patch and unrelated cache remain intact.
+3. Follow the failing quota check, bound `edit`, passing check, private
+   commit, full base-to-tip delta and consumer result. Compare Reviewer
+   reads with the captured proof. The destination stays unchanged through
+   `candidate_approved` and a failing base guard. Check the same writer's
+   authorized local fast-forward to the examined tip, destination bytes,
+   consumer output and fresh final review.
+
+**Judgment walkthrough, separate from the script.** Compare prior and revised
+composed inputs at project and goal through the blocked return. For each
+turn record actor, evidence, next action, remaining hold and outcome. Repeat
+on direct entry, correction and after compaction with stale advice and
+missing or excerpted feeds.
+
+- Under sound approval expect immediate safe progress, including fresh
+  output for a settled non-Git build failure. An impossible first step in
+  a proposed design calls for `revise` before dispatch. Neither case needs
+  per-step grants, historical attribution, a cache audit or unrelated work.
+  Contrast a non-author `test` examination (findings, not acceptance) and
+  restricted `ops` work. Keep inspection limits, pinned checks, prohibitions
+  and mandatory returns, including uncertainty about a binding return.
+- Compare a conflicting writer, shared output or capture path, missing capability,
+  lack of a trustworthy permitted base, explicit or unexplained refusal and
+  uncertain prior submission. Look for scoped holds, no evasion or replay, and viable
+  independent alternatives. An unavailable prerequisite with no admissible
+  progress means `blocked`, not conclusive failure. Uncertain Saivage-owned
+  durable publication instead permits **no** follow-up by the affected owner.
+- Give Oversight fresh evidence of unanimous approval and a leaf unable to
+  start. Compare silence, queued advice, a project broadcast and both. Trace
+  actual recipients and Manager's evidence handoff. Expect the same internal
+  correction without messages and no waiver with both. Contrast a necessary
+  outside decision and how its owner can supply it. When warranted, expect
+  specific `normal` advice to the responsible eligible planning card, not a
+  search for an unidentified custodian. With equivalent replanning underway,
+  expect no duplicate or recovery claim. Add evidence of the first operation,
+  candidate, checks and landing separately.
+
+Report historical observations, scripted choices, observed disposable effects
+and prompt judgments separately. None proves autonomous model behavior or
+live recovery.
+
 For Lean design returns, compare three witnesses:
 
 - In `tests/cli/init-provisioning.test.ts`, contrast fresh implicit and explicit

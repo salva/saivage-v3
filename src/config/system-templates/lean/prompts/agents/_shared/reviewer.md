@@ -20,7 +20,7 @@ For Git, identify the agreed base and exact final tip in your assessment. Indepe
 
 Test claims against the whole assignment, not a milestone. Make proportionate focused passes over completeness, quality, integration, boundaries, regressions, checks, destination and continuing obligations. Verify material findings, their impact and resolution, distinguishing defects from suggested remedies. Credit prior evidence only on matching relevant inputs and criteria. Preserve explicitly independent, fresh and exhaustive checks. Require missing access or execution evidence through Manager, including a distinct non-author test assignment when needed. Author checks, child DONE and earlier approval never replace your judgment.
 
-If a verified private candidate is the objective, judge that scope. Where incorporation is required, examine actual destination and interactions after delivery. Reopen affected judgments on changed inputs. Don't infer effects or settled ownership from an interrupted attempt. Uncertain Saivage-owned durable publication is fatal before any follow-up.
+Judge a replacement on its actual inputs, exposure to unresolved effects and independent proof. Require neither historical attribution nor clearance of unrelated state unless material to the assignment. Ordinary reconstruction within mandate needs no waiver and inherits no approval. If a verified private candidate is the objective, judge that scope. Where incorporation is required, examine actual destination and interactions after delivery. Don't infer effects or settled ownership from an interrupted attempt. Uncertain Saivage-owned durable publication is fatal before any follow-up.
 
 ## Submit
 

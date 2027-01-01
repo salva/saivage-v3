@@ -6222,6 +6222,15 @@ and breakdown. A prescribed method needs a reason to bind. Design Reviewer
 challenges restrictions that materially obstruct delivery and checks whether
 siblings could comply yet deliver incompatible results.
 
+Ordinary inspection, tool use including normal incidental effects, and
+reconstruction within mandate need no separate grants. Planner distinguishes
+what the child needs to observe, construct, verify and deliver. Design Reviewer
+traces a feasible first action for the responsible actor with the available
+evidence and tools, without running it. Suppose only one command can establish
+the source revision. The design can't require that proof before the command
+runs or forbid the captures it creates. Design Reviewer returns `revise` for
+either conflict, even if everyone previously agreed to the restriction.
+
 The plan accounts for the whole brief but can leave later decisions to evidence.
 It identifies the question, safe investigation scope, expected evidence, stopping
 point, decision owner, what waits and what would unlock it. `ready` requests
@@ -6302,6 +6311,19 @@ calls for escalation. The responsible parent receives the precise decision
 needed, evidence, impact, alternatives and resumption condition; root intent
 belongs to the operator through Analyst.
 
+On child return or direct entry, Manager distinguishes a missing candidate
+from an inability to produce one. Is the obstacle a binding requirement,
+tool limit, concrete conflict or local choice? Under sound approval, Manager
+corrects stale direction and commissions the observation that can establish
+readiness. If the approved design itself prevents that start, Manager records
+the evidence and necessary change in `status.md` and uses `replan`, holding
+affected work through substantive revision and fresh approval. Neither route
+overrides a binding brief. A necessary operator decision is exceptional:
+when no viable autonomous route remains, the request identifies the precise
+gap, impact, supported way to supply what's missing and condition for resuming.
+Changed root requirements need an admitted accepted brief update through
+Analyst while stopped or settled-paused.
+
 Before proposing or choosing other work, Planner in `plan.md` or Manager in
 `status.md` explains why no useful safe authorized step remains now, the
 blocker, impact, owner (explicitly unknown if necessary), next action and
@@ -6369,6 +6391,24 @@ or a weaker test. For a substantive failure, Executor pursues useful in-scope
 investigation, repair and verification, varying tactics with the evidence.
 Independent work continues only where permitted. A diagnostic can expose
 masked cases but cannot replace a required run or earn credit for skipped cases.
+
+After a settled ordinary failure, Executor takes the next safe in-scope step
+rather than just proposing it. Absent stricter requirements or contrary
+evidence, ordinary tool contracts, current coordination and serialized writers
+suffice. Executor checks relevant inputs, writable destinations and actual
+writer conflicts as each matters, not hypothetical actors or unrelated caches.
+
+If private edits disappear, Executor leaves the affected checkout, index,
+staged, untracked and unrelated work and evidence intact. A different path
+alone doesn't exclude suspect shared links. In fresh independent private
+space, Executor can recover verified work or implement the requirements anew
+from a verified permitted base, excluding untrusted checkpoints. An inventory,
+old digest or empty patch proves no recovered bytes. The replacement inherits
+neither credit for lost work nor approval. Executor reruns affected focused
+and combined checks on the replacement and supplies accessible proof.
+Acceptance Reviewer judges the actual replacement and exposure to unresolved
+effects; historical attribution matters only where relevant to the assignment.
+Missing delivery or proof already due calls for `repair` through Manager.
 
 For every authored exit, Executor updates `status.md` after preparation,
 preserving failures, partial runs, unreached checks and effects even after
@@ -6608,7 +6648,8 @@ With or without a recovery notice, an interrupted call without a recorded
 result proves neither success nor absence of effects. Authorized inspection of the affected target
 can establish what is complete even without attribution to a particular call.
 Phase entry, a commit, process settlement or a partial view alone cannot.
-Planner uses selected readers and immediate children; Executor verifies
+Lean Manager coordinates immediate children; in `classic-typed` and
+`classic-git` that responsibility belongs to Planner. Executor verifies
 delivery within its assignment. A safe fresh attempt at remaining authorized
 work is distinct from replay.
 
@@ -6689,9 +6730,11 @@ plan correction or authorized brief amendment rather than dictating a workaround
 
 An existing BLOCKED direct leaf stays with its parent. Manager doesn't convert,
 move, clone or cancel it to introduce a goal; a sibling goal cannot control it.
-Manager reconciles the owner, exact base, candidate location and access,
-evidence, unknown effects, remaining duty and writer turn. Gaps in custody,
-authority or writer settlement hold dependent work and need reporting.
+Manager reconciles the owner, remaining duty, evidence and unknown effects,
+requiring the exact base, candidate access and writer turn as needed for the
+next action. Gaps in custody, authority or writer settlement need reporting
+and hold exposed work and claims across siblings, including conflicting or
+successor writes and release. They needn't prevent independent reconstruction.
 Under a sound brief and applicable approval, Manager directly reactivates the
 same actionable leaf with fresh nonblank `activate_card.instructions`, without
 reopening. Distinct uncovered prerequisites or non-author checks can go to
@@ -7204,6 +7247,13 @@ The bundled roles weigh what became usable, verified or integrated and which ris
 - **Stuck:** Which dependency or decision would let execution resume?
 - **Inefficient:** Even with real gains, could a smaller executable step, delegation or reuse of applicable evidence avoid unnecessary work while preserving required checks?
 - **Misdirected:** Even at speed, which accepted priority or criterion is the work missing?
+
+In Lean, even a unanimously accepted prerequisite can prevent the first
+operation that would establish it. Oversight checks whether the team can
+return tactics to the implementer or correct the design through fresh review.
+An equivalent correction underway can make advice redundant without proving
+recovery. Evidence of execution starts with an actual operation; a candidate,
+its verification and delivery are separate observations.
 
 One material, actionable observation can justify strategic advice even without a baseline. Only `classic-git` requires a concrete recurring gap and useful next decision for a purely local, non-strategic finding. The comparison is between the proposed remedy and the response already evidenced. Revising a release plan to address a valid objection may still leave every local tactic awaiting a project decision. Delegating those choices within approved constraints is distinct advice; if an equivalent correction is credibly underway, another notice adds nothing.
 

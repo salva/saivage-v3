@@ -2047,6 +2047,16 @@ permitted remainder; the same obstacle recurring without progress calls
 for a change of tactics. These role decisions add no Supervisor scheduling,
 retry or lifecycle gate.
 
+In Lean, a BLOCKED leaf can be actionable without reopening. If an approved
+design prevented even the observation needed to proceed, Manager records the
+conflict and returns `replan` on the **parent**. Planner revises the design;
+Design Reviewer can return `revise` to Manager until the first assignment is
+feasible. After fresh applicable approval, Manager can activate the same leaf
+under its unchanged sound brief. A local change of tactics under sound approval
+needs no such round. These are workflow decisions, not Supervisor recovery:
+neither replanning nor reactivation restores missing edits, settles uncertain
+effects or replays an interrupted call.
+
 The Supervisor owns `activate_card` admission. Before target I/O or a join,
 `activateChild` checks parent owner authority, immediate-child scope from the
 requested ID, and invocation lease identity. The Supervisor joins an existing
